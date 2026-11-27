@@ -20,11 +20,11 @@ sha256 = "b67d27b2a497d204407fa464edaf5a8dc92dafefedccc839c94af4ff851c3c90"
 [[inputs]]
 path = "sidecar/kernels/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "a00cfb39e7c89c3ffa64c6cc0c315bb282f5e1c2290afa59727627975e9d6728"
+sha256 = "3a787d42beda06a8bba9c7ed530355c9b5488a9b06beda381fc77c0f46924fd3"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.toml"
-sha256 = "3f62a6c1e1d305d8fd2e9aa9a359db23fd0c40de581e778c53dd577e9c231073"
+sha256 = "4cecd471807a1b9c383e5f3340148aa84f080ba7c10676bfe4046e47d7c02a51"
 
 [[inputs]]
 path = "sidecar/uv.lock"
@@ -2653,6 +2653,14 @@ ecosystem = "cargo"
 name = "preset-docs"
 version = "0.1.1"
 source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "preset-modifiers"
+version = "0.1.0"
+source = "path"
 declared = "MIT"
 scope = "shipped"
 
