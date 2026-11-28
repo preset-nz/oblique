@@ -152,7 +152,9 @@ dependencies = [
 
 [[package]]
 name = "preset-modifiers"
-version = "0.1.0"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "558c8bb3197657a756d3101c8a381a2365acc0683cc7d7619d35610966b11011"
 dependencies = [
  "rayon",
 ]
