@@ -1195,7 +1195,7 @@ describe('layer overflow — the bitmap drawn at its raster rect', () => {
 });
 
 describe('layer overflow — a document resize keeps text and vector layers in place', () => {
-  // `document.set_size` (src-tauri/src/document/mod.rs `kept_in_place`) steps each text or
+  // `document.set_size` (crates/oblique-model/src/lib.rs `kept_in_place`) steps each text or
   // vector layer's translation by (I - M)(c - c'); mirrored here so the composite can be checked.
   function keptInPlace(
     t: { x: number; y: number; scaleX: number; scaleY: number; rotation: number },

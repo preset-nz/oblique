@@ -195,7 +195,7 @@ const RECONCILE_DELAY_MS = 150;
 const REPEAT_TOAST_MS = 2000;
 
 /**
- * The op catalogue as `document_init` reads it (`Op` in document/mod.rs): only what the
+ * The op catalogue as `document_init` reads it (`Op` in oblique-model/src/lib.rs): only what the
  * object model needs, with absent fields left out rather than null.
  */
 function catalogue(ops: unknown[]): unknown[] {

@@ -2471,7 +2471,7 @@ name = "oblique"
 version = "0.2.2"
 dependencies = [
  "fontdb",
- "png 0.17.16",
+ "oblique-model",
  "preset-app-kit",
  "rhizome-core",
  "rhizome-pom",
@@ -2486,6 +2486,17 @@ dependencies = [
  "tauri-plugin-opener",
  "tiny-skia",
  "ttf-parser",
+]
+
+[[package]]
+name = "oblique-model"
+version = "0.1.0"
+dependencies = [
+ "png 0.17.16",
+ "rhizome-core",
+ "rhizome-pom",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

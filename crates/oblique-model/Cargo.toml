@@ -1,0 +1,20 @@
+[package]
+name = "oblique-model"
+version = "0.1.0"
+description = "Oblique's object model on POM, without Tauri"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The document lives in rhizome (Epic 21), taken from crates.io.
+rhizome-core = "0.1.8"
+rhizome-pom = "0.1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# Writes the window-check fixtures' picture files (src/fixtures.rs), the 16-bit one included.
+# Nothing ships. MIT or Apache-2.0.
+png = "0.17"

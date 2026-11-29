@@ -101,7 +101,7 @@ describe('replacePixelSource', () => {
     const after = node();
     expect(after.sourcePath).toBe('/new/b.png');
     expect(after.sourceSize).toEqual([4000, 2000]);
-    // the fit is Rust's (`layer.set_source`, tested in src-tauri); the store alone leaves it
+    // the fit is Rust's (`layer.set_source`, tested in crates/oblique-model); the store alone leaves it
     expect(after.transform2d).toEqual(before.transform2d);
     expect(after.label).toBe('My layer');
     expect(after.blendMode).toBe('multiply');

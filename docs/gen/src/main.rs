@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use oblique_lib::{sidecar_catalogue, Oblique};
+use oblique_model::{sidecar_catalogue, Oblique};
 use rhizome_core::IdSource;
 use rhizome_pom::{Document, MemoryStore, ObjectModel};
 

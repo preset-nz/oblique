@@ -2,7 +2,7 @@
  * Oblique's `Scene` and rhizome's tree, both ways (Epic 21 story 1). Pure, so it is checked
  * without the app (adapter.test.ts).
  *
- * The tree, as `src-tauri/src/document/mod.rs` defines it:
+ * The tree, as `crates/oblique-model/src/lib.rs` defines it:
  * - `/document/document`: `sceneId`, `documentSize`, `resolution`, `note`, `background`.
  * - `/layers` with the order `stack` (index 0 = top); `/layers/<id>`: a layer named by its
  *   Oblique id. `transform2d` is split into `transform2d.position` / `.scale` / `.rotation`,
@@ -30,7 +30,7 @@ import type {
 } from '@/scene/types';
 import type { Row, Update, View } from './transport';
 
-/** Where an op's params live on a modifier (`param_key` in document/mod.rs). */
+/** Where an op's params live on a modifier (`param_key` in oblique-model/src/lib.rs). */
 export const PARAM_PREFIX = 'params.';
 
 export const DOCUMENT_PATH = '/document/document';

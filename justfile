@@ -64,7 +64,7 @@ check:
     # tauri-build wants bundle.resources to exist; on a clean clone (CI) the PyInstaller
     # output isn't there, and checking doesn't need it. An existing build is left alone.
     mkdir -p sidecar/dist/oblique-sidecar
-    cargo test --manifest-path src-tauri/Cargo.toml --lib
+    cargo test --workspace --lib
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
@@ -75,7 +75,7 @@ check:
 # stale. Open it in the app (copy it to a scratch folder first: the checks write files beside it).
 [group('dev')]
 fixtures *names='all':
-    FIXTURES="$(echo {{names}} | tr ' ' ',')" cargo test --manifest-path src-tauri/Cargo.toml --lib document::fixtures
+    FIXTURES="$(echo {{names}} | tr ' ' ',')" cargo test -p oblique-model --lib fixtures::
 
 # A fresh copy of one window-check project, with its picture folders, in ~/Desktop/Oblique
 # checks/<name>/, shown in Finder. The checks write files beside it, so the committed fixture stays
@@ -97,7 +97,7 @@ window-check name:
 # `just coverage ~/Documents/v2-test.oblique`
 [group('quality')]
 coverage files:
-    OBLIQUE_FILES="{{files}}" cargo test --manifest-path src-tauri/Cargo.toml --lib real_projects -- --ignored --nocapture
+    OBLIQUE_FILES="{{files}}" cargo test -p oblique-model --lib real_projects -- --ignored --nocapture
 
 # Licence check (also part of `check`). Reads files only, no network. Re-resolve with
 # `preset-compliance licences scan` after changing dependencies.
@@ -142,7 +142,7 @@ build:
     # reseal all resources under one valid (still ad-hoc, still
     # unnotarized) signature. Found 2026-07-10, Epic 14.
     product=$(node -p "require('./src-tauri/tauri.conf.json').productName")
-    codesign --deep --force --sign - "src-tauri/target/release/bundle/macos/${product}.app"
+    codesign --deep --force --sign - "target/release/bundle/macos/${product}.app"
 
 # Windows installer (NSIS), on the build PC. PyInstaller bundles the MSVC runtime from uv's
 # Python (14.29), and onnxruntime 1.23 needs 14.40 or later ("DLL initialization routine
@@ -166,7 +166,7 @@ package: build
     outdir="dist-friends-build"
     rm -rf "$outdir"
     mkdir -p "$outdir"
-    cp -R "src-tauri/target/release/bundle/macos/${product}.app" "$outdir/"
+    cp -R "target/release/bundle/macos/${product}.app" "$outdir/"
     sed "s/{{"{{"}}PRODUCT_NAME{{"}}"}}/${product}/g" packaging/friends-build-README.txt > "$outdir/README.txt"
     cp LICENSE "$outdir/"
     # Every shipped package's licence text, from the licence lock, with
@@ -190,7 +190,7 @@ package: build
 [group('build')]
 update:
     pnpm update --no-save
-    cargo update --manifest-path src-tauri/Cargo.toml
+    cargo update
     cargo update --manifest-path sidecar/kernels/Cargo.toml
     cd sidecar && uv lock --upgrade
     preset-compliance licences scan

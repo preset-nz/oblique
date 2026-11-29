@@ -29,6 +29,8 @@ fontdb = "0.24"
 ttf-parser = "0.25"
 
 rustybuzz = "0.20"
+# The object model, without Tauri (Epic 29): the host and commands here sit on it.
+oblique-model = { path = "../crates/oblique-model" }
 # The document lives in rhizome (Epic 21), taken from crates.io.
 rhizome-core = "0.1.8"
 rhizome-pom = "0.1.8"
@@ -42,7 +44,3 @@ preset-app-kit = { version = "0.1.5", features = ["models"] }
 tauri = { version = "2", features = ["test"] }
 # Golden-render test rasteriser only (text/raster_tests.rs); nothing ships. BSD-3-Clause.
 tiny-skia = "0.11"
-# Writes the window-check fixtures' picture files (document/fixtures.rs), the 16-bit one included.
-# Nothing ships. MIT or Apache-2.0.
-png = "0.17"
-

@@ -4,7 +4,7 @@
  * `vector.*`, `text.to_outlines`, `layer.set_source`, `modifier.*`, `mask.*`, `document.set_background`,
  * `document.set_note`, `layer.set_state`, undo and redo, gestures), applied to rows built with the
  * adapter's `rowsFromScene`, and emitted as updates before the command answers, as Tauri
- * does. A stand-in for src-tauri/src/document, whose own tests hold the real rules.
+ * does. A stand-in for crates/oblique-model, whose own tests hold the real rules.
  *
  * Opening, saving and New are app-kit's, in Rust, so they are not commands the webview sends:
  * `openFile`, `newFile` and `saveFile` play what the document host does for them, in its order

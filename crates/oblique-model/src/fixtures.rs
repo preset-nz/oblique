@@ -36,7 +36,7 @@ use super::{Catalogue, Oblique, Op, OpDriver, OpParam};
 const SIZE: (u32, u32) = (640, 480);
 
 fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/window/fixtures")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/window/fixtures")
 }
 
 /// Whether `FIXTURES` asks for `name` to be written.

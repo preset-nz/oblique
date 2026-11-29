@@ -4,7 +4,7 @@
 //! (`pathCommandsFor` + a nonzero fill). It is not a product feature, but it is the seed of the
 //! headless rasteriser (design/headless-processing.md, option c). The assertions are coverage
 //! facts, not image diffs, so a macOS font update can't break them. Each one skips with a note
-//! when its font is missing. Set `OBLIQUE_WRITE_GOLDENS=1` to write PNGs to `target/goldens/`.
+//! when its font is missing. Set `OBLIQUE_WRITE_GOLDENS=1` to write PNGs to the workspace's `target/goldens/`.
 
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
@@ -182,7 +182,7 @@ fn write_golden(name: &str, pixmap: &Pixmap) {
     if std::env::var("OBLIQUE_WRITE_GOLDENS").as_deref() != Ok("1") {
         return;
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/goldens");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/goldens");
     std::fs::create_dir_all(&dir).expect("goldens dir");
     pixmap
         .save_png(dir.join(format!("{name}.png")))
