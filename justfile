@@ -70,6 +70,10 @@ check:
     # answers. With no adapter (CI on Ubuntu) they skip and print why; on a developer's Mac
     # OBLIQUE_REQUIRE_GPU=1 makes a missing GPU a failure, so they never skip silently there.
     OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-render --tests -- --nocapture
+    # The raster crate's tests need no GPU, so they run everywhere, CI included: the pure maths against
+    # the TypeScript's cases, the fills on tiny shapes, and parity with today's Canvas 2D rasterisers
+    # on the dumps in crates/oblique-raster/tests/parity/.
+    cargo test -p oblique-raster --tests -- --nocapture
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
@@ -110,22 +114,41 @@ coverage files:
 licences:
     preset-compliance licences check
 
-# Epic 29 story 2: what today's Canvas 2D compositor makes of a document, written beside the
-# document as a parity dump (crates/oblique-render/tests/parity/<name>/), so the render crate can
-# be held to it. Runs the dev app on the document (a window opens and quits itself: leave it on
-# screen, the display must stay awake) and packs what it wrote. Names are the window fixtures
-# and `render-parity`; no name does every one. Needs the sidecar (uv), like `just run`.
-# `just render-parity-dump text-overflow`
+# Epic 29 stories 2 and 3: what today's Canvas 2D makes of a document, written as parity dumps so
+# the Rust crates can be held to it: the compositor's buffer and layers (crates/oblique-render/tests/
+# parity/<name>/, story 2) and every call the cook made of the four rasterisers (crates/oblique-raster/
+# tests/parity/<name>/, story 3: vector layers, text, vector and pixel masks). Runs the dev app on the
+# document (a window opens and quits itself: leave it on screen, the display must stay awake) and
+# packs what it wrote. Names are the window fixtures, `render-parity` and `raster-parity`; no name
+# does every one. A document whose cook called no rasteriser leaves no raster dump. Needs the
+# sidecar (uv), like `just run`. `just render-parity-dump text-overflow`
 [group('eval')]
 render-parity-dump *names='all':
+    just _parity-dump both {{names}}
+
+# The rasterisers' half of the same dump (story 3) alone, leaving story 2's committed dumps as they
+# are: the documents whose cook reaches a rasteriser, or the names given. `just raster-parity-dump`
+[group('eval')]
+raster-parity-dump *names='all':
+    just _parity-dump raster {{names}}
+
+[private]
+_parity-dump mode *names:
     #!/usr/bin/env bash
     set -euo pipefail
+    mode="{{mode}}"
     names="{{names}}"
-    [ "$names" = all ] && names="blur-radius depth-map layer-as-driver layers-left levels-curve text-overflow render-parity"
+    if [ "$names" = all ]; then
+        if [ "$mode" = both ]; then names="blur-radius depth-map layer-as-driver layers-left levels-curve text-overflow render-parity raster-parity"
+        else names="blur-radius layer-as-driver layers-left text-overflow raster-parity"; fi
+    fi
+    # tauri-build wants bundle.resources to exist (the same line as in `check`)
+    mkdir -p sidecar/dist/oblique-sidecar
     for name in $names; do
         if [ -f "tests/window/fixtures/$name.oblique" ]; then src="tests/window/fixtures"
         elif [ -f "crates/oblique-render/tests/docs/$name.oblique" ]; then src="crates/oblique-render/tests/docs"
-        else echo "no document $name (tests/window/fixtures or crates/oblique-render/tests/docs)"; exit 1; fi
+        elif [ -f "crates/oblique-raster/tests/docs/$name.oblique" ]; then src="crates/oblique-raster/tests/docs"
+        else echo "no document $name (tests/window/fixtures, or tests/docs of oblique-render or oblique-raster)"; exit 1; fi
         work="$PWD/target/render-parity/$name"
         rm -rf "$work" && mkdir -p "$work/doc" "$work/raw"
         for f in "$src/$name".*; do cp -R "$f" "$work/doc/"; done
@@ -136,8 +159,12 @@ render-parity-dump *names='all':
             echo "dump of $name failed: $(cat "$work/raw/failed.txt" 2>/dev/null || echo 'the app quit before it finished')" >&2
             exit 1
         fi
-        cargo run -q -p oblique-render --example parity_pack -- "$work/raw" "$work/doc/$name.oblique" "crates/oblique-render/tests/parity/$name"
-        echo "== $name: written to crates/oblique-render/tests/parity/$name"
+        if [ "$mode" = both ]; then
+            cargo run -q -p oblique-render --example parity_pack -- "$work/raw" "$work/doc/$name.oblique" "crates/oblique-render/tests/parity/$name"
+            echo "== $name: compositor dump written to crates/oblique-render/tests/parity/$name"
+        fi
+        printf "== $name: rasteriser calls: "
+        cargo run -q -p oblique-raster --example parity_pack -- "$work/raw" "crates/oblique-raster/tests/parity/$name"
     done
 
 # Epic 29 story 2: the parity renders to judge by eye. For each parity dump, today's compositor,
@@ -157,6 +184,25 @@ render-parity *names:
 [group('dev')]
 render-parity-doc:
     RENDER_PARITY_DOC=write cargo test -p oblique-render --test gen_doc
+
+# Epic 29 story 3: the rasterisers' parity renders to judge by eye. For each rasteriser call the
+# cook made, today's output, the raster crate's and their amplified difference side by side, one
+# contact sheet per document, written to ~/Desktop/Claude/oblique-raster-parity/ with a README
+# saying what to look for. No GPU needed. `just raster-parity` or `just raster-parity text-overflow`
+[group('eval')]
+raster-parity *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$HOME/Desktop/Claude/oblique-raster-parity"
+    mkdir -p "$out"
+    cargo run -q -p oblique-raster --example parity_sheet -- "$out" {{names}}
+    open "$out"
+
+# Writes the generated rasteriser parity document again (crates/oblique-raster/tests/docs/
+# raster-parity.oblique and its pictures). `just check` fails when the committed one is stale.
+[group('dev')]
+raster-parity-doc:
+    RASTER_PARITY_DOC=write cargo test -p oblique-raster --test gen_doc
 
 # Depth model, CPU against CoreML (Epic 17 story 5, depth-map.md): load time, median of 10 after 2
 # warm-ups, CoreML node coverage and how far the maps differ, on three inputs made from one photo.

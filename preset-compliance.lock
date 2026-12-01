@@ -6,15 +6,19 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "12ee9efa6cab3785b71505550d85de41f70fe44f4d618fab417b43c0d1f3110f"
+sha256 = "74eed5ed2c885b3fb8290f34f675546256601e9082cf4d316ea3234e189cbb90"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "cb21be5702a58fac3b968be47de2f382415e115b77ab1f0016dc608767654225"
+sha256 = "5ea485ec7f7de2ac70eb8d8339f4d883cf4887a100aeefab28c8cd782a8a4260"
 
 [[inputs]]
 path = "crates/oblique-model/Cargo.toml"
 sha256 = "32254e7833aa2fd1eb24334e203860af50a8888ffb186e6b4c028f8ec3a884cd"
+
+[[inputs]]
+path = "crates/oblique-raster/Cargo.toml"
+sha256 = "49c11387bbe93fde7e525b0161a6359d6665de992801e82986528d3577426409"
 
 [[inputs]]
 path = "crates/oblique-render/Cargo.toml"
@@ -106,7 +110,7 @@ name = "arrayref"
 version = "0.3.9"
 source = "registry"
 declared = "BSD-2-Clause"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3210,7 +3214,7 @@ name = "strict-num"
 version = "0.1.1"
 source = "registry"
 declared = "MIT"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3514,7 +3518,7 @@ name = "tiny-skia"
 version = "0.12.0"
 source = "registry"
 declared = "BSD-3-Clause"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3522,7 +3526,7 @@ name = "tiny-skia-path"
 version = "0.12.0"
 source = "registry"
 declared = "BSD-3-Clause"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
