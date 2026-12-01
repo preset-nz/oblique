@@ -16,19 +16,17 @@
 mod affine;
 mod gpu;
 mod layers;
-mod level;
 mod plan;
 
 use std::fmt;
 
 pub use gpu::Renderer;
 pub use layers::{Bitmap, Layers, Rect};
-pub use level::{buffer_size, Level};
 pub use plan::{
     plan_from, plan_from_file, Background, Blend, NodeKind, Output, Plan, PlanNode, Span, Transform,
 };
 
-pub use oblique_model::Rgba8;
+pub use oblique_model::{buffer_size, Level, Rgba8};
 
 #[derive(Debug)]
 pub enum RenderError {

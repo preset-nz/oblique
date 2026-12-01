@@ -34,6 +34,7 @@ fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f6
         } else {
             vec![]
         },
+        scale: None,
     }
 }
 
@@ -57,6 +58,7 @@ fn catalogue() -> Arc<Catalogue> {
             param("tint", "color", json!("#ff0000"), None, None),
             param("on", "bool", json!(true), None, None),
         ],
+        backend: "python".to_string(),
     }]))
 }
 

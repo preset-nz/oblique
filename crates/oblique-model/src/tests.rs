@@ -28,6 +28,7 @@ fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f6
         } else {
             vec![]
         },
+        scale: None,
     }
 }
 
@@ -51,6 +52,7 @@ fn catalogue() -> Arc<Catalogue> {
             param("tint", "color", json!("#ff0000"), None, None),
             param("on", "bool", json!(true), None, None),
         ],
+        backend: "python".to_string(),
     }]))
 }
 
@@ -612,6 +614,7 @@ fn an_op_param_named_enabled_cannot_clash_with_the_modifiers_switch() {
             category: None,
             drivers: vec![],
             params: vec![param("enabled", "bool", json!(false), None, None)],
+            backend: "python".to_string(),
         }])),
         MemoryStore::default(),
         IdSource::sequential(),
@@ -2146,6 +2149,7 @@ fn labelled() -> Document<Oblique> {
             category: None,
             drivers: vec![],
             params: vec![radius],
+            backend: "python".to_string(),
         }])),
         MemoryStore::default(),
         IdSource::sequential(),
@@ -3919,6 +3923,7 @@ fn a_param_with_only_a_min_keeps_it_and_is_unbounded_above() {
             param("ceiling", "float", json!(2.0), None, Some(10.0)),
             param("count", "int", json!(2), Some(1.0), None),
         ],
+        backend: "python".to_string(),
     };
     let mut d = Document::<Oblique>::new_in(
         Arc::new(Catalogue(vec![ops])),
@@ -4089,6 +4094,7 @@ fn described() -> Document<Oblique> {
                 category: Some("distort".into()),
                 drivers: vec![],
                 params: vec![radius, edge],
+                backend: "python".to_string(),
             },
             Op {
                 name: "plain".into(),
@@ -4097,6 +4103,7 @@ fn described() -> Document<Oblique> {
                 category: None,
                 drivers: vec![],
                 params: vec![bare],
+                backend: "python".to_string(),
             },
         ])),
         MemoryStore::default(),
@@ -4629,6 +4636,7 @@ fn an_op_that_offers_no_driver_refuses_one_and_says_which() {
             category: None,
             drivers: vec![],
             params: vec![],
+            backend: "python".to_string(),
         }])),
         MemoryStore::default(),
         IdSource::sequential(),
@@ -4774,6 +4782,7 @@ fn a_saved_driver_is_dropped_with_a_reason_when_the_op_has_no_driver_slot() {
         category: None,
         drivers: vec![],
         params: catalogue().0[0].params.clone(),
+        backend: "python".to_string(),
     }]));
     let (back, report) = Document::<Oblique>::open_in(
         without,
@@ -4793,4 +4802,75 @@ fn a_saved_driver_is_dropped_with_a_reason_when_the_op_has_no_driver_slot() {
     assert!(driver_slot(&back, "/layers/a/m1").is_empty());
     assert!(back.tree().at("/layers/a/m1").is_some());
     assert!(back.tree().at("/layers/depth").is_some());
+}
+
+#[test]
+fn the_catalogue_reads_backend_and_scale_from_list_ops_json() {
+    let ops: Vec<Op> = serde_json::from_value(json!([
+        {"name": "gaussian_blur", "backend": "python", "params": [
+            {"name": "radius", "type": "float", "default": 4.0, "min": 0.0, "max": 100.0,
+             "scale": "spatial"},
+            {"name": "mix", "type": "float", "default": 1.0, "scale": "none"},
+            {"name": "bare", "type": "float", "default": 0.0},
+        ]},
+        {"name": "native_thing", "backend": "rust", "params": []},
+        {"name": "old_sidecar", "params": []},
+    ]))
+    .unwrap();
+    assert_eq!(ops[0].backend, "python");
+    let scales: Vec<_> = ops[0].params.iter().map(|p| p.scale.as_deref()).collect();
+    assert_eq!(scales, [Some("spatial"), Some("none"), None]);
+    assert_eq!(ops[1].backend, "rust");
+    assert_eq!(ops[2].backend, "python", "no backend on the wire reads as python");
+}
+
+#[test]
+fn drivers_of_reads_the_same_from_an_edit_and_from_the_tree() {
+    let mut d = driven_scene();
+    follow(&mut d, "/layers/a/m1", "/layers/depth", 0.0, 1.0).unwrap();
+    let a = d.tree().at("/layers/a").unwrap().id();
+    let depth = d.tree().at("/layers/depth").unwrap().id();
+    assert_eq!(super::drivers_in(d.tree(), a), [depth]);
+    assert!(super::drivers_in(d.tree(), depth).is_empty());
+    d.edit("Read", |tx| {
+        assert_eq!(super::drivers_of(tx, a), [depth]);
+        assert!(super::drivers_of(tx, depth).is_empty());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_placement_reads_from_the_node_and_none_when_nothing_is_stored() {
+    let mut d = doc();
+    add(&mut d, node("p", "pixel")).unwrap();
+    assert_eq!(
+        Transform2D::from_node(&d.tree().at("/layers/p").unwrap()),
+        None
+    );
+    set(&mut d, "/layers/p", "transform2d.rotation", json!(0.5)).unwrap();
+    // one stored part is enough; the others read as the identity
+    assert_eq!(
+        Transform2D::from_node(&d.tree().at("/layers/p").unwrap()),
+        Some(Transform2D {
+            x: 0.0,
+            y: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotation: 0.5,
+        })
+    );
+    let mut v = node("v", "vector");
+    v["transform2d"] = json!({"x": 5.0, "y": 6.0, "scaleX": 2.0, "scaleY": 3.0, "rotation": 0.25});
+    add(&mut d, v).unwrap();
+    assert_eq!(
+        Transform2D::from_node(&d.tree().at("/layers/v").unwrap()),
+        Some(Transform2D {
+            x: 5.0,
+            y: 6.0,
+            scale_x: 2.0,
+            scale_y: 3.0,
+            rotation: 0.25,
+        })
+    );
 }

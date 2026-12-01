@@ -36,7 +36,7 @@ impl Level {
     }
 
     /// Position in [`Level::BEST_FIRST`].
-    pub(crate) fn rank(self) -> usize {
+    pub fn rank(self) -> usize {
         match self {
             Level::Baked => 0,
             Level::Working => 1,
