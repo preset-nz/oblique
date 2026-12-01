@@ -77,10 +77,15 @@ check:
     # The image crate's tests need no GPU either: decode and resize against the dumps in
     # crates/oblique-image/tests/parity/, and tiny pictures with known answers.
     cargo test -p oblique-image --tests -- --nocapture
-    # The cook crate needs no GPU either. Its sidecar client is held against the real sidecar through
+    # The cook crate cooks without a GPU. Its sidecar client is held against the real sidecar through
     # uv (CI has it): ping, the op catalogue, a debug_echo and a masked cook round trip byte for
-    # byte, and the errors it names, on stand-ins for the sidecar that die or never answer.
-    cargo test -p oblique-cook --tests -- --nocapture
+    # byte, and the errors it names, on stand-ins for the sidecar that die or never answer. Its cook
+    # is held to small documents with known answers, and to today's on the dumps in
+    # crates/oblique-cook/tests/parity/ (and story 2's, for WORKING). Those need the fonts of their
+    # documents (Helvetica), which Ubuntu lacks: with no font they skip and say so, unless
+    # OBLIQUE_REQUIRE_FONTS=1, which a developer's Mac sets (as it does OBLIQUE_REQUIRE_GPU) so
+    # nothing skips silently there. Only the last step, compositing what was cooked, needs the GPU.
+    OBLIQUE_REQUIRE_FONTS="${OBLIQUE_REQUIRE_FONTS:-$([ -z "${CI:-}" ] && echo 1)}" OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-cook --tests -- --nocapture
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
@@ -150,6 +155,18 @@ raster-parity-dump *names='all':
 image-parity-dump *names='all':
     just _parity-dump image {{names}}
 
+# Epic 29 story 5a: what today's export makes of each document at full size (BAKED), written as a
+# parity dump so the headless cook can be held to it (crates/oblique-cook/tests/parity/<name>/): each
+# layer's full-size bitmap and rect, the full-size composite, the decoded background, and every sidecar
+# `cook` request the export sent (header, and SHA-256 of payload and answer). The WORKING half of the
+# cook's parity is story 2's dump, which stays as it is. Runs the dev app on the document like the
+# dumps above (leave the window on screen, the display must stay awake). Names are the window
+# fixtures, `render-parity`, `raster-parity`, `image-parity` and `cook-parity`; no name does every one.
+# `just cook-parity-dump cook-parity`
+[group('eval')]
+cook-parity-dump *names='all':
+    just _parity-dump cook {{names}}
+
 [private]
 _parity-dump mode *names:
     #!/usr/bin/env bash
@@ -158,6 +175,7 @@ _parity-dump mode *names:
     names="{{names}}"
     if [ "$names" = all ]; then
         if [ "$mode" = both ]; then names="blur-radius depth-map layer-as-driver layers-left levels-curve text-overflow render-parity raster-parity"
+        elif [ "$mode" = cook ]; then names="blur-radius depth-map layer-as-driver layers-left levels-curve text-overflow render-parity raster-parity image-parity cook-parity"
         elif [ "$mode" = image ]; then names="blur-radius depth-map layer-as-driver levels-curve render-parity image-parity"
         else names="blur-radius layer-as-driver layers-left text-overflow raster-parity"; fi
     fi
@@ -168,11 +186,14 @@ _parity-dump mode *names:
         elif [ -f "crates/oblique-render/tests/docs/$name.oblique" ]; then src="crates/oblique-render/tests/docs"
         elif [ -f "crates/oblique-raster/tests/docs/$name.oblique" ]; then src="crates/oblique-raster/tests/docs"
         elif [ -f "crates/oblique-image/tests/docs/$name.oblique" ]; then src="crates/oblique-image/tests/docs"
-        else echo "no document $name (tests/window/fixtures, or tests/docs of oblique-render, oblique-raster or oblique-image)"; exit 1; fi
+        elif [ -f "crates/oblique-cook/tests/docs/$name.oblique" ]; then src="crates/oblique-cook/tests/docs"
+        else echo "no document $name (tests/window/fixtures, or tests/docs of oblique-render, oblique-raster, oblique-image or oblique-cook)"; exit 1; fi
         work="$PWD/target/render-parity/$name"
         rm -rf "$work" && mkdir -p "$work/doc" "$work/raw"
         for f in "$src/$name".*; do cp -R "$f" "$work/doc/"; done
-        plan=$(printf '{"document":"%s","out":"%s"}' "$work/doc/$name.oblique" "$work/raw")
+        cookflag=false
+        [ "$mode" = cook ] && cookflag=true
+        plan=$(printf '{"document":"%s","out":"%s","cook":%s}' "$work/doc/$name.oblique" "$work/raw" "$cookflag")
         echo "== $name: opening the dev app (it quits when done)"
         caffeinate -di env OBLIQUE_RENDER_DUMP="$plan" pnpm tauri dev --no-watch || true
         if [ ! -f "$work/raw/done" ]; then
@@ -183,7 +204,10 @@ _parity-dump mode *names:
             cargo run -q -p oblique-render --example parity_pack -- "$work/raw" "$work/doc/$name.oblique" "crates/oblique-render/tests/parity/$name"
             echo "== $name: compositor dump written to crates/oblique-render/tests/parity/$name"
         fi
-        if [ "$mode" = image ]; then
+        if [ "$mode" = cook ]; then
+            printf "== $name: full-size cook: "
+            cargo run -q -p oblique-cook --example parity_pack -- "$work/raw" "$work/doc/$name.oblique" "crates/oblique-cook/tests/parity/$name"
+        elif [ "$mode" = image ]; then
             printf "== $name: images: "
             cargo run -q -p oblique-image --example parity_pack -- "$work/raw" "$work/doc" "crates/oblique-image/tests/parity/$name"
         else
@@ -257,6 +281,26 @@ image-parity-doc:
 [group('dev')]
 image-parity-pictures:
     uv run crates/oblique-image/tests/make_pictures.py
+
+# Epic 29 story 5a: the headless cook's parity renders to judge by eye. For each parity dump, today's
+# export, the crate's (cooked, then composited by the render crate) and their amplified difference
+# side by side, and a contact sheet of the layers that differ, written to
+# ~/Desktop/Claude/oblique-cook-parity/ with a README saying what to look for. Needs the sidecar
+# (uv) and a GPU. `just cook-parity` or `just cook-parity cook-parity`
+[group('eval')]
+cook-parity *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$HOME/Desktop/Claude/oblique-cook-parity"
+    mkdir -p "$out"
+    cargo run -q -p oblique-cook --example parity_sheet -- "$out" {{names}}
+    open "$out"
+
+# Writes the generated cook parity document again (crates/oblique-cook/tests/docs/cook-parity.oblique,
+# its pictures and the bake of its locked layer). `just check` fails when the committed one is stale.
+[group('dev')]
+cook-parity-doc:
+    COOK_PARITY_DOC=write cargo test -p oblique-cook --test gen_doc
 
 # Depth model, CPU against CoreML (Epic 17 story 5, depth-map.md): load time, median of 10 after 2
 # warm-ups, CoreML node coverage and how far the maps differ, on three inputs made from one photo.

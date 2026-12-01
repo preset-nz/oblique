@@ -11,6 +11,9 @@ publish = false
 fontdb = "0.24"
 ttf-parser = "0.25"
 rustybuzz = "0.20"
+# The glyph outlines become the raster crate's paths (`From<&Contour> for VectorPath`), so the
+# cook has one path type, not a third.
+oblique-raster = { path = "../oblique-raster" }
 # `TextSpec` reads the scene's camelCase JSON, and the geometry and the catalogue go back out as it.
 serde = { version = "1", features = ["derive"] }
 

@@ -4841,6 +4841,21 @@ fn drivers_of_reads_the_same_from_an_edit_and_from_the_tree() {
 }
 
 #[test]
+fn a_disabled_modifiers_driver_is_a_driver_to_refuse_cycles_by_and_none_to_cook() {
+    let mut d = driven_scene();
+    follow(&mut d, "/layers/a/m1", "/layers/depth", 0.0, 1.0).unwrap();
+    let a = d.tree().at("/layers/a").unwrap().id();
+    let depth = d.tree().at("/layers/depth").unwrap().id();
+    assert_eq!(super::enabled_drivers_in(d.tree(), a), [depth]);
+    d.edit("Disable", |tx| {
+        tx.set_value("/layers/a/m1", "enabled", Value::Bool(false))
+    })
+    .unwrap();
+    assert_eq!(super::drivers_in(d.tree(), a), [depth]);
+    assert!(super::enabled_drivers_in(d.tree(), a).is_empty());
+}
+
+#[test]
 fn a_placement_reads_from_the_node_and_none_when_nothing_is_stored() {
     let mut d = doc();
     add(&mut d, node("p", "pixel")).unwrap();

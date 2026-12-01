@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 pub use fonts::{cached_catalogue, catalogue, database, scan_system_fonts, FontFace};
 use outline::AnchorBuilder;
-pub use outline::Contour;
+pub use outline::{widen, Contour};
 pub use resolve::{default_font_ref, effective_font, resolve_font, substitute_for, FontRef};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]

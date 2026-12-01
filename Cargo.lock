@@ -2737,8 +2737,17 @@ dependencies = [
 name = "oblique-cook"
 version = "0.1.0"
 dependencies = [
+ "oblique-image",
  "oblique-model",
+ "oblique-raster",
+ "oblique-render",
+ "oblique-text",
+ "png 0.17.16",
+ "rhizome-core",
+ "rhizome-pom",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -2799,6 +2808,7 @@ name = "oblique-text"
 version = "0.1.0"
 dependencies = [
  "fontdb",
+ "oblique-raster",
  "rustybuzz",
  "serde",
  "serde_json",

@@ -28,6 +28,41 @@ pub struct Contour {
     pub closed: bool,
 }
 
+/// An `f32` as the webview read it: the shortest decimal that gives the `f32` back, parsed as a
+/// double (`serde_json` writes `12.3f32` as `12.3`, and JavaScript reads that as the double 12.3,
+/// not 12.300000190734863). The raster rect's snapping and the rasterisers' sub-pixel positions
+/// are then computed from the same numbers today's cook saw.
+pub fn widen(x: f32) -> f64 {
+    x.to_string().parse().unwrap_or(f64::from(x))
+}
+
+impl From<Point> for oblique_raster::Point {
+    fn from(p: Point) -> Self {
+        oblique_raster::Point {
+            x: widen(p.x),
+            y: widen(p.y),
+        }
+    }
+}
+
+/// A glyph contour as the raster crate's path (f32 to f64, as [`widen`] does).
+impl From<&Contour> for oblique_raster::VectorPath {
+    fn from(c: &Contour) -> Self {
+        oblique_raster::VectorPath {
+            closed: c.closed,
+            anchors: c
+                .anchors
+                .iter()
+                .map(|a| oblique_raster::Anchor {
+                    point: a.point.into(),
+                    handle_in: a.handle_in.map(Into::into),
+                    handle_out: a.handle_out.map(Into::into),
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Repeated-start-point tolerance, in anchor-space px.
 const EPS: f32 = 1e-3;
 
@@ -371,5 +406,29 @@ pub fn normalise_glyph(contours: &mut [Contour]) {
         for c in contours.iter_mut() {
             reverse(c);
         }
+    }
+}
+
+#[cfg(test)]
+mod widen_tests {
+    use super::*;
+
+    #[test]
+    fn a_contour_becomes_the_raster_crates_path_with_the_numbers_the_webview_read() {
+        assert_eq!(widen(12.3), 12.3);
+        assert_eq!(widen(-0.1), -0.1);
+        let c = Contour {
+            anchors: vec![Anchor {
+                point: Point { x: 12.3, y: 4.0 },
+                handle_in: None,
+                handle_out: Some(Point { x: 0.7, y: -1.5 }),
+            }],
+            closed: true,
+        };
+        let p = oblique_raster::VectorPath::from(&c);
+        assert!(p.closed);
+        assert_eq!(p.anchors[0].point.x, 12.3);
+        assert_eq!(p.anchors[0].handle_in, None);
+        assert_eq!(p.anchors[0].handle_out.unwrap().x, 0.7);
     }
 }

@@ -1,0 +1,239 @@
+{
+  "background": {
+    "file": "background.png",
+    "h": 240,
+    "w": 360
+  },
+  "composite": {
+    "file": "composite.png",
+    "h": 320,
+    "w": 480
+  },
+  "documentSha256": "f1910830789538abc5298d2fefc88d040a91c8936b1cacc9d14b55cb19ac3dc2",
+  "documentSize": [
+    480,
+    320
+  ],
+  "hiddenForMissingPicture": [
+    "gone"
+  ],
+  "layers": [
+    {
+      "file": "layer_veil.png",
+      "from": "cooked",
+      "h": 300,
+      "id": "veil",
+      "rect": null,
+      "w": 300
+    },
+    {
+      "file": "layer_squashed.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "squashed",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_turned.png",
+      "from": "cooked",
+      "h": 300,
+      "id": "turned",
+      "rect": null,
+      "w": 300
+    },
+    {
+      "file": "layer_difference-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "difference-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_lighten-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "lighten-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_darken-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "darken-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_overlay-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "overlay-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_screen-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "screen-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_multiply-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "multiply-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_normal-half.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "normal-half",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_difference-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "difference-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_lighten-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "lighten-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_darken-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "darken-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_overlay-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "overlay-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_screen-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "screen-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_multiply-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "multiply-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_normal-full.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "normal-full",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_in-hidden.png",
+      "from": "cooked",
+      "h": 300,
+      "id": "in-hidden",
+      "rect": null,
+      "w": 300
+    },
+    {
+      "file": "layer_diamond.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "diamond",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_in-diamond-b.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "in-diamond-b",
+      "rect": null,
+      "w": 480
+    },
+    {
+      "file": "layer_in-diamond-a.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "in-diamond-a",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_ring.png",
+      "from": "cooked",
+      "h": 240,
+      "id": "ring",
+      "rect": null,
+      "w": 240
+    },
+    {
+      "file": "layer_in-ring-b.png",
+      "from": "cooked",
+      "h": 300,
+      "id": "in-ring-b",
+      "rect": null,
+      "w": 300
+    },
+    {
+      "file": "layer_in-ring-a.png",
+      "from": "cooked",
+      "h": 200,
+      "id": "in-ring-a",
+      "rect": null,
+      "w": 200
+    },
+    {
+      "file": "layer_page-mask.png",
+      "from": "cooked",
+      "h": 80,
+      "id": "page-mask",
+      "rect": null,
+      "w": 240
+    },
+    {
+      "file": "layer_orbs.png",
+      "from": "cooked",
+      "h": 300,
+      "id": "orbs",
+      "rect": null,
+      "w": 300
+    },
+    {
+      "file": "layer_ground.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "ground",
+      "rect": null,
+      "w": 480
+    }
+  ],
+  "requests": []
+}

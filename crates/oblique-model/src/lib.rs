@@ -2102,20 +2102,32 @@ fn set_mask_space(tx: &mut Edit<'_>, a: &SpaceArgs) -> rhizome_core::Result<()> 
 /// `pixelDriversOf` in src/scene/maskInputs.ts is the twin.
 pub fn drivers_of(tx: &Edit<'_>, layer: NodeId) -> Vec<NodeId> {
     tx.at(layer)
-        .map(|n| drivers_in_node(&n))
+        .map(|n| drivers_in_node(&n, false))
         .unwrap_or_default()
 }
 
 /// [`drivers_of`] on an open document's tree, for a reader with no edit in hand (the cook).
 pub fn drivers_in(tree: &Tree, layer: NodeId) -> Vec<NodeId> {
     tree.get(layer)
-        .map(|n| drivers_in_node(&n))
+        .map(|n| drivers_in_node(&n, false))
         .unwrap_or_default()
 }
 
-fn drivers_in_node(n: &Node<'_>) -> Vec<NodeId> {
+/// [`drivers_in`] for the enabled modifiers only: the layers a cook of `layer` reads, as
+/// `fullResDriverRasters` (src/cook/cook.ts) walks them. A disabled modifier counts for a cycle
+/// check (enabling it must not close one) but costs the cook nothing.
+pub fn enabled_drivers_in(tree: &Tree, layer: NodeId) -> Vec<NodeId> {
+    tree.get(layer)
+        .map(|n| drivers_in_node(&n, true))
+        .unwrap_or_default()
+}
+
+fn drivers_in_node(n: &Node<'_>, enabled_only: bool) -> Vec<NodeId> {
     let mut out = vec![];
     for m in n.order("modifiers") {
+        if enabled_only && m.value("enabled") != Some(Value::Bool(true)) {
+            continue;
+        }
         for b in m.bindings() {
             let id = b.source.id();
             let reads = *b.on == On::slot("mask") || *b.on == On::slot("driver");

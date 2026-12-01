@@ -27,11 +27,27 @@
  * sRGB round trip); and for every `downscale` call the cook made, the target size and its output.
  * All under `<out>/image/` for `oblique-image`'s `parity_pack` example and parity test. A source's
  * file bytes are not written: the pack step copies them from the document's folder.
+ *
+ * Epic 29 story 5a (`features/29-render-cli/headless-cook.md`) adds the BAKED cook, when the plan
+ * says `cook`: after the WORKING settle, `renderFullRes` runs on the document the way File >
+ * Export does, and `<out>/cook/` holds each layer's full-size bitmap and rect, the full-size
+ * composite, the decoded background and every sidecar `cook` header it sent (less its `id`) with
+ * a SHA-256 of the payload and of the answer, for `oblique-cook`'s `parity_pack` example and
+ * parity test. The requests are recorded from this module's load, so a locked layer whose bake is
+ * gone, which the scheduler cooks once on its own (the rehydrate), is among them. A layer whose
+ * picture is missing is hidden for this run: export refuses a document with one.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { computeBufferSize, ensureBuffer, recompositeBuffer } from '@/canvas/paintScene';
 import { pickBestAvailable, staleLookupFor } from '@/compositor/composite';
-import { type CookDeps, productionCookDeps, productionFullResCookDeps } from '@/cook/cook';
+import {
+  type CookDeps,
+  cookNodeFullRes,
+  packMaskedPayload,
+  productionCookDeps,
+  productionFullResCookDeps,
+} from '@/cook/cook';
+import { type ExportDeps, renderFullRes, tauriExportDeps } from '@/project/export';
 import * as backgroundSource from '@/scene/backgroundSource';
 import * as cache from '@/scene/cache';
 import * as sources from '@/scene/sources';
@@ -47,6 +63,8 @@ import {
 interface DumpPlan {
   document: string;
   out: string;
+  /** Also dump the BAKED cook (`just cook-parity-dump`). */
+  cook?: boolean;
 }
 
 const SETTLE_QUIET_MS = 2000;
@@ -270,6 +288,52 @@ function wrapDeps(
 wrapDeps(productionCookDeps);
 wrapDeps(productionFullResCookDeps);
 
+// ---------------------------------------------------------------- the BAKED cook's requests
+
+/** One sidecar `cook` request of a full-size cook: its header as sent (less `id`) and hashes. */
+interface SentRequest {
+  header: unknown;
+  payloadBytes: number;
+  payloadSha256: string;
+  responseSha256: string;
+}
+
+const sent: SentRequest[] = [];
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Every full-size cook goes through this one function: the export's, a driver's inside it, and
+// the scheduler's rehydrate of a locked layer. Wrapped here, from load, so none is missed.
+const fullResRunPython = productionFullResCookDeps.runPython;
+productionFullResCookDeps.runPython = async (width, height, modifiers, payload) => {
+  const out = await fullResRunPython(width, height, modifiers, payload);
+  if (recording) {
+    try {
+      // the header `realRunPython` sends, less `id`; no histograms at BAKED
+      const packed = packMaskedPayload(payload, modifiers);
+      sent.push({
+        header: {
+          op: 'cook',
+          width,
+          height,
+          modifiers: modifiers.map((m) => ({ type: m.type, params: m.params })),
+          ...(packed.masks ? { masks: packed.masks } : {}),
+          ...(packed.drivers ? { drivers: packed.drivers } : {}),
+        },
+        payloadBytes: packed.payload.byteLength,
+        payloadSha256: await sha256(packed.payload),
+        responseSha256: await sha256(out),
+      });
+    } catch (e) {
+      recordErrors.push(`runPython: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return out;
+};
+
 /** The calls as files: one JSON per call, its output, and each driver raster once. */
 function rasterFiles(): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
@@ -315,7 +379,10 @@ function imageFiles(scene: Scene): Map<string, Uint8Array> {
 
   const missing: string[] = [];
   for (const n of scene.nodes) {
-    if (!isPixelNode(n) || !n.visible || sources.isSourceMissing(n.id)) continue;
+    // a locked layer isn't cooked at WORKING: the compositor draws its bake
+    if (!isPixelNode(n) || !n.visible || n.state === 'locked' || sources.isSourceMissing(n.id)) {
+      continue;
+    }
     // a cooked layer's WORKING draw: the source at half its document size
     const w = Math.max(1, Math.round(n.sourceSize[0] * 0.5));
     const h = Math.max(1, Math.round(n.sourceSize[1] * 0.5));
@@ -465,6 +532,108 @@ interface Captured {
   meta: unknown;
 }
 
+/** Waits for the scheduler to fill the `baked` slot of every locked layer (the rehydrate). */
+async function settleBakes(scene: Scene): Promise<void> {
+  const started = performance.now();
+  for (;;) {
+    const waiting = scene.nodes.filter(
+      (n) => n.state === 'locked' && !cache.get(n.id, 'baked') && !isMissing(n),
+    );
+    if (waiting.length === 0) return;
+    if (performance.now() - started > SETTLE_TIMEOUT_MS) {
+      throw new Error(`no bake for locked layers: ${waiting.map((n) => n.id).join(', ')}`);
+    }
+    await sleep(250);
+  }
+}
+
+const isMissing = (n: Scene['nodes'][number]) =>
+  n.type === 'pixel' && sources.isSourceMissing(n.id);
+
+/**
+ * What File > Export makes of the document: `renderFullRes` with the app's own deps, each cooked
+ * or baked layer's bitmap read as it is returned (the export closes them once it has composited),
+ * and the composite as full-size RGBA. Layers whose picture is missing are hidden for the run.
+ */
+async function captureBaked(): Promise<Captured> {
+  const live = useSceneStore.getState().scene;
+  await settleBakes(live);
+  const hiddenForMissing = live.nodes.filter((n) => n.visible && isMissing(n)).map((n) => n.id);
+  const scene: Scene = {
+    ...live,
+    nodes: live.nodes.map((n) => (hiddenForMissing.includes(n.id) ? { ...n, visible: false } : n)),
+  };
+  const files = new Map<string, Uint8Array>();
+  const layers: {
+    id: string;
+    from: 'cooked' | 'baked';
+    w: number;
+    h: number;
+    rect: unknown;
+    file: string;
+  }[] = [];
+  const take = (
+    id: string,
+    from: 'cooked' | 'baked',
+    placed: { bitmap: ImageBitmap; rect?: unknown },
+  ) => {
+    const file = `cook/layer_${id}.rgba`;
+    files.set(file, imageBytes(placed.bitmap));
+    layers.push({
+      id,
+      from,
+      w: placed.bitmap.width,
+      h: placed.bitmap.height,
+      rect: placed.rect ?? null,
+      file,
+    });
+  };
+  const deps: ExportDeps = {
+    ...tauriExportDeps,
+    getScene: () => scene,
+    cookFullRes: async (id) => {
+      const placed = await cookNodeFullRes(id);
+      take(id, 'cooked', placed);
+      return placed;
+    },
+    getBaked: (id) => {
+      const placed = tauriExportDeps.getBaked(id);
+      if (placed) take(id, 'baked', placed);
+      return placed;
+    },
+  };
+  const quiet = { show: () => {}, dismiss: () => {} };
+  const canvas = await renderFullRes(deps, undefined, { current: false }, quiet, scene);
+  if (!canvas) throw new Error('the export was cancelled');
+  const [w, h] = scene.documentSize;
+  const ctx = (canvas as unknown as OffscreenCanvas).getContext('2d');
+  if (!ctx) throw new Error('no 2d context on the export canvas');
+  const composite = ctx.getImageData(0, 0, w, h).data;
+  files.set(
+    'cook/composite.rgba',
+    new Uint8Array(composite.buffer, composite.byteOffset, composite.byteLength),
+  );
+  let background: { w: number; h: number; file: string } | null = null;
+  if (scene.background?.type === 'image') {
+    const bitmap = backgroundSource.get(scene.background.sourcePath);
+    if (!bitmap) throw new Error('the image background is not decoded');
+    files.set('cook/background.rgba', imageBytes(bitmap));
+    background = { w: bitmap.width, h: bitmap.height, file: 'cook/background.rgba' };
+  }
+  if (recordErrors.length > 0) throw new Error(`recording failed: ${recordErrors.join('; ')}`);
+  return {
+    files,
+    meta: {
+      documentSize: scene.documentSize,
+      hiddenForMissingPicture: hiddenForMissing,
+      layers,
+      composite: { w, h, file: 'cook/composite.rgba' },
+      background,
+      requests: sent,
+    },
+  };
+}
+
 /** One synchronous read of everything the dump needs. */
 function capture(): Captured {
   const level: Resolution = 'working';
@@ -555,6 +724,7 @@ export async function maybeRenderDump(): Promise<void> {
     recording = false;
     calls.clear();
     resizes.clear();
+    sent.length = 0;
     return;
   }
   const plan = JSON.parse(text) as DumpPlan;
@@ -564,6 +734,14 @@ export async function maybeRenderDump(): Promise<void> {
     const { files, meta } = capture();
     for (const [name, bytes] of files) await write(`${plan.out}/${name}`, bytes);
     await write(`${plan.out}/meta.json`, new TextEncoder().encode(JSON.stringify(meta, null, 1)));
+    if (plan.cook) {
+      const baked = await captureBaked();
+      for (const [name, bytes] of baked.files) await write(`${plan.out}/${name}`, bytes);
+      await write(
+        `${plan.out}/cook/meta.json`,
+        new TextEncoder().encode(JSON.stringify(baked.meta, null, 1)),
+      );
+    }
     await write(`${plan.out}/done`, new TextEncoder().encode('ok'));
   } catch (e) {
     code = 1;
