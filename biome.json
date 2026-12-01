@@ -13,7 +13,9 @@
       "!src/index.css",
       "!src/components/ui",
       "!crates/oblique-render/tests/parity",
-      "!crates/oblique-raster/tests/parity"
+      "!crates/oblique-raster/tests/parity",
+      "!crates/oblique-image/tests/parity",
+      "!crates/oblique-image/tests/docs"
     ]
   },
   "formatter": {

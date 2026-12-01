@@ -20,6 +20,13 @@
  * arguments (JSON) and the bytes it gave to `<out>/raster/`, for `oblique-raster`'s
  * `raster_pack` example and parity test. The wrappers go in when this module loads, ahead of the
  * plan's answer, so the first cook can't slip past them; with no plan they are switched off again.
+ *
+ * Epic 29 story 4 (`features/29-render-cli/image-decode.md`) adds the decoded images: for every
+ * source (each pixel layer's, and the document background's), the stored `sourcePath`, the size the
+ * decoder reported and the bytes of a draw at that natural size (`getImageData`, the premultiplied
+ * sRGB round trip); and for every `downscale` call the cook made, the target size and its output.
+ * All under `<out>/image/` for `oblique-image`'s `parity_pack` example and parity test. A source's
+ * file bytes are not written: the pack step copies them from the document's folder.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { computeBufferSize, ensureBuffer, recompositeBuffer } from '@/canvas/paintScene';
@@ -29,7 +36,13 @@ import * as backgroundSource from '@/scene/backgroundSource';
 import * as cache from '@/scene/cache';
 import * as sources from '@/scene/sources';
 import { useSceneStore } from '@/scene/store';
-import { isPixelMaskRef, isTextNode, type Resolution, type Scene } from '@/scene/types';
+import {
+  isPixelMaskRef,
+  isPixelNode,
+  isTextNode,
+  type Resolution,
+  type Scene,
+} from '@/scene/types';
 
 interface DumpPlan {
   document: string;
@@ -44,6 +57,27 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // ---------------------------------------------------------------- the rasterisers' calls
 
 type CallKind = 'vector' | 'text' | 'vectorMask' | 'pixelMask';
+
+/** A `downscale` call (a pixel layer's source drawn at a cook size), keyed by path and size. */
+interface ResizeCall {
+  path: string;
+  w: number;
+  h: number;
+  bytes: Uint8Array;
+}
+
+const resizes = new Map<string, ResizeCall>();
+
+/** The stored `sourcePath` of the layer (or the background) whose decoded bitmap this is. */
+function pathOfSource(source: ImageBitmap): string | undefined {
+  const scene = useSceneStore.getState().scene;
+  for (const n of scene.nodes) {
+    if (isPixelNode(n) && sources.get(n.id) === source) return n.sourcePath;
+  }
+  const bg = scene.background;
+  if (bg?.type === 'image' && backgroundSource.get(bg.sourcePath) === source) return bg.sourcePath;
+  return undefined;
+}
 
 interface RasterCall {
   kind: CallKind;
@@ -111,9 +145,24 @@ const originOf = (p: { x: number; y: number } | undefined) => p ?? { x: 0, y: 0 
 function wrapDeps(
   deps: Pick<
     CookDeps,
-    'rasterizeVector' | 'rasterizeText' | 'rasterizeVectorMask' | 'rasterizePixelMask'
+    'rasterizeVector' | 'rasterizeText' | 'rasterizeVectorMask' | 'rasterizePixelMask' | 'downscale'
   >,
 ): void {
+  const downscale = deps.downscale;
+  deps.downscale = (source, width, height) => {
+    const out = downscale(source, width, height);
+    if (recording) {
+      try {
+        const path = pathOfSource(source);
+        if (path === undefined) throw new Error('a downscale of a bitmap no layer holds');
+        const key = `${path}|${width}x${height}`;
+        if (!resizes.has(key)) resizes.set(key, { path, w: width, h: height, bytes: out.slice() });
+      } catch (e) {
+        recordErrors.push(`downscale: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    return out;
+  };
   const vector = deps.rasterizeVector;
   deps.rasterizeVector = (paths, fillRule, rect, width, height, factor) => {
     const out = vector(paths, fillRule, rect, width, height, factor);
@@ -246,6 +295,57 @@ function rasterFiles(): Map<string, Uint8Array> {
       }),
     );
   }
+  return files;
+}
+
+/** The images as files: each source's natural-size draw, each recorded resize, and an index. */
+function imageFiles(scene: Scene): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  const found: { path: string; bitmap: ImageBitmap; documentSize: [number, number] | null }[] = [];
+  const add = (path: string, bitmap: ImageBitmap | undefined, size: [number, number] | null) => {
+    if (bitmap && !found.some((f) => f.path === path)) {
+      found.push({ path, bitmap, documentSize: size });
+    }
+  };
+  for (const n of scene.nodes) {
+    if (isPixelNode(n)) add(n.sourcePath, sources.get(n.id), n.sourceSize);
+  }
+  const bg = scene.background;
+  if (bg?.type === 'image') add(bg.sourcePath, backgroundSource.get(bg.sourcePath), bg.sourceSize);
+
+  const missing: string[] = [];
+  for (const n of scene.nodes) {
+    if (!isPixelNode(n) || !n.visible || sources.isSourceMissing(n.id)) continue;
+    // a cooked layer's WORKING draw: the source at half its document size
+    const w = Math.max(1, Math.round(n.sourceSize[0] * 0.5));
+    const h = Math.max(1, Math.round(n.sourceSize[1] * 0.5));
+    if (!resizes.has(`${n.sourcePath}|${w}x${h}`)) missing.push(`${n.id} at ${w} x ${h}`);
+  }
+  if (missing.length > 0) {
+    throw new Error(`no WORKING downscale was recorded for ${missing.join(', ')}`);
+  }
+
+  const index = {
+    // the natural-size draw is `drawImage(bitmap, 0, 0)`, which is what `realDownscale` does at
+    // the bitmap's own size
+    sources: found.map((f, i) => {
+      const file = `s${String(i + 1).padStart(4, '0')}.out`;
+      files.set(`image/${file}`, imageBytes(f.bitmap));
+      return {
+        path: f.path,
+        w: f.bitmap.width,
+        h: f.bitmap.height,
+        documentSourceSize: f.documentSize,
+        file,
+      };
+    }),
+    resizes: [...resizes.values()].map((r, i) => {
+      const file = `r${String(i + 1).padStart(4, '0')}.out`;
+      files.set(`image/${file}`, r.bytes);
+      return { path: r.path, w: r.w, h: r.h, file };
+    }),
+  };
+  files.set('image/index.json', new TextEncoder().encode(JSON.stringify(index, null, 1)));
   return files;
 }
 
@@ -432,11 +532,13 @@ function capture(): Captured {
 
   checkCallsCovered(scene);
   for (const [name, bytes] of rasterFiles()) files.set(name, bytes);
+  for (const [name, bytes] of imageFiles(scene)) files.set(name, bytes);
 
   return {
     files,
     meta: {
       rasterCalls: calls.size,
+      imageResizes: resizes.size,
       level,
       documentSize: scene.documentSize,
       background: scene.background ?? null,
@@ -452,6 +554,7 @@ export async function maybeRenderDump(): Promise<void> {
   if (!text) {
     recording = false;
     calls.clear();
+    resizes.clear();
     return;
   }
   const plan = JSON.parse(text) as DumpPlan;

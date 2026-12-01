@@ -35,7 +35,7 @@ pub use matrix::{
     apply_matrix, doc_to_local_matrix, driver_to_target_matrix, local_to_doc_matrix,
     multiply_matrix, Matrix2D,
 };
-pub use oblique_model::Transform2D;
+pub use oblique_model::{Rgba8, Transform2D};
 pub use paths::{path_commands_for, PathCommand};
 pub use raster::{
     rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask, MaskSpace,
@@ -85,14 +85,6 @@ pub struct RasterRect {
     pub y: f64,
     pub w: f64,
     pub h: f64,
-}
-
-/// Straight-alpha RGBA8, `width * height * 4` bytes, row 0 at the top: what `getImageData` gives.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rgba8 {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
 }
 
 /// One byte per pixel, row 0 at the top: a mask or driver plane.
