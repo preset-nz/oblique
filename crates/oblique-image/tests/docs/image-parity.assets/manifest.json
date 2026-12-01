@@ -1,0 +1,122 @@
+{
+ "bad-profile.jpg": {
+  "height": 64,
+  "note": "JPEG whose embedded profile is garbage",
+  "width": 96
+ },
+ "chrm.png": {
+  "height": 64,
+  "note": "PNG with cHRM at P3's primaries and no gAMA",
+  "width": 96
+ },
+ "exif.png": {
+  "height": 96,
+  "note": "PNG with an eXIf chunk, Orientation 6 (96 x 64 stored; 64 x 96 if applied)",
+  "width": 64
+ },
+ "gama-chrm.png": {
+  "height": 64,
+  "note": "PNG with gAMA 0.45455 and cHRM at P3's primaries",
+  "width": 96
+ },
+ "gama.png": {
+  "height": 64,
+  "note": "PNG with gAMA 1.0 and nothing else",
+  "width": 96
+ },
+ "grey-alpha.png": {
+  "height": 64,
+  "note": "8-bit grey with alpha, alpha rising down the picture",
+  "width": 96
+ },
+ "grey-icc.jpg": {
+  "height": 64,
+  "note": "grey JPEG with a gamma 1.8 profile",
+  "width": 96
+ },
+ "grey.png": {
+  "height": 64,
+  "note": "8-bit grey",
+  "width": 96
+ },
+ "iccp.png": {
+  "height": 64,
+  "note": "PNG with an iCCP profile (Adobe-like primaries, gamma 2.2)",
+  "width": 96
+ },
+ "low-alpha.png": {
+  "height": 96,
+  "note": "RGBA: alpha 1 to 32 against every colour value, and a soft-edged disc",
+  "width": 256
+ },
+ "orient-1.jpg": {
+  "height": 64,
+  "note": "EXIF orientation 1",
+  "width": 96
+ },
+ "orient-2.jpg": {
+  "height": 64,
+  "note": "EXIF orientation 2",
+  "width": 96
+ },
+ "orient-3.jpg": {
+  "height": 64,
+  "note": "EXIF orientation 3",
+  "width": 96
+ },
+ "orient-4.jpg": {
+  "height": 64,
+  "note": "EXIF orientation 4",
+  "width": 96
+ },
+ "orient-5.jpg": {
+  "height": 96,
+  "note": "EXIF orientation 5",
+  "width": 64
+ },
+ "orient-6.jpg": {
+  "height": 96,
+  "note": "EXIF orientation 6",
+  "width": 64
+ },
+ "orient-7.jpg": {
+  "height": 96,
+  "note": "EXIF orientation 7",
+  "width": 64
+ },
+ "orient-8.jpg": {
+  "height": 96,
+  "note": "EXIF orientation 8",
+  "width": 64
+ },
+ "p3.jpg": {
+  "height": 64,
+  "note": "Display-P3-like profile: primaries outside sRGB",
+  "width": 96
+ },
+ "palette.png": {
+  "height": 64,
+  "note": "4-bit palette with tRNS (one transparent, several half)",
+  "width": 96
+ },
+ "progressive.jpg": {
+  "height": 64,
+  "note": "progressive JPEG",
+  "width": 96
+ },
+ "rgb16.png": {
+  "height": 64,
+  "note": "16-bit RGB; low bytes cover 0 to 252 for every high byte",
+  "width": 256
+ },
+ "srgb-gama.png": {
+  "height": 64,
+  "note": "PNG with sRGB and gAMA 1.0 together",
+  "width": 96
+ },
+ "texture-srgb.jpg": {
+  "height": 128,
+  "note": "photo-like JPEG with an sRGB profile (the common case)",
+  "width": 192
+ }
+}

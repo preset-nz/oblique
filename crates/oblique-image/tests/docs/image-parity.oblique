@@ -1,0 +1,814 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "00000000000000000000000001",
+      "type": "root"
+    },
+    {
+      "path": "/document",
+      "id": "00000000000000000000000003",
+      "type": "category"
+    },
+    {
+      "path": "/document/document",
+      "id": "00000000000000000000000005",
+      "type": "document",
+      "values": {
+        "background": {
+          "color": "#808080",
+          "type": "color"
+        },
+        "documentSize": [
+          700.0,
+          510.0
+        ],
+        "note": "Image parity document (Epic 29 story 4). `just image-parity-doc` writes this file again. Not a window check: it is dumped by `just image-parity-dump image-parity` and held against by oblique-image's parity test. Each layer is one picture from image-parity.assets: JPEG orientations 1 to 8, wide-gamut and grey profiles, PNGs with a profile, a gamma and an EXIF chunk, 16-bit, grey, grey with alpha, palette, very low alpha, a progressive JPEG, a garbage profile, and a photo-like JPEG.",
+        "sceneId": "00000000000000000000000005"
+      }
+    },
+    {
+      "path": "/layers",
+      "id": "00000000000000000000000004",
+      "type": "category",
+      "orders": {
+        "stack": [
+          "0000000000000000000000000X",
+          "0000000000000000000000000W",
+          "0000000000000000000000000V",
+          "0000000000000000000000000T",
+          "0000000000000000000000000S",
+          "0000000000000000000000000R",
+          "0000000000000000000000000Q",
+          "0000000000000000000000000P",
+          "0000000000000000000000000N",
+          "0000000000000000000000000M",
+          "0000000000000000000000000K",
+          "0000000000000000000000000J",
+          "0000000000000000000000000H",
+          "0000000000000000000000000G",
+          "0000000000000000000000000F",
+          "0000000000000000000000000E",
+          "0000000000000000000000000D",
+          "0000000000000000000000000C",
+          "0000000000000000000000000B",
+          "0000000000000000000000000A",
+          "00000000000000000000000009",
+          "00000000000000000000000008",
+          "00000000000000000000000007",
+          "00000000000000000000000006"
+        ]
+      }
+    },
+    {
+      "path": "/layers/bad-profile",
+      "id": "0000000000000000000000000V",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "bad-profile",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          594.0,
+          270.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/bad-profile.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/chrm",
+      "id": "0000000000000000000000000X",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "chrm",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          214.0,
+          370.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/chrm.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/exif",
+      "id": "0000000000000000000000000J",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "exif",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          64.0,
+          96.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          526.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/exif.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/gama",
+      "id": "0000000000000000000000000H",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "gama",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          420.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/gama.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/gama-chrm",
+      "id": "0000000000000000000000000T",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "gama-chrm",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          488.0,
+          270.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/gama-chrm.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/grey",
+      "id": "0000000000000000000000000M",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "grey",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          276.0,
+          190.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/grey.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/grey-alpha",
+      "id": "0000000000000000000000000N",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "grey-alpha",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          382.0,
+          190.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/grey-alpha.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/grey-icc",
+      "id": "0000000000000000000000000B",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "grey-icc",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          540.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/grey-icc.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/iccp",
+      "id": "0000000000000000000000000G",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "iccp",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          314.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/iccp.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/low-alpha",
+      "id": "0000000000000000000000000R",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "low-alpha",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          256.0,
+          96.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          270.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/low-alpha.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-1",
+      "id": "00000000000000000000000006",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-1",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-1.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-2",
+      "id": "00000000000000000000000007",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-2",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          116.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-2.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-3",
+      "id": "00000000000000000000000008",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-3",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          222.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-3.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-4",
+      "id": "00000000000000000000000009",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-4",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          328.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-4.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-5",
+      "id": "0000000000000000000000000C",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-5",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          64.0,
+          96.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-5.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-6",
+      "id": "0000000000000000000000000D",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-6",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          64.0,
+          96.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          86.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-6.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-7",
+      "id": "0000000000000000000000000E",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-7",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          64.0,
+          96.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          162.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-7.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/orient-8",
+      "id": "0000000000000000000000000F",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "orient-8",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          64.0,
+          96.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          238.0,
+          84.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/orient-8.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/p3",
+      "id": "0000000000000000000000000A",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "p3",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          434.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/p3.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/palette",
+      "id": "0000000000000000000000000P",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "palette",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          488.0,
+          190.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/palette.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/progressive",
+      "id": "0000000000000000000000000Q",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "progressive",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          594.0,
+          190.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/progressive.jpg"
+        }
+      }
+    },
+    {
+      "path": "/layers/rgb16",
+      "id": "0000000000000000000000000K",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "rgb16",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          256.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          190.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/rgb16.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/srgb-gama",
+      "id": "0000000000000000000000000S",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "srgb-gama",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          96.0,
+          64.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          382.0,
+          270.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/srgb-gama.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/texture-srgb",
+      "id": "0000000000000000000000000W",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "texture-srgb",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          192.0,
+          128.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          370.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "image-parity.assets/texture-srgb.jpg"
+        }
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "00000000000000000000000002",
+      "type": "category"
+    }
+  ]
+}

@@ -74,6 +74,9 @@ check:
     # the TypeScript's cases, the fills on tiny shapes, and parity with today's Canvas 2D rasterisers
     # on the dumps in crates/oblique-raster/tests/parity/.
     cargo test -p oblique-raster --tests -- --nocapture
+    # The image crate's tests need no GPU either: decode and resize against the dumps in
+    # crates/oblique-image/tests/parity/, and tiny pictures with known answers.
+    cargo test -p oblique-image --tests -- --nocapture
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
@@ -132,6 +135,17 @@ render-parity-dump *names='all':
 raster-parity-dump *names='all':
     just _parity-dump raster {{names}}
 
+# Epic 29 story 4: what today's webview makes of each picture file, written as a parity dump so the
+# image crate can be held to it (crates/oblique-image/tests/parity/<name>/): for every source a
+# pixel layer or the background holds, the bytes of a draw at the size the decoder reported (EXIF,
+# ICC and the premultiplied round trip included), and for every cook's `downscale` the size and
+# output. Runs the dev app on the document like the dumps above (leave the window on screen, the
+# display must stay awake). Names are the window fixtures with pictures, `render-parity` (it has an
+# image background) and `image-parity`; no name does every one. `just image-parity-dump image-parity`
+[group('eval')]
+image-parity-dump *names='all':
+    just _parity-dump image {{names}}
+
 [private]
 _parity-dump mode *names:
     #!/usr/bin/env bash
@@ -140,6 +154,7 @@ _parity-dump mode *names:
     names="{{names}}"
     if [ "$names" = all ]; then
         if [ "$mode" = both ]; then names="blur-radius depth-map layer-as-driver layers-left levels-curve text-overflow render-parity raster-parity"
+        elif [ "$mode" = image ]; then names="blur-radius depth-map layer-as-driver levels-curve render-parity image-parity"
         else names="blur-radius layer-as-driver layers-left text-overflow raster-parity"; fi
     fi
     # tauri-build wants bundle.resources to exist (the same line as in `check`)
@@ -148,7 +163,8 @@ _parity-dump mode *names:
         if [ -f "tests/window/fixtures/$name.oblique" ]; then src="tests/window/fixtures"
         elif [ -f "crates/oblique-render/tests/docs/$name.oblique" ]; then src="crates/oblique-render/tests/docs"
         elif [ -f "crates/oblique-raster/tests/docs/$name.oblique" ]; then src="crates/oblique-raster/tests/docs"
-        else echo "no document $name (tests/window/fixtures, or tests/docs of oblique-render or oblique-raster)"; exit 1; fi
+        elif [ -f "crates/oblique-image/tests/docs/$name.oblique" ]; then src="crates/oblique-image/tests/docs"
+        else echo "no document $name (tests/window/fixtures, or tests/docs of oblique-render, oblique-raster or oblique-image)"; exit 1; fi
         work="$PWD/target/render-parity/$name"
         rm -rf "$work" && mkdir -p "$work/doc" "$work/raw"
         for f in "$src/$name".*; do cp -R "$f" "$work/doc/"; done
@@ -163,8 +179,13 @@ _parity-dump mode *names:
             cargo run -q -p oblique-render --example parity_pack -- "$work/raw" "$work/doc/$name.oblique" "crates/oblique-render/tests/parity/$name"
             echo "== $name: compositor dump written to crates/oblique-render/tests/parity/$name"
         fi
-        printf "== $name: rasteriser calls: "
-        cargo run -q -p oblique-raster --example parity_pack -- "$work/raw" "crates/oblique-raster/tests/parity/$name"
+        if [ "$mode" = image ]; then
+            printf "== $name: images: "
+            cargo run -q -p oblique-image --example parity_pack -- "$work/raw" "$work/doc" "crates/oblique-image/tests/parity/$name"
+        else
+            printf "== $name: rasteriser calls: "
+            cargo run -q -p oblique-raster --example parity_pack -- "$work/raw" "crates/oblique-raster/tests/parity/$name"
+        fi
     done
 
 # Epic 29 story 2: the parity renders to judge by eye. For each parity dump, today's compositor,
@@ -203,6 +224,35 @@ raster-parity *names:
 [group('dev')]
 raster-parity-doc:
     RASTER_PARITY_DOC=write cargo test -p oblique-raster --test gen_doc
+
+# Epic 29 story 4: the picture decoder's parity renders to judge by eye. For each recorded source and
+# cook size, today's draw, the image crate's and their amplified difference side by side, written to
+# ~/Desktop/Claude/oblique-image-parity/ with a README saying what to look for. No GPU needed.
+# `just image-parity` or `just image-parity image-parity`
+[group('eval')]
+image-parity *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$HOME/Desktop/Claude/oblique-image-parity"
+    mkdir -p "$out"
+    cargo run -q --release -p oblique-image --example parity_sheet -- "$out" {{names}}
+    open "$out"
+
+# Writes the generated image parity document again (crates/oblique-image/tests/docs/image-parity.oblique).
+# `just check` fails when the committed one is stale. The pictures are `image-parity-pictures`.
+[group('dev')]
+image-parity-doc:
+    IMAGE_PARITY_DOC=write cargo test -p oblique-image --test gen_doc
+
+# Writes the image parity document's pictures again (crates/oblique-image/tests/docs/image-parity.assets/),
+# with Pillow through uv: JPEG orientations 1 to 8, wide-gamut and grey profiles (built by the script),
+# PNGs with a profile, a gamma and an EXIF chunk, 16-bit, grey, palette, low alpha, and progressive.
+# The CMYK JPEG goes to `tests/refused/`.
+# Pillow's bytes differ between machines, so `just check` doesn't regenerate them; if the sizes change,
+# run `just image-parity-doc` after.
+[group('dev')]
+image-parity-pictures:
+    uv run crates/oblique-image/tests/make_pictures.py
 
 # Depth model, CPU against CoreML (Epic 17 story 5, depth-map.md): load time, median of 10 after 2
 # warm-ups, CoreML node coverage and how far the maps differ, on three inputs made from one photo.

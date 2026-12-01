@@ -6,11 +6,15 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "74eed5ed2c885b3fb8290f34f675546256601e9082cf4d316ea3234e189cbb90"
+sha256 = "dcbf6572f9be6899d96331c040ac5a61919fb62b9d8e52e9a82000df963e7501"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "5ea485ec7f7de2ac70eb8d8339f4d883cf4887a100aeefab28c8cd782a8a4260"
+sha256 = "27dc2f33fbc9eb5a33ca9ca211c832b7b168f47d699d8ce0a253cd017b1a4dce"
+
+[[inputs]]
+path = "crates/oblique-image/Cargo.toml"
+sha256 = "82e5d2d22d42f306800560327f75f2664b56c69f514c3df494082b3082453ad2"
 
 [[inputs]]
 path = "crates/oblique-model/Cargo.toml"
@@ -391,6 +395,14 @@ version = "1.5.0"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry"
+declared = "Unlicense OR MIT"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1562,6 +1574,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "image"
+version = "0.25.10"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "indexmap"
 version = "1.9.3"
 source = "registry"
@@ -1974,6 +1994,14 @@ name = "mio"
 version = "1.2.5"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "moxcms"
+version = "0.8.1"
+source = "registry"
+declared = "BSD-3-Clause OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -2582,6 +2610,14 @@ name = "profiling"
 version = "1.0.18"
 source = "registry"
 declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "pxfm"
+version = "0.1.30"
+source = "registry"
+declared = "BSD-3-Clause OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -4494,6 +4530,22 @@ name = "zmij"
 version = "1.0.23"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zune-core"
+version = "0.5.4"
+source = "registry"
+declared = "MIT OR Apache-2.0 OR Zlib"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry"
+declared = "MIT OR Apache-2.0 OR Zlib"
 scope = "shipped"
 
 [[packages]]
