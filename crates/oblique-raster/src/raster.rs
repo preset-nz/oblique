@@ -1,15 +1,23 @@
-//! The four rasterisers the cook injects (`CookDeps`, `src/cook/cook.ts`), on `tiny-skia`.
+//! The four rasterisers the cook injects (`CookDeps`, `src/cook/cook.ts`).
 //!
 //! Each builds the same matrix chain the TypeScript builds on its canvas context (in f64, with
 //! [`multiply_matrix`] standing in for `ctx.transform`'s append-on-the-right), turns it into one
-//! `tiny_skia::Transform` at the end, and fills or strokes the path under it, so a stroke's width
-//! is in path space and scales with the matrix, as `lineWidth` does on a canvas.
+//! transform at the end, and fills or strokes the path under it, so a stroke's width is in path
+//! space and scales with the matrix, as `lineWidth` does on a canvas.
+//!
+//! Coverage comes from `zeno`, which computes the exact area of each pixel a path covers, as
+//! CoreGraphics does, and which turns a stroke into an outline before filling it (so a stroke
+//! under a pixel wide keeps all its ink, where `tiny-skia`'s hairline mode drops 15 to 20% of
+//! it). `tiny-skia` holds the pixels and does the compositing: the colour is laid through the
+//! coverage as a mask, source-over (destination-out for a shrinking mask), and the pixel mask's
+//! bilinear draw is its own.
 
 use serde::Deserialize;
 use tiny_skia::{
-    BlendMode, ColorU8, FillRule as SkFillRule, FilterQuality, LineCap, LineJoin, Paint, Pattern,
-    Pixmap, PremultipliedColorU8, Rect, SpreadMode, Stroke, Transform,
+    BlendMode, ColorU8, FilterQuality, IntSize, Mask, Paint, Pattern, Pixmap, PremultipliedColorU8,
+    Rect, SpreadMode, Transform,
 };
+use zeno::{Cap, Command, Fill, Join, Mask as ZenoMask, Point as ZenoPoint, Stroke, Style};
 
 use crate::colour::parse_colour;
 use crate::mask::{box_blur_mask, invert_mask, pixel_mask_plane, PixelMaskRef};
@@ -17,7 +25,7 @@ use crate::matrix::{
     doc_to_local_matrix, driver_to_target_matrix, local_to_doc_matrix, multiply_matrix, Matrix2D,
     IDENTITY,
 };
-use crate::paths::{build_path, path_commands_for};
+use crate::paths::{path_commands_for, PathCommand};
 use crate::{FillRule, Plane, Point, RasterError, RasterRect, Rgba8, Transform2D, VectorPath};
 
 fn sk_transform(m: &Matrix2D) -> Transform {
@@ -32,10 +40,109 @@ fn sk_transform(m: &Matrix2D) -> Transform {
     )
 }
 
-fn sk_fill_rule(rule: FillRule) -> SkFillRule {
+fn zeno_transform(m: &Matrix2D) -> zeno::Transform {
+    // Canvas [a, b, c, d, e, f]; zeno's (xx, xy, yx, yy, x, y) is the same matrix.
+    zeno::Transform::new(
+        m[0] as f32,
+        m[1] as f32,
+        m[2] as f32,
+        m[3] as f32,
+        m[4] as f32,
+        m[5] as f32,
+    )
+}
+
+fn zeno_fill(rule: FillRule) -> Fill {
     match rule {
-        FillRule::Nonzero => SkFillRule::Winding,
-        FillRule::Evenodd => SkFillRule::EvenOdd,
+        FillRule::Nonzero => Fill::NonZero,
+        FillRule::Evenodd => Fill::EvenOdd,
+    }
+}
+
+/// How far, in device px, a curve may stray from the line segments it is cut into. `zeno`
+/// flattens curves itself, but coarsely (a half-pixel control-point test, as FreeType does), and
+/// a curve cut that coarse sits inside its outline: a glyph at DRAFT size lost 1% of its ink.
+/// CoreGraphics is exact, so the curves are cut here, finely, and `zeno` only ever sees lines.
+const FLATNESS: f64 = 0.01;
+
+/// The path as `zeno` commands in path space, with every cubic cut into lines fine enough that
+/// they are within [`FLATNESS`] device px of it under `m` (the transform they will be drawn
+/// with, so the count follows the scale). Points go to f32 as `tiny-skia` took them. Empty when
+/// there is nothing to draw.
+fn zeno_path(commands: &[PathCommand], m: &Matrix2D) -> Vec<Command> {
+    let pt = |p: &Point| ZenoPoint::new(p.x as f32, p.y as f32);
+    let dev = |p: &Point| {
+        (
+            m[0] * p.x + m[2] * p.y + m[4],
+            m[1] * p.x + m[3] * p.y + m[5],
+        )
+    };
+    let mut out = Vec::with_capacity(commands.len());
+    let mut from = Point::default();
+    for c in commands {
+        match c {
+            PathCommand::MoveTo(p) => {
+                out.push(Command::MoveTo(pt(p)));
+                from = *p;
+            }
+            PathCommand::LineTo(p) => {
+                out.push(Command::LineTo(pt(p)));
+                from = *p;
+            }
+            PathCommand::BezierCurveTo { c1, c2, to } => {
+                // the second differences bound how far the curve bends, so how many cuts it needs
+                let (d0, d1, d2, d3) = (dev(&from), dev(c1), dev(c2), dev(to));
+                let bend = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+                    (a.0 - 2.0 * b.0 + c.0).hypot(a.1 - 2.0 * b.1 + c.1)
+                };
+                let dd = bend(d0, d1, d2).max(bend(d1, d2, d3));
+                let n = ((0.75 * dd / FLATNESS).sqrt().ceil() as usize).clamp(1, 512);
+                for i in 1..n {
+                    let u = i as f64 / n as f64;
+                    let v = 1.0 - u;
+                    let (a, b, c, d) = (v * v * v, 3.0 * v * v * u, 3.0 * v * u * u, u * u * u);
+                    out.push(Command::LineTo(ZenoPoint::new(
+                        (a * from.x + b * c1.x + c * c2.x + d * to.x) as f32,
+                        (a * from.y + b * c1.y + c * c2.y + d * to.y) as f32,
+                    )));
+                }
+                out.push(Command::LineTo(pt(to)));
+                from = *to;
+            }
+            PathCommand::ClosePath => out.push(Command::Close),
+        }
+    }
+    out
+}
+
+/// A path's exact coverage over a `width` x `height` raster, one byte per pixel, as a mask to
+/// paint through. `style` is a fill (with its rule) or a stroke; a stroke is made into its outline
+/// in path space and then transformed, so its width scales with the matrix as `lineWidth` does.
+fn coverage(
+    path: &[Command],
+    style: Style,
+    m: &Matrix2D,
+    width: u32,
+    height: u32,
+) -> Result<Mask, RasterError> {
+    let (data, _) = ZenoMask::new(path)
+        .style(style)
+        .transform(Some(zeno_transform(m)))
+        .size(width, height)
+        .render();
+    IntSize::from_wh(width, height)
+        .and_then(|size| Mask::from_vec(data, size))
+        .ok_or(RasterError::Size { width, height })
+}
+
+/// Lay `colour` through `mask` onto the pixmap with `blend` (the whole raster is the rect: the
+/// coverage already says where the ink is, and its edges are exact).
+fn paint_through(pixmap: &mut Pixmap, mask: &Mask, colour: (u8, u8, u8, u8), blend: BlendMode) {
+    let mut paint = paint_of(colour.0, colour.1, colour.2, colour.3);
+    paint.anti_alias = false;
+    paint.blend_mode = blend;
+    if let Some(rect) = Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, pixmap.height() as f32) {
+        pixmap.fill_rect(rect, &paint, Transform::identity(), Some(mask));
     }
 }
 
@@ -103,13 +210,20 @@ pub struct VectorRaster {
 pub fn rasterize_vector(input: &VectorRaster) -> Result<Rgba8, RasterError> {
     let mut pixmap = new_pixmap(input.width, input.height)?;
     let m = factor_and_rect(input.factor, &input.rect);
-    if let Some(path) = build_path(&path_commands_for(&input.paths)) {
-        pixmap.fill_path(
+    let path = zeno_path(&path_commands_for(&input.paths), &m);
+    if !path.is_empty() {
+        let mask = coverage(
             &path,
-            &paint_of(255, 255, 255, 255),
-            sk_fill_rule(input.fill_rule),
-            sk_transform(&m),
-            None,
+            Style::Fill(zeno_fill(input.fill_rule)),
+            &m,
+            input.width,
+            input.height,
+        )?;
+        paint_through(
+            &mut pixmap,
+            &mask,
+            (255, 255, 255, 255),
+            BlendMode::SourceOver,
         );
     }
     Ok(Rgba8 {
@@ -178,29 +292,26 @@ pub fn rasterize_text(input: &TextRaster) -> Result<Rgba8, RasterError> {
             input.node.position.y,
         ],
     );
-    let transform = sk_transform(&m);
-    if let Some(path) = build_path(&path_commands_for(&input.paths)) {
+    let path = zeno_path(&path_commands_for(&input.paths), &m);
+    if !path.is_empty() {
+        let (w, h) = (input.width, input.height);
         if let Some(c) = fill {
-            pixmap.fill_path(
-                &path,
-                &paint_of(c.r, c.g, c.b, c.a),
-                SkFillRule::Winding,
-                transform,
-                None,
+            let mask = coverage(&path, Style::Fill(Fill::NonZero), &m, w, h)?;
+            paint_through(
+                &mut pixmap,
+                &mask,
+                (c.r, c.g, c.b, c.a),
+                BlendMode::SourceOver,
             );
         }
         if let Some((c, width)) = stroke {
-            let stroke = Stroke {
-                width: width as f32,
-                line_join: LineJoin::Round,
-                ..Stroke::default()
-            };
-            pixmap.stroke_path(
-                &path,
-                &paint_of(c.r, c.g, c.b, c.a),
-                &stroke,
-                transform,
-                None,
+            let style = Stroke::new(width as f32).join(Join::Round).clone();
+            let mask = coverage(&path, Style::Stroke(style), &m, w, h)?;
+            paint_through(
+                &mut pixmap,
+                &mask,
+                (c.r, c.g, c.b, c.a),
+                BlendMode::SourceOver,
             );
         }
     }
@@ -300,29 +411,24 @@ pub fn rasterize_vector_mask(input: &VectorMask) -> Result<Plane, RasterError> {
     }
     chain = multiply_matrix(&chain, &m);
     chain = multiply_matrix(&chain, &vm);
-    let transform = sk_transform(&chain);
-
-    if let Some(path) = build_path(&path_commands_for(&input.paths)) {
-        let white = paint_of(255, 255, 255, 255);
-        pixmap.fill_path(
-            &path,
-            &white,
-            sk_fill_rule(input.fill_rule),
-            transform,
-            None,
-        );
+    let path = zeno_path(&path_commands_for(&input.paths), &chain);
+    if !path.is_empty() {
+        let (w, h) = (input.width, input.height);
+        let white = (255, 255, 255, 255);
+        let fill = coverage(&path, Style::Fill(zeno_fill(input.fill_rule)), &chain, w, h)?;
+        paint_through(&mut pixmap, &fill, white, BlendMode::SourceOver);
         if r.expand != 0.0 {
-            let stroke = Stroke {
-                width: (r.expand.abs() * 2.0) as f32,
-                line_cap: LineCap::Round,
-                line_join: LineJoin::Round,
-                ..Stroke::default()
+            let style = Stroke::new((r.expand.abs() * 2.0) as f32)
+                .join(Join::Round)
+                .cap(Cap::Round)
+                .clone();
+            let stroke = coverage(&path, Style::Stroke(style), &chain, w, h)?;
+            let blend = if r.expand < 0.0 {
+                BlendMode::DestinationOut
+            } else {
+                BlendMode::SourceOver
             };
-            let mut paint = white;
-            if r.expand < 0.0 {
-                paint.blend_mode = BlendMode::DestinationOut;
-            }
-            pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+            paint_through(&mut pixmap, &stroke, white, blend);
         }
     }
 

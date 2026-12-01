@@ -1,4 +1,4 @@
-//! `pathCommandsFor` (`src/scene/vectorRasterize.ts`) and the `tiny-skia` path it builds.
+//! `pathCommandsFor` (`src/scene/vectorRasterize.ts`): the flat command list a rasteriser fills.
 
 use crate::{Anchor, Point, VectorPath};
 
@@ -48,31 +48,6 @@ pub fn path_commands_for(paths: &[VectorPath]) -> Vec<PathCommand> {
         commands_for_one(p, &mut out);
     }
     out
-}
-
-/// The commands as a `tiny-skia` path, or `None` when there is nothing to draw (no commands, or
-/// a path with no extent), which fills as nothing.
-pub(crate) fn build_path(commands: &[PathCommand]) -> Option<tiny_skia::Path> {
-    let mut pb = tiny_skia::PathBuilder::new();
-    let xy = |p: &Point| (p.x as f32, p.y as f32);
-    for c in commands {
-        match c {
-            PathCommand::MoveTo(p) => {
-                let (x, y) = xy(p);
-                pb.move_to(x, y);
-            }
-            PathCommand::LineTo(p) => {
-                let (x, y) = xy(p);
-                pb.line_to(x, y);
-            }
-            PathCommand::BezierCurveTo { c1, c2, to } => {
-                let ((x1, y1), (x2, y2), (x, y)) = (xy(c1), xy(c2), xy(to));
-                pb.cubic_to(x1, y1, x2, y2, x, y);
-            }
-            PathCommand::ClosePath => pb.close(),
-        }
-    }
-    pb.finish()
 }
 
 #[cfg(test)]

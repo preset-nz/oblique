@@ -131,7 +131,7 @@ fn kind_notes() -> &'static str {
     "## How to read a row\n\n\
      - **vector** and **text** rows are the layer's picture (white shapes, or coloured text) over a grey checkerboard where it is transparent.\n\
      - **vector mask** and **pixel mask** rows are the plane the mask makes: white lets the effect through, black holds it back.\n\
-     - Left is what the app makes today (Canvas 2D), middle is the new crate, right is the difference brightened eight times. Black is identical; a thin bright line along an edge is expected (the two fill edge pixels a little differently). A bright area, a shifted shape or a missing piece is not.\n\
+     - Left is what the app makes today (Canvas 2D), middle is the new crate, right is the difference brightened eight times. Black is identical; a thin bright line along an edge is expected (the two round a faint edge pixel a little differently). A bright area, a shifted shape or a missing piece is not.\n\
      - `draft` rows are the same call at a eighth of the size (what you see while dragging), `working` at half size (what you see once it settles).\n\n"
 }
 
@@ -148,7 +148,7 @@ fn main() -> Result<(), String> {
     let mut readme = String::from(
         "# Oblique raster parity\n\n\
          Each PNG here is one document: a row for every call the app's cook made of its four rasterisers (vector layers, text, vector masks, pixel masks) while the document settled, \
-         drawn three ways, left to right: **today** (Canvas 2D, what the window shows), **new** (the raster crate, on `tiny-skia`), and the **difference** (brightened eight times; black means identical).\n\n",
+         drawn three ways, left to right: **today** (Canvas 2D, what the window shows), **new** (the raster crate: exact-area edges from `zeno`, composited on `tiny-skia`), and the **difference** (brightened eight times; black means identical).\n\n",
     );
     readme += kind_notes();
     for name in &names {
