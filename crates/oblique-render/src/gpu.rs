@@ -154,6 +154,15 @@ impl Renderer {
     /// A headless renderer on the best adapter: no window, no surface. The error says why there
     /// is none (this build has the Metal backend only, so anything but macOS finds no adapter).
     pub fn new() -> Result<Renderer, RenderError> {
+        // wgpu panics in `Instance::new` when no compiled backend runs on this platform (Metal on
+        // Linux CI), so ask first and turn that into the same "no adapter" as a missing GPU.
+        if wgpu::Instance::enabled_backend_features().is_empty() {
+            return Err(RenderError::NoAdapter(
+                "no wgpu backend for this platform (the render crate is built with the Metal \
+                 backend only)"
+                    .into(),
+            ));
+        }
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
             ..Default::default()
