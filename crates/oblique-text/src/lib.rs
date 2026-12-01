@@ -1,14 +1,20 @@
-//! Text engine: shaping, line layout and glyph outlines. No webview or Tauri types in
-//! here, so a headless `oblique render` can call it directly (Epic 20).
+//! Text engine: shaping, line layout and glyph outlines, the installed-font catalogue and the
+//! closest-font matcher. No webview or Tauri types in here, so a headless `oblique render` can
+//! call it directly (Epic 20), and the app's `text_outlines` command can use it without the
+//! sidecar client.
 
+pub mod fonts;
 pub mod outline;
+pub mod resolve;
 
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+pub use fonts::{cached_catalogue, catalogue, database, scan_system_fonts, FontFace};
 use outline::AnchorBuilder;
 pub use outline::Contour;
+pub use resolve::{default_font_ref, effective_font, resolve_font, substitute_for, FontRef};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

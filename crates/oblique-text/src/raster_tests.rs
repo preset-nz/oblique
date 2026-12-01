@@ -15,7 +15,7 @@ const HELVETICA: &str = "Helvetica";
 const CONDENSED: &str = "HelveticaNeue-CondensedBold";
 
 fn font_db(postscript_name: &str) -> Option<&'static fontdb::Database> {
-    let db = crate::fonts::database();
+    let db = crate::database();
     if db.faces().any(|f| f.post_script_name == postscript_name) {
         Some(db)
     } else {
@@ -182,7 +182,7 @@ fn write_golden(name: &str, pixmap: &Pixmap) {
     if std::env::var("OBLIQUE_WRITE_GOLDENS").as_deref() != Ok("1") {
         return;
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/goldens");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/goldens");
     std::fs::create_dir_all(&dir).expect("goldens dir");
     pixmap
         .save_png(dir.join(format!("{name}.png")))

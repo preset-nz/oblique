@@ -6,7 +6,6 @@ mod menu;
 mod models;
 mod render_dump;
 mod sidecar;
-mod text;
 mod text_cmd;
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/

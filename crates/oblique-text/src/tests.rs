@@ -6,7 +6,7 @@ use super::*;
 const FONT: &str = "Helvetica";
 
 fn db() -> Option<&'static fontdb::Database> {
-    let db = crate::fonts::database();
+    let db = crate::database();
     if db.faces().any(|f| f.post_script_name == FONT) {
         Some(db)
     } else {
@@ -231,7 +231,7 @@ fn bounds_and_metrics_are_sane() {
 /// must come out with the same orientation (Epic 20 dogfood, 2026-10-01).
 #[test]
 fn every_glyph_outer_has_the_same_orientation() {
-    let db = crate::fonts::database();
+    let db = crate::database();
     for ps in ["Helvetica", "HelveticaNeue-CondensedBold"] {
         if !db.faces().any(|f| f.post_script_name == ps) {
             eprintln!("skipping: {ps} is not installed");

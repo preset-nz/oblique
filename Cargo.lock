@@ -2717,13 +2717,12 @@ dependencies = [
 name = "oblique"
 version = "0.2.2"
 dependencies = [
- "fontdb",
  "oblique-model",
+ "oblique-text",
  "preset-app-kit",
  "rhizome-core",
  "rhizome-pom",
  "rhizome-pom-tauri",
- "rustybuzz",
  "serde",
  "serde_json",
  "tauri",
@@ -2731,8 +2730,6 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
  "tauri-plugin-opener",
- "tiny-skia",
- "ttf-parser",
 ]
 
 [[package]]
@@ -2786,6 +2783,18 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "oblique-text"
+version = "0.1.0"
+dependencies = [
+ "fontdb",
+ "rustybuzz",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "ttf-parser",
 ]
 
 [[package]]
