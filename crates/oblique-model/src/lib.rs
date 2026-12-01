@@ -1385,20 +1385,23 @@ fn layer_at(tx: &Edit<'_>, at: &str) -> rhizome_core::Result<NodeId> {
 }
 
 /// A `Transform2D` (src/scene/types.ts): `(x, y)` is the translation of the node's source box,
-/// which scales and rotates about its own centre.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Placement {
-    x: f64,
-    y: f64,
-    scale_x: f64,
-    scale_y: f64,
-    rotation: f64,
+/// which scales and rotates about its own centre. Public so the render and raster crates read
+/// layers' placements as this one type; it (de)serialises as the scene's camelCase JSON.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transform2D {
+    pub x: f64,
+    pub y: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    /// Radians.
+    pub rotation: f64,
 }
 
-impl Placement {
-    fn from_json(j: &Json) -> Option<Placement> {
+impl Transform2D {
+    fn from_json(j: &Json) -> Option<Transform2D> {
         let f = |k: &str| j.get(k).and_then(Json::as_f64);
-        Some(Placement {
+        Some(Transform2D {
             x: f("x")?,
             y: f("y")?,
             scale_x: f("scaleX")?,
@@ -1429,14 +1432,14 @@ fn sign_of(n: f64) -> f64 {
 /// (`old_size` scaled by `old`), centred on the old centre. Rotation and flip signs survive. A
 /// collapsed old footprint (a zero scale) has no box to fit: the scale is kept and only the
 /// centre is preserved. Ported from `fitReplacedTransform` (src/scene/sourceFit.ts).
-fn fit_replaced_transform(old: Placement, old_size: [f64; 2], new_size: [f64; 2]) -> Placement {
+fn fit_replaced_transform(old: Transform2D, old_size: [f64; 2], new_size: [f64; 2]) -> Transform2D {
     let [w0, h0] = old_size;
     let [w1, h1] = new_size;
     let footprint_w = w0 * old.scale_x.abs();
     let footprint_h = h0 * old.scale_y.abs();
     let fits = footprint_w > 0.0 && footprint_h > 0.0 && w1 > 0.0 && h1 > 0.0;
     let s = fits.then(|| (footprint_w / w1).min(footprint_h / h1));
-    Placement {
+    Transform2D {
         x: old.x + w0 / 2.0 - w1 / 2.0,
         y: old.y + h0 / 2.0 - h1 / 2.0,
         scale_x: s.map_or(old.scale_x, |s| s * sign_of(old.scale_x)),
@@ -1450,14 +1453,14 @@ fn fit_replaced_transform(old: Placement, old_size: [f64; 2], new_size: [f64; 2]
 /// so the mask covers the same canvas region as before. Ported from `refitAttachTransform`
 /// (src/scene/sourceFit.ts), where the algebra is derived.
 fn refit_attach_transform(
-    attach: Placement,
-    old_node: Placement,
-    new_node: Placement,
+    attach: Transform2D,
+    old_node: Transform2D,
+    new_node: Transform2D,
     old_size: [f64; 2],
     new_size: [f64; 2],
-) -> Placement {
+) -> Transform2D {
     let ratio = |old: f64, new: f64| if old == 0.0 { 1.0 } else { new / old };
-    Placement {
+    Transform2D {
         x: attach.x + old_size[0] / 2.0 - new_size[0] / 2.0,
         y: attach.y + old_size[1] / 2.0 - new_size[1] / 2.0,
         scale_x: attach.scale_x * ratio(old_node.scale_x, new_node.scale_x),
@@ -1528,7 +1531,7 @@ fn set_document_size(tx: &mut Edit<'_>, size: &Json) -> rhizome_core::Result<()>
                 let Some(Value::Shaped(j)) = b.value("attachTransform") else {
                     continue;
                 };
-                let Some(attach) = Placement::from_json(&j).and_then(|a| kept_in_place(a, shift))
+                let Some(attach) = Transform2D::from_json(&j).and_then(|a| kept_in_place(a, shift))
                 else {
                     continue;
                 };
@@ -1565,7 +1568,7 @@ fn set_document_size(tx: &mut Edit<'_>, size: &Json) -> rhizome_core::Result<()>
 /// `p` with its translation stepped by `(I − M)·shift`, `M` being its rotation and scale
 /// (`localToDocMatrix`'s linear part: scale first, then rotate). `None` when that step is zero,
 /// as it is for any transform without rotation or scale.
-fn kept_in_place(p: Placement, shift: [f64; 2]) -> Option<Placement> {
+fn kept_in_place(p: Transform2D, shift: [f64; 2]) -> Option<Transform2D> {
     let (sin, cos) = p.rotation.sin_cos();
     let mx = cos * p.scale_x * shift[0] - sin * p.scale_y * shift[1];
     let my = sin * p.scale_x * shift[0] + cos * p.scale_y * shift[1];
@@ -1573,7 +1576,7 @@ fn kept_in_place(p: Placement, shift: [f64; 2]) -> Option<Placement> {
     if dx == 0.0 && dy == 0.0 {
         return None;
     }
-    Some(Placement {
+    Some(Transform2D {
         x: p.x + dx,
         y: p.y + dy,
         ..p
@@ -1604,7 +1607,7 @@ fn set_source(tx: &mut Edit<'_>, a: &SourceArgs) -> rhizome_core::Result<()> {
         Some(Value::Float(r)) => r,
         _ => 0.0,
     };
-    let old = Placement {
+    let old = Transform2D {
         x,
         y,
         scale_x,
@@ -1618,7 +1621,7 @@ fn set_source(tx: &mut Edit<'_>, a: &SourceArgs) -> rhizome_core::Result<()> {
         modifier: NodeId,
         source: NodeId,
         values: Vec<(&'static str, Value)>,
-        attach: Placement,
+        attach: Transform2D,
     }
     let mut refits = vec![];
     for modifier in n.order("modifiers") {
@@ -1632,7 +1635,7 @@ fn set_source(tx: &mut Edit<'_>, a: &SourceArgs) -> rhizome_core::Result<()> {
             let Some(Value::Shaped(j)) = b.value("attachTransform") else {
                 continue;
             };
-            let Some(attach) = Placement::from_json(&j) else {
+            let Some(attach) = Transform2D::from_json(&j) else {
                 continue;
             };
             refits.push(Refit {
@@ -1980,7 +1983,7 @@ fn mask_binding(
 }
 
 /// A layer's transform; an unmoved layer reads as the identity.
-fn placement_of(tx: &Edit<'_>, layer: NodeId) -> Placement {
+fn placement_of(tx: &Edit<'_>, layer: NodeId) -> Transform2D {
     let n = tx.at(layer).expect("live");
     let pair = |key: &str, default: [f64; 2]| match n.value(key) {
         Some(Value::Vec2(v)) => v,
@@ -1992,7 +1995,7 @@ fn placement_of(tx: &Edit<'_>, layer: NodeId) -> Placement {
         Some(Value::Float(r)) => r,
         _ => 0.0,
     };
-    Placement {
+    Transform2D {
         x,
         y,
         scale_x,
