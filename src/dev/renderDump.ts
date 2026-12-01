@@ -13,15 +13,23 @@
  * All of it is read in one synchronous run, before anything awaits, so a cook landing between
  * two writes can't pair a layer with a picture it wasn't composited into. The raw files are
  * packed to PNG by `oblique-render`'s `parity_pack` example.
+ *
+ * Epic 29 story 3 (`features/29-render-cli/raster-crate.md`) adds the rasterisers: while the
+ * document cooks, the four injected in `CookDeps` (`rasterizeVector`, `rasterizeText`,
+ * `rasterizeVectorMask`, `rasterizePixelMask`) are wrapped so every distinct call writes its
+ * arguments (JSON) and the bytes it gave to `<out>/raster/`, for `oblique-raster`'s
+ * `raster_pack` example and parity test. The wrappers go in when this module loads, ahead of the
+ * plan's answer, so the first cook can't slip past them; with no plan they are switched off again.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { computeBufferSize, ensureBuffer, recompositeBuffer } from '@/canvas/paintScene';
 import { pickBestAvailable, staleLookupFor } from '@/compositor/composite';
+import { type CookDeps, productionCookDeps, productionFullResCookDeps } from '@/cook/cook';
 import * as backgroundSource from '@/scene/backgroundSource';
 import * as cache from '@/scene/cache';
 import * as sources from '@/scene/sources';
 import { useSceneStore } from '@/scene/store';
-import type { Resolution, Scene } from '@/scene/types';
+import { isPixelMaskRef, isTextNode, type Resolution, type Scene } from '@/scene/types';
 
 interface DumpPlan {
   document: string;
@@ -32,6 +40,276 @@ const SETTLE_QUIET_MS = 2000;
 const SETTLE_TIMEOUT_MS = 180_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// ---------------------------------------------------------------- the rasterisers' calls
+
+type CallKind = 'vector' | 'text' | 'vectorMask' | 'pixelMask';
+
+interface RasterCall {
+  kind: CallKind;
+  args: Record<string, unknown>;
+  /** What the call gave: RGBA8 for a vector or text layer, one byte per pixel for a mask. */
+  output: { type: 'rgba' | 'plane'; w: number; h: number; bytes: Uint8Array };
+  /** A pixel mask's driver raster (straight RGBA8 as the canvas read it), if it had one. */
+  raster?: { w: number; h: number; hash: string; bytes: Uint8Array };
+}
+
+const calls = new Map<string, RasterCall>();
+const recordErrors: string[] = [];
+let recording = true;
+
+function fnv1a(bytes: Uint8Array): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${h.toString(16).padStart(8, '0')}-${bytes.length}`;
+}
+
+const bitmapBytes = new WeakMap<ImageBitmap, Uint8Array>();
+
+function rasterBytes(bitmap: ImageBitmap): Uint8Array {
+  let bytes = bitmapBytes.get(bitmap);
+  if (!bytes) {
+    bytes = imageBytes(bitmap);
+    bitmapBytes.set(bitmap, bytes);
+  }
+  return bytes;
+}
+
+function record(
+  kind: CallKind,
+  args: Record<string, unknown>,
+  output: RasterCall['output'],
+  raster?: ImageBitmap,
+): void {
+  if (!recording) return;
+  try {
+    const driver = raster
+      ? (() => {
+          const bytes = rasterBytes(raster);
+          return { w: raster.width, h: raster.height, hash: fnv1a(bytes), bytes };
+        })()
+      : undefined;
+    const key = `${kind}|${JSON.stringify(args)}|${driver?.hash ?? ''}`;
+    if (calls.has(key)) return;
+    calls.set(key, {
+      kind,
+      args,
+      output: { ...output, bytes: output.bytes.slice() },
+      raster: driver,
+    });
+  } catch (e) {
+    recordErrors.push(`${kind}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** The origin a mask is cooked against; `{0, 0}` when the caller leaves it out. */
+const originOf = (p: { x: number; y: number } | undefined) => p ?? { x: 0, y: 0 };
+
+function wrapDeps(
+  deps: Pick<
+    CookDeps,
+    'rasterizeVector' | 'rasterizeText' | 'rasterizeVectorMask' | 'rasterizePixelMask'
+  >,
+): void {
+  const vector = deps.rasterizeVector;
+  deps.rasterizeVector = (paths, fillRule, rect, width, height, factor) => {
+    const out = vector(paths, fillRule, rect, width, height, factor);
+    record(
+      'vector',
+      { paths, fillRule, rect, width, height, factor },
+      {
+        type: 'rgba',
+        w: width,
+        h: height,
+        bytes: out,
+      },
+    );
+    return out;
+  };
+  const text = deps.rasterizeText;
+  deps.rasterizeText = (node, geometry, rect, width, height, factor) => {
+    const out = text(node, geometry, rect, width, height, factor);
+    // only what the fill reads, not the content, the font or the modifiers
+    const { fill, stroke, position } = node;
+    record(
+      'text',
+      { node: { fill, stroke, position }, paths: geometry.paths, rect, width, height, factor },
+      { type: 'rgba', w: width, h: height, bytes: out },
+    );
+    return out;
+  };
+  const vectorMask = deps.rasterizeVectorMask;
+  deps.rasterizeVectorMask = (
+    paths,
+    fillRule,
+    ref,
+    vt,
+    docSize,
+    ct,
+    cSize,
+    width,
+    height,
+    factor,
+    origin,
+  ) => {
+    const out = vectorMask(
+      paths,
+      fillRule,
+      ref,
+      vt,
+      docSize,
+      ct,
+      cSize,
+      width,
+      height,
+      factor,
+      origin,
+    );
+    record(
+      'vectorMask',
+      {
+        paths,
+        fillRule,
+        ref: {
+          featherPx: ref.featherPx,
+          expand: ref.expand,
+          invert: ref.invert,
+          space: ref.space,
+          attachTransform: ref.attachTransform,
+        },
+        vectorTransform2d: vt,
+        documentSize: docSize,
+        consumerTransform2d: ct,
+        consumerSourceSize: cSize,
+        width,
+        height,
+        factor,
+        consumerOrigin: originOf(origin),
+      },
+      { type: 'plane', w: width, h: height, bytes: out },
+    );
+    return out;
+  };
+  const pixelMask = deps.rasterizePixelMask;
+  deps.rasterizePixelMask = (raster, ref, dt, dSize, ct, cSize, width, height, factor, origin) => {
+    const out = pixelMask(raster, ref, dt, dSize, ct, cSize, width, height, factor, origin);
+    record(
+      'pixelMask',
+      {
+        ref: { channel: ref.channel, low: ref.low, high: ref.high, invert: ref.invert },
+        driverTransform2d: dt,
+        driverSourceSize: dSize,
+        consumerTransform2d: ct,
+        consumerSourceSize: cSize,
+        width,
+        height,
+        factor,
+        consumerOrigin: originOf(origin),
+      },
+      { type: 'plane', w: width, h: height, bytes: out },
+      raster,
+    );
+    return out;
+  };
+}
+
+// `productionFullResCookDeps` copied the function references when it was made, so it is wrapped
+// as well as the live deps (the dump doesn't export, but a call it made would be missed silently).
+wrapDeps(productionCookDeps);
+wrapDeps(productionFullResCookDeps);
+
+/** The calls as files: one JSON per call, its output, and each driver raster once. */
+function rasterFiles(): Map<string, Uint8Array> {
+  const files = new Map<string, Uint8Array>();
+  const text = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 1));
+  let n = 0;
+  for (const call of calls.values()) {
+    n++;
+    const id = String(n).padStart(4, '0');
+    files.set(`raster/${id}.out`, call.output.bytes);
+    let raster: unknown = null;
+    if (call.raster) {
+      const file = `driver_${call.raster.hash}.rgba`;
+      files.set(`raster/${file}`, call.raster.bytes);
+      raster = { w: call.raster.w, h: call.raster.h, file };
+    }
+    files.set(
+      `raster/${id}.json`,
+      text({
+        kind: call.kind,
+        args: call.args,
+        output: { type: call.output.type, w: call.output.w, h: call.output.h, file: `${id}.out` },
+        raster,
+      }),
+    );
+  }
+  return files;
+}
+
+/**
+ * The dump must hold a WORKING call for everything the scene made at WORKING: a recorder that
+ * missed the first cook would otherwise leave a thin dump that passes. Coarse (does a call with
+ * this layer's shape, or this mask's settings, exist), not a re-run of the cook.
+ */
+function checkCallsCovered(scene: Scene): void {
+  const working = [...calls.values()].filter((c) => c.args.factor === 0.5);
+  const hasShape = (
+    kind: CallKind,
+    paths: unknown,
+    extra?: (a: Record<string, unknown>) => boolean,
+  ) =>
+    working.some(
+      (c) =>
+        c.kind === kind &&
+        JSON.stringify(c.args.paths) === JSON.stringify(paths) &&
+        (extra?.(c.args) ?? true),
+    );
+  const missing: string[] = [];
+  for (const n of scene.nodes) {
+    if (!n.visible || n.state === 'locked') continue;
+    if (n.type === 'vector' && 'paths' in n && !hasShape('vector', n.paths)) {
+      missing.push(`vector layer ${n.id}`);
+    }
+    if (isTextNode(n) && (n.fill || n.stroke)) {
+      const at = JSON.stringify(n.position);
+      const drawn = working.some(
+        (c) =>
+          c.kind === 'text' &&
+          JSON.stringify((c.args.node as { position: unknown }).position) === at,
+      );
+      if (!drawn) missing.push(`text layer ${n.id}`);
+    }
+    for (const m of n.modifiers) {
+      if (!m.enabled || !m.maskId) continue;
+      const ref = scene.maskRefs?.[m.maskId];
+      if (!ref) continue;
+      const same = (a: Record<string, unknown>, keys: string[]) =>
+        keys.every(
+          (k) =>
+            JSON.stringify((a.ref as Record<string, unknown>)[k]) ===
+            JSON.stringify((ref as unknown as Record<string, unknown>)[k]),
+        );
+      const found = working.some(
+        (c) =>
+          c.kind === (isPixelMaskRef(ref) ? 'pixelMask' : 'vectorMask') &&
+          same(
+            c.args,
+            isPixelMaskRef(ref)
+              ? ['channel', 'low', 'high', 'invert']
+              : ['featherPx', 'expand', 'invert'],
+          ),
+      );
+      if (!found) missing.push(`the mask on ${n.id}/${m.id}`);
+    }
+  }
+  if (recordErrors.length > 0) throw new Error(`recording failed: ${recordErrors.join('; ')}`);
+  if (missing.length > 0) {
+    throw new Error(`no WORKING rasteriser call was recorded for ${missing.join(', ')}`);
+  }
+}
 
 async function write(path: string, bytes: Uint8Array): Promise<void> {
   await invoke('render_dump_write', bytes, { headers: { 'x-path': encodeURIComponent(path) } });
@@ -152,9 +430,13 @@ function capture(): Captured {
     new Uint8Array(expected.buffer, expected.byteOffset, expected.byteLength),
   );
 
+  checkCallsCovered(scene);
+  for (const [name, bytes] of rasterFiles()) files.set(name, bytes);
+
   return {
     files,
     meta: {
+      rasterCalls: calls.size,
       level,
       documentSize: scene.documentSize,
       background: scene.background ?? null,
@@ -167,7 +449,11 @@ function capture(): Captured {
 
 export async function maybeRenderDump(): Promise<void> {
   const text = await invoke<string | null>('render_dump_plan');
-  if (!text) return;
+  if (!text) {
+    recording = false;
+    calls.clear();
+    return;
+  }
   const plan = JSON.parse(text) as DumpPlan;
   let code = 0;
   try {

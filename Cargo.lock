@@ -2716,6 +2716,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oblique-raster"
+version = "0.1.0"
+dependencies = [
+ "oblique-model",
+ "png 0.17.16",
+ "rhizome-core",
+ "rhizome-pom",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+]
+
+[[package]]
 name = "oblique-render"
 version = "0.1.0"
 dependencies = [

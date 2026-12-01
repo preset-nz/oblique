@@ -10,7 +10,7 @@ use serde_json::{json, Value as Json};
 
 use super::{
     fit_replaced_transform, refit_attach_transform, sidecar_catalogue, Catalogue, Oblique, Op,
-    OpDriver, OpParam, Placement, DUPLICATE_OFFSET_PX,
+    OpDriver, OpParam, Transform2D, DUPLICATE_OFFSET_PX,
 };
 
 fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f64>) -> OpParam {
@@ -770,7 +770,7 @@ fn moved(id: &str, kind: &str, t: Json) -> Json {
 
 /// Where a few points of a layer's own space land on the page, for a layer whose logical
 /// frame is `w`x`h`.
-fn landing(t: Placement, w: f64, h: f64) -> Vec<(f64, f64)> {
+fn landing(t: Transform2D, w: f64, h: f64) -> Vec<(f64, f64)> {
     [(0.0, 0.0), (100.0, 40.0), (1900.0, 1400.0), (-300.0, 2200.0)]
         .iter()
         .map(|&(px, py)| local_to_doc(t, w, h, px, py))
@@ -1254,7 +1254,7 @@ fn placed(id: &str) -> Json {
     n
 }
 
-fn placement(d: &Document<Oblique>, at: &str) -> Placement {
+fn placement(d: &Document<Oblique>, at: &str) -> Transform2D {
     let f = |key: &str| match value(d, at, key) {
         Some(Value::Vec2(v)) => v,
         other => panic!("{key}: {other:?}"),
@@ -1262,7 +1262,7 @@ fn placement(d: &Document<Oblique>, at: &str) -> Placement {
     let Some(Value::Float(rotation)) = value(d, at, "transform2d.rotation") else {
         panic!("no rotation");
     };
-    Placement {
+    Transform2D {
         x: f("transform2d.position")[0],
         y: f("transform2d.position")[1],
         scale_x: f("transform2d.scale")[0],
@@ -1323,13 +1323,13 @@ fn mask_value(d: &Document<Oblique>, modifier: &str, key: &str) -> Json {
         .to_json()
 }
 
-fn attach_of(d: &Document<Oblique>, modifier: &str) -> Placement {
-    Placement::from_json(&mask_value(d, modifier, "attachTransform")).unwrap()
+fn attach_of(d: &Document<Oblique>, modifier: &str) -> Transform2D {
+    Transform2D::from_json(&mask_value(d, modifier, "attachTransform")).unwrap()
 }
 
 /// Node-local -> document space for a node with transform `t` and source `w`x`h`: scale and
 /// rotate about the box centre (src/scene/maskRasterize.ts `localToDocMatrix`).
-fn local_to_doc(t: Placement, w: f64, h: f64, px: f64, py: f64) -> (f64, f64) {
+fn local_to_doc(t: Transform2D, w: f64, h: f64, px: f64, py: f64) -> (f64, f64) {
     let (cos, sin) = (t.rotation.cos(), t.rotation.sin());
     let (cx, cy) = (t.x + w / 2.0, t.y + h / 2.0);
     let (a, b, c, d) = (
@@ -1344,7 +1344,7 @@ fn local_to_doc(t: Placement, w: f64, h: f64, px: f64, py: f64) -> (f64, f64) {
 }
 
 /// Its inverse (`docToLocalMatrix`).
-fn doc_to_local(t: Placement, w: f64, h: f64, px: f64, py: f64) -> (f64, f64) {
+fn doc_to_local(t: Transform2D, w: f64, h: f64, px: f64, py: f64) -> (f64, f64) {
     let (cos, sin) = (t.rotation.cos(), t.rotation.sin());
     let sx = if t.scale_x == 0.0 {
         0.0
@@ -1367,7 +1367,7 @@ fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-9, "{a} vs {b}");
 }
 
-fn near_placement(a: Placement, b: Placement) {
+fn near_placement(a: Transform2D, b: Transform2D) {
     near(a.x, b.x);
     near(a.y, b.y);
     near(a.scale_x, b.scale_x);
@@ -1375,8 +1375,8 @@ fn near_placement(a: Placement, b: Placement) {
     near(a.rotation, b.rotation);
 }
 
-fn identity() -> Placement {
-    Placement {
+fn identity() -> Transform2D {
+    Transform2D {
         x: 0.0,
         y: 0.0,
         scale_x: 1.0,
@@ -1446,7 +1446,7 @@ fn set_source_with_a_new_size_fits_the_old_footprint() {
     near(2000.0 * t.scale_y.abs(), 256.0);
     near(t.rotation, 0.3);
     assert!(t.scale_x < 0.0 && t.scale_y > 0.0, "flip survives: {t:?}");
-    let old = Placement {
+    let old = Transform2D {
         x: 100.0,
         y: 40.0,
         scale_x: -1.0,
@@ -1484,7 +1484,7 @@ fn set_source_fits_a_layer_that_was_never_moved() {
 fn fit_replaced_transform_cases() {
     // 512x512 -> 4000x2000 from {100, 40}
     let t = fit_replaced_transform(
-        Placement {
+        Transform2D {
             x: 100.0,
             y: 40.0,
             ..identity()
@@ -1496,7 +1496,7 @@ fn fit_replaced_transform_cases() {
     near(2000.0 * t.scale_y.abs(), 256.0);
 
     // rotated, h-flipped, moved, non-uniformly scaled: centre, rotation and flip kept, uniform fit
-    let old = Placement {
+    let old = Transform2D {
         x: -37.0,
         y: 211.0,
         scale_x: -1.5,
@@ -1538,7 +1538,7 @@ fn fit_replaced_transform_cases() {
 
     // a collapsed old footprint keeps its scale and still preserves the centre
     let collapsed = fit_replaced_transform(
-        Placement {
+        Transform2D {
             x: 10.0,
             y: 10.0,
             scale_x: 0.0,
@@ -1566,7 +1566,7 @@ fn set_source_refits_a_node_space_mask_and_leaves_a_document_space_one() {
     let next = placement(&d, "/layers/a");
     // the same node frame at attach time as now: the refitted snapshot IS the new transform
     let refit = attach_of(&d, "/layers/a/m1");
-    assert_ne!(refit, Placement::from_json(&attach).unwrap());
+    assert_ne!(refit, Transform2D::from_json(&attach).unwrap());
     near_placement(refit, next);
     // the rest of the binding survives, and the document-space mask is untouched
     assert_eq!(mask_value(&d, "/layers/a/m1", "refId"), json!("mask1"));
@@ -1578,8 +1578,8 @@ fn set_source_refits_a_node_space_mask_and_leaves_a_document_space_one() {
     assert_eq!(d.tree().undo_label().as_deref(), Some("Replace Image"));
     d.undo().unwrap();
     assert_eq!(
-        Placement::from_json(&mask_value(&d, "/layers/a/m1", "attachTransform")).unwrap(),
-        Placement::from_json(&attach).unwrap()
+        Transform2D::from_json(&mask_value(&d, "/layers/a/m1", "attachTransform")).unwrap(),
+        Transform2D::from_json(&attach).unwrap()
     );
 }
 
@@ -1593,7 +1593,7 @@ fn a_node_space_mask_covers_the_same_canvas_region_after_the_replace() {
     let attach = json!({"x": 10.0, "y": 30.0, "scaleX": 1.0, "scaleY": 1.0, "rotation": 0.1});
     with_masks(&mut d, n, &[("mask1", attach.clone())]);
     let old = placement(&d, "/layers/a");
-    let attach0 = Placement::from_json(&attach).unwrap();
+    let attach0 = Transform2D::from_json(&attach).unwrap();
     set_source(&mut d, "/layers/a", "/new.png", Some([1200.0, 500.0])).unwrap();
     let next = placement(&d, "/layers/a");
     let attach1 = attach_of(&d, "/layers/a/m1");
@@ -1924,7 +1924,7 @@ fn duplicate_copies_the_label_offset_state_modifiers_and_masks() {
     let mut d = doc();
     masked_original(&mut d);
     assert_eq!(stack(&d), ["v", "a"]);
-    let original = Placement {
+    let original = Transform2D {
         x: 100.0,
         y: 40.0,
         scale_x: -1.0,
@@ -1946,7 +1946,7 @@ fn duplicate_copies_the_label_offset_state_modifiers_and_masks() {
         let copy = placement(d, "/layers/a2");
         near_placement(
             copy,
-            Placement {
+            Transform2D {
                 x: original.x + DUPLICATE_OFFSET_PX,
                 y: original.y + DUPLICATE_OFFSET_PX,
                 ..original
@@ -2007,7 +2007,7 @@ fn duplicating_a_layer_that_was_never_moved_puts_the_copy_at_the_offset() {
     duplicate(&mut d, "/layers/a", "a2", &[], &[]).unwrap();
     near_placement(
         placement(&d, "/layers/a2"),
-        Placement {
+        Transform2D {
             x: DUPLICATE_OFFSET_PX,
             y: DUPLICATE_OFFSET_PX,
             ..identity()
@@ -2074,7 +2074,7 @@ fn a_duplicate_can_be_duplicated_and_stays_above_its_original() {
     );
     near_placement(
         placement(&d, "/layers/a3"),
-        Placement {
+        Transform2D {
             x: 2.0 * DUPLICATE_OFFSET_PX,
             y: 2.0 * DUPLICATE_OFFSET_PX,
             ..identity()
@@ -2665,7 +2665,7 @@ fn mask_set_space_snapshots_the_consumers_transform_or_clears_it() {
         assert_eq!(mask_value(d, "/layers/a/m1", "space"), json!("node"));
         near_placement(
             attach_of(d, "/layers/a/m1"),
-            Placement {
+            Transform2D {
                 x: 100.0,
                 y: 40.0,
                 scale_x: -1.0,
@@ -2777,7 +2777,7 @@ fn mask_from_marquee_makes_the_hidden_layer_and_the_binding_in_one_undo_step() {
         assert_eq!(mask_value(d, "/layers/a/m1", "space"), json!("node"));
         near_placement(
             attach_of(d, "/layers/a/m1"),
-            Placement {
+            Transform2D {
                 x: 30.0,
                 y: 40.0,
                 scale_x: 1.0,
@@ -3337,7 +3337,7 @@ fn convert_to_outlines_replaces_the_text_in_place_with_a_vector_in_one_undo_step
         assert_eq!(value(d, "/layers/o", "opacity"), Some(Value::Float(0.5)));
         near_placement(
             placement(d, "/layers/o"),
-            Placement {
+            Transform2D {
                 x: 3.0,
                 y: 4.0,
                 scale_x: 2.0,
@@ -3381,7 +3381,7 @@ fn convert_to_outlines_repoints_every_binding_sourced_from_the_text() {
             assert_eq!(mask_value(d, &at, "space"), json!("node"));
             assert_eq!(
                 attach_of(d, &at),
-                Placement {
+                Transform2D {
                     x: 5.0,
                     y: 6.0,
                     scale_x: 2.0,

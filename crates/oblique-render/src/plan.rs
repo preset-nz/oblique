@@ -68,15 +68,8 @@ pub enum NodeKind {
 }
 
 /// `Transform2D`: `(x, y)` moves the node's frame, which scales and turns about its own centre.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Transform {
-    pub x: f64,
-    pub y: f64,
-    pub scale_x: f64,
-    pub scale_y: f64,
-    /// Radians.
-    pub rotation: f64,
-}
+/// The object model's type, which the raster crate reads too (one type, not two).
+pub use oblique_model::Transform2D as Transform;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanNode {
