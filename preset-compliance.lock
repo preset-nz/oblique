@@ -28,7 +28,7 @@ sha256 = "2cda024490061ddeb2cc5cf37c7df6c61c1ba9a1c24bc7f4458fe36a482eb940"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "a846c8c763be011b776a30802170be448fb3de59130210ef81fa9475cac91da4"
+sha256 = "d7e08c1338cceec961091c0a3f77f3a5e5659fc386d0e0c2f95ff6511552be39"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.lock"
@@ -5011,7 +5011,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/plugin-dialog"
-version = "2.8.4"
+version = "2.9.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -5019,7 +5019,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/plugin-fs"
-version = "2.7.1"
+version = "2.8.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
