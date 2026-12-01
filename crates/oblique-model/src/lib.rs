@@ -17,11 +17,12 @@
 //!
 //! The webview edits only through commands (rhizome decision 46).
 
-use rhizome_core::{Edit, Node, NodeId, NodeType, On, Origin, Ref, Shape, Value, ValueSpec};
+use rhizome_core::{Edit, Node, NodeId, NodeType, On, Origin, Ref, Shape, Tree, Value, ValueSpec};
 use rhizome_pom::{payload, Commands, Kinds, ObjectModel};
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
 
+mod level;
 mod rgba;
 
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod fixtures;
 #[cfg(test)]
 mod tests;
 
+pub use level::{buffer_size, Level};
 pub use rgba::Rgba8;
 
 pub const EXTENSION: &str = "oblique";
@@ -107,6 +109,15 @@ pub struct Op {
     /// carry. Empty, and absent on the wire, for an op that offers none.
     #[serde(default)]
     pub drivers: Vec<OpDriver>,
+    /// Which backend runs the op, `python` or `rust`: what the cook partitions a stack's runs
+    /// on (`partitionRuns`). Absent on the wire means `python`, as `list_ops` of an older
+    /// sidecar had no other.
+    #[serde(default = "default_backend")]
+    pub backend: String,
+}
+
+fn default_backend() -> String {
+    "python".to_string()
 }
 
 /// One driver an op offers, as `list_ops` reports it: `kind` is what the document's driver
@@ -142,6 +153,10 @@ pub struct OpParam {
     /// Display labels for some of the choices, by choice. Optional on the wire.
     #[serde(default)]
     pub choice_labels: std::collections::BTreeMap<String, String>,
+    /// How the param moves with the resolution level: `spatial` (a pixel distance, which the
+    /// cook multiplies by the level's factor) or `none`. Absent on the wire means `none`.
+    #[serde(default)]
+    pub scale: Option<String>,
 }
 
 /// The op catalogue: what modifier kinds exist (rhizome decision 52).
@@ -1403,6 +1418,39 @@ pub struct Transform2D {
 }
 
 impl Transform2D {
+    /// A layer's placement as its node stores it: `transform2d.position`, `.scale` and
+    /// `.rotation`. `None` when the node stores none of the three (it sits unplaced); when it
+    /// stores any, the others read as the identity (position 0,0, scale 1,1, rotation 0).
+    pub fn from_node(n: &Node<'_>) -> Option<Transform2D> {
+        let vec2 = |key: &str| match n.value(key) {
+            Some(Value::Vec2(v)) => Some(v),
+            _ => None,
+        };
+        let stored = [
+            "transform2d.position",
+            "transform2d.scale",
+            "transform2d.rotation",
+        ]
+        .iter()
+        .any(|k| n.is_set(k));
+        stored.then(|| {
+            let [x, y] = vec2("transform2d.position").unwrap_or([0.0, 0.0]);
+            let [scale_x, scale_y] = vec2("transform2d.scale").unwrap_or([1.0, 1.0]);
+            let rotation = match n.value("transform2d.rotation") {
+                Some(Value::Float(f)) => f,
+                Some(Value::Int(i)) => i as f64,
+                _ => 0.0,
+            };
+            Transform2D {
+                x,
+                y,
+                scale_x,
+                scale_y,
+                rotation,
+            }
+        })
+    }
+
     fn from_json(j: &Json) -> Option<Transform2D> {
         let f = |k: &str| j.get(k).and_then(Json::as_f64);
         Some(Transform2D {
@@ -2052,12 +2100,34 @@ fn set_mask_space(tx: &mut Edit<'_>, a: &SpaceArgs) -> rhizome_core::Result<()> 
 /// The pixel layers whose cooked raster `layer`'s cook reads: the drivers of its modifiers'
 /// masks (layer-as-driver.md) and the layers its modifiers' drivers follow (Epic 27).
 /// `pixelDriversOf` in src/scene/maskInputs.ts is the twin.
-fn drivers_of(tx: &Edit<'_>, layer: NodeId) -> Vec<NodeId> {
+pub fn drivers_of(tx: &Edit<'_>, layer: NodeId) -> Vec<NodeId> {
+    tx.at(layer)
+        .map(|n| drivers_in_node(&n, false))
+        .unwrap_or_default()
+}
+
+/// [`drivers_of`] on an open document's tree, for a reader with no edit in hand (the cook).
+pub fn drivers_in(tree: &Tree, layer: NodeId) -> Vec<NodeId> {
+    tree.get(layer)
+        .map(|n| drivers_in_node(&n, false))
+        .unwrap_or_default()
+}
+
+/// [`drivers_in`] for the enabled modifiers only: the layers a cook of `layer` reads, as
+/// `fullResDriverRasters` (src/cook/cook.ts) walks them. A disabled modifier counts for a cycle
+/// check (enabling it must not close one) but costs the cook nothing.
+pub fn enabled_drivers_in(tree: &Tree, layer: NodeId) -> Vec<NodeId> {
+    tree.get(layer)
+        .map(|n| drivers_in_node(&n, true))
+        .unwrap_or_default()
+}
+
+fn drivers_in_node(n: &Node<'_>, enabled_only: bool) -> Vec<NodeId> {
     let mut out = vec![];
-    let Some(n) = tx.at(layer) else {
-        return out;
-    };
     for m in n.order("modifiers") {
+        if enabled_only && m.value("enabled") != Some(Value::Bool(true)) {
+            continue;
+        }
         for b in m.bindings() {
             let id = b.source.id();
             let reads = *b.on == On::slot("mask") || *b.on == On::slot("driver");

@@ -25,12 +25,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-fs = "2.5.1"
-fontdb = "0.24"
-ttf-parser = "0.25"
-
-rustybuzz = "0.20"
 # The object model, without Tauri (Epic 29): the host and commands here sit on it.
 oblique-model = { path = "../crates/oblique-model" }
+# The sidecar's process side, shared with the headless cook (Epic 29): no Tauri in it.
+oblique-cook = { path = "../crates/oblique-cook" }
+# The text engine, font catalogue and closest-font matcher, without Tauri (Epic 20).
+oblique-text = { path = "../crates/oblique-text" }
 # The document lives in rhizome (Epic 21), taken from crates.io.
 rhizome-core = "0.1.8"
 rhizome-pom = "0.1.8"
@@ -42,5 +42,3 @@ preset-app-kit = { version = "0.1.5", features = ["models"] }
 [dev-dependencies]
 # A mock app, so the host's emitted events can be heard in tests.
 tauri = { version = "2", features = ["test"] }
-# Golden-render test rasteriser only (text/raster_tests.rs); nothing ships. BSD-3-Clause.
-tiny-skia = "0.12"

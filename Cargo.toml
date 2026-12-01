@@ -4,5 +4,5 @@
 # sidecar/kernels (PyO3, built by uv) are their own crates and sit in `exclude`.
 [workspace]
 resolver = "2"
-members = ["crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "src-tauri"]
+members = ["crates/oblique-cook", "crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "crates/oblique-text", "src-tauri"]
 exclude = ["docs/gen", "sidecar/kernels"]

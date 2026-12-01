@@ -1,0 +1,48 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 480,
+    "w": 640
+  },
+  "documentSha256": "6af647e3d752d3e9f5b88a09ebe5bc091f194b5a935b06c06f98880f4d3ccbe9",
+  "documentSize": [
+    640,
+    480
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_photo.png",
+      "from": "cooked",
+      "h": 480,
+      "id": "photo",
+      "rect": null,
+      "w": 640
+    }
+  ],
+  "requests": [
+    {
+      "header": {
+        "height": 480,
+        "modifiers": [
+          {
+            "params": {
+              "black": 20,
+              "gamma": 1.6,
+              "out_black": 40,
+              "out_white": 255,
+              "white": 230
+            },
+            "type": "levels"
+          }
+        ],
+        "op": "cook",
+        "width": 640
+      },
+      "payloadBytes": 1228800,
+      "payloadSha256": "e85fc6e66bfc1a422415008a519f39f296e23c16ae7ba171dedbda2221bbd649",
+      "responseSha256": "f1e3ce2ed8366e583ecfa981f966daf4ce3bc68cadb7da90a2601e4bc807af1c"
+    }
+  ]
+}

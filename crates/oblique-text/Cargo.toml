@@ -1,0 +1,23 @@
+[package]
+name = "oblique-text"
+version = "0.1.0"
+description = "Oblique's text engine and font catalogue, without Tauri or a GPU"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+fontdb = "0.24"
+ttf-parser = "0.25"
+rustybuzz = "0.20"
+# The glyph outlines become the raster crate's paths (`From<&Contour> for VectorPath`), so the
+# cook has one path type, not a third.
+oblique-raster = { path = "../oblique-raster" }
+# `TextSpec` reads the scene's camelCase JSON, and the geometry and the catalogue go back out as it.
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# Golden-render test rasteriser only (raster_tests.rs); nothing ships. BSD-3-Clause.
+tiny-skia = "0.12"
+serde_json = "1"

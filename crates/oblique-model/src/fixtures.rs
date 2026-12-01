@@ -342,7 +342,9 @@ fn blur_catalogue() -> Catalogue {
             max: Some(100.0),
             choices: vec![],
             choice_labels: Default::default(),
+            scale: None,
         }],
+        backend: "python".to_string(),
     }])
 }
 
@@ -576,6 +578,7 @@ fn levels_catalogue() -> Catalogue {
         max: Some(max),
         choices: vec![],
         choice_labels: Default::default(),
+        scale: None,
     };
     Catalogue(vec![
         Op {
@@ -591,6 +594,7 @@ fn levels_catalogue() -> Catalogue {
                 float("out_black", "Output black", 0.0, 0.0, 255.0),
                 float("out_white", "Output white", 255.0, 0.0, 255.0),
             ],
+            backend: "python".to_string(),
         },
         Op {
             name: "invert".into(),
@@ -599,6 +603,7 @@ fn levels_catalogue() -> Catalogue {
             category: Some("colour".into()),
             drivers: vec![],
             params: vec![],
+            backend: "python".to_string(),
         },
     ])
 }

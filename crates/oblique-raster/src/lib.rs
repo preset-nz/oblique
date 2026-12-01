@@ -25,6 +25,7 @@ mod mask;
 mod matrix;
 mod paths;
 mod raster;
+mod rect;
 
 use std::fmt;
 
@@ -41,6 +42,10 @@ pub use paths::{path_commands_for, PathCommand};
 pub use raster::{
     rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask, MaskSpace,
     PixelMask, TextRaster, TextStroke, TextStyle, VectorMask, VectorMaskRef, VectorRaster,
+};
+pub use rect::{
+    logical_frame_for, raster_rect_for, vector_content_bounds, RectNode, OVERFLOW_CLAMP_PAGES,
+    OVERFLOW_MARGIN_PX, OVERFLOW_STEP_PX,
 };
 
 /// A point in document (or path-local) space.

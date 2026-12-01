@@ -228,24 +228,7 @@ fn node_of(n: &Node<'_>) -> Result<PlanNode, RenderError> {
     let blend_name = choice(n, "blendMode").unwrap_or_default();
     let blend = Blend::parse(&blend_name)
         .ok_or_else(|| plan_err(format!("layer {id} has the blend mode {blend_name:?}")))?;
-    let stored = [
-        "transform2d.position",
-        "transform2d.scale",
-        "transform2d.rotation",
-    ]
-    .iter()
-    .any(|k| n.is_set(k));
-    let transform = stored.then(|| {
-        let [x, y] = vec2(n, "transform2d.position").unwrap_or([0.0, 0.0]);
-        let [scale_x, scale_y] = vec2(n, "transform2d.scale").unwrap_or([1.0, 1.0]);
-        Transform {
-            x,
-            y,
-            scale_x,
-            scale_y,
-            rotation: float(n, "transform2d.rotation").unwrap_or(0.0),
-        }
-    });
+    let transform = Transform::from_node(n);
     Ok(PlanNode {
         id,
         kind,

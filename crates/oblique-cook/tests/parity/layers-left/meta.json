@@ -1,0 +1,460 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 960,
+    "w": 1280
+  },
+  "documentSha256": "f021350dd35ddf501f4bf4de7f38aec5247727b7dabaafccccfb7bb999f5429a",
+  "documentSize": [
+    1280,
+    960
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_layer-30.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-30",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-29.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-29",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-28.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-28",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-27.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-27",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-26.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-26",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-25.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-25",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-24.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-24",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-23.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-23",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-22.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-22",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-21.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-21",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-20.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-20",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-19.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-19",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-18.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-18",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-17.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-17",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-16.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-16",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-15.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-15",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-14.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-14",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-13.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-13",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-12.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-12",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-11.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-11",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-10.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-10",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-09.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-09",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-08.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-08",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-07.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-07",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-06.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-06",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-05.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-05",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-04.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-04",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-03.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-03",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-02.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-02",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    },
+    {
+      "file": "layer_layer-01.png",
+      "from": "cooked",
+      "h": 960,
+      "id": "layer-01",
+      "rect": {
+        "h": 960,
+        "w": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "w": 1280
+    }
+  ],
+  "requests": [
+    {
+      "header": {
+        "height": 960,
+        "modifiers": [
+          {
+            "params": {},
+            "type": "invert"
+          },
+          {
+            "params": {
+              "black": 20,
+              "gamma": 1.4,
+              "out_black": 0,
+              "out_white": 255,
+              "white": 230
+            },
+            "type": "levels"
+          }
+        ],
+        "op": "cook",
+        "width": 1280
+      },
+      "payloadBytes": 4915200,
+      "payloadSha256": "4cf9dec3b7c19efb6d9f7e3932821d96525eaa97e45e0377f01b55521bc96dd6",
+      "responseSha256": "b8a2c7cb670dc975c8a3e244c8ae4d56682a8a762df45b1a431423aba8198f38"
+    },
+    {
+      "header": {
+        "height": 960,
+        "modifiers": [
+          {
+            "params": {},
+            "type": "invert"
+          },
+          {
+            "params": {
+              "black": 20,
+              "gamma": 1.4,
+              "out_black": 0,
+              "out_white": 255,
+              "white": 230
+            },
+            "type": "levels"
+          }
+        ],
+        "op": "cook",
+        "width": 1280
+      },
+      "payloadBytes": 4915200,
+      "payloadSha256": "eaa240e55cba5a7a1e5ea63aa51168813a021d08f5638a20b50844512c705259",
+      "responseSha256": "e7365fd4d9c8ad261744149c7dd79b2d67a5b2943b0cad15786d89e9bbf31ca6"
+    }
+  ]
+}

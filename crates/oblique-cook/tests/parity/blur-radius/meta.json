@@ -1,0 +1,83 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 480,
+    "w": 1280
+  },
+  "documentSha256": "70bbef25e8ec870ea470a224ab2c7ce03482df8dc92b6b5b132e5e8e2480d23c",
+  "documentSize": [
+    1280,
+    480
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_photo-driven.png",
+      "from": "cooked",
+      "h": 480,
+      "id": "photo-driven",
+      "rect": null,
+      "w": 640
+    },
+    {
+      "file": "layer_photo-masked.png",
+      "from": "cooked",
+      "h": 480,
+      "id": "photo-masked",
+      "rect": null,
+      "w": 640
+    }
+  ],
+  "requests": [
+    {
+      "header": {
+        "drivers": [
+          {
+            "driver_bytes": 307200,
+            "kind": "radius",
+            "modifierIndex": 0
+          }
+        ],
+        "height": 480,
+        "modifiers": [
+          {
+            "params": {
+              "radius": 24
+            },
+            "type": "gaussian_blur"
+          }
+        ],
+        "op": "cook",
+        "width": 640
+      },
+      "payloadBytes": 1536000,
+      "payloadSha256": "5363596e112253bb6362e0f7c854ac5d10b88cd80ac91ed77534ff74633e4a54",
+      "responseSha256": "93e8ef1f8ceeda5258fbea9007791befed6b41aa5b34a236f1d7afeb4b3864ba"
+    },
+    {
+      "header": {
+        "height": 480,
+        "masks": [
+          {
+            "mask_bytes": 307200,
+            "modifierIndex": 0
+          }
+        ],
+        "modifiers": [
+          {
+            "params": {
+              "radius": 24
+            },
+            "type": "gaussian_blur"
+          }
+        ],
+        "op": "cook",
+        "width": 640
+      },
+      "payloadBytes": 1536000,
+      "payloadSha256": "5363596e112253bb6362e0f7c854ac5d10b88cd80ac91ed77534ff74633e4a54",
+      "responseSha256": "d184ecdbc5c19cf28f4f9a5a323c7f78296a9d31abbc2ad28d32c064d5b93583"
+    }
+  ]
+}

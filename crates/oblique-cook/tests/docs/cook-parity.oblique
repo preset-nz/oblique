@@ -1,0 +1,587 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "00000000000000000000000001",
+      "type": "root"
+    },
+    {
+      "path": "/document",
+      "id": "00000000000000000000000003",
+      "type": "category"
+    },
+    {
+      "path": "/document/document",
+      "id": "00000000000000000000000005",
+      "type": "document",
+      "values": {
+        "background": {
+          "color": "#303642",
+          "type": "color"
+        },
+        "documentSize": [
+          400.0,
+          420.0
+        ],
+        "note": "Cook parity document (Epic 29 story 5a). `just cook-parity-doc` writes this file again. Not a window check: it is dumped by `just cook-parity-dump cook-parity` and held against by oblique-cook's parity test. Photo has a blur, a disabled desaturate and a pixelate (spatial params). Chain's blur follows Mid, whose invert is masked by Deep (hidden). Driven's blur follows Depth (hidden) and is also masked by Matte (hidden). Stamped is masked by the text Words (hidden). Frozen and Thawed are locked: Frozen reads its bake beside the file, Thawed's was deleted.",
+        "sceneId": "00000000000000000000000005"
+      }
+    },
+    {
+      "path": "/layers",
+      "id": "00000000000000000000000004",
+      "type": "category",
+      "orders": {
+        "stack": [
+          "0000000000000000000000000R",
+          "0000000000000000000000000P",
+          "0000000000000000000000000M",
+          "0000000000000000000000000K",
+          "0000000000000000000000000H",
+          "0000000000000000000000000F",
+          "0000000000000000000000000E",
+          "0000000000000000000000000C",
+          "0000000000000000000000000B",
+          "0000000000000000000000000A",
+          "00000000000000000000000006"
+        ]
+      }
+    },
+    {
+      "path": "/layers/chain",
+      "id": "0000000000000000000000000H",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Chain",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          140.0,
+          100.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          210.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/chain.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000J"
+        ]
+      }
+    },
+    {
+      "path": "/layers/chain/chain-blur",
+      "id": "0000000000000000000000000J",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 8.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "driver"
+          },
+          "source": "0000000000000000000000000F",
+          "values": {
+            "channel": "luminance",
+            "high": 1.0,
+            "invert": false,
+            "kind": "radius",
+            "low": 0.0
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/deep",
+      "id": "0000000000000000000000000E",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Deep",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          100.0,
+          100.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          160.0,
+          210.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": false
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/deep.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/depth",
+      "id": "0000000000000000000000000A",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Depth",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          160.0,
+          120.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          260.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": false
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/depth.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/driven",
+      "id": "0000000000000000000000000C",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Driven",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          160.0,
+          120.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          260.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/driven.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000D"
+        ]
+      }
+    },
+    {
+      "path": "/layers/driven/driven-blur",
+      "id": "0000000000000000000000000D",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 10.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "driver"
+          },
+          "source": "0000000000000000000000000A",
+          "values": {
+            "channel": "luminance",
+            "high": 1.0,
+            "invert": false,
+            "kind": "radius",
+            "low": 0.0
+          }
+        },
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000B",
+          "values": {
+            "channel": "alpha",
+            "high": 1.0,
+            "invert": false,
+            "low": 0.0,
+            "refId": "driven-blur"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/frozen",
+      "id": "0000000000000000000000000P",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Frozen",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          100.0,
+          80.0
+        ],
+        "state": "locked",
+        "transform2d.position": [
+          270.0,
+          325.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/frozen.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000Q"
+        ]
+      }
+    },
+    {
+      "path": "/layers/frozen/frozen-flip",
+      "id": "0000000000000000000000000Q",
+      "type": "op.invert",
+      "values": {
+        "enabled": true
+      }
+    },
+    {
+      "path": "/layers/matte",
+      "id": "0000000000000000000000000B",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Matte",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          160.0,
+          120.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          260.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": false
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/matte.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/mid",
+      "id": "0000000000000000000000000F",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Mid",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          100.0,
+          100.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          160.0,
+          210.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/mid.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000G"
+        ]
+      }
+    },
+    {
+      "path": "/layers/mid/mid-flip",
+      "id": "0000000000000000000000000G",
+      "type": "op.invert",
+      "values": {
+        "enabled": true
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000E",
+          "values": {
+            "channel": "luminance",
+            "high": 0.9,
+            "invert": true,
+            "low": 0.2,
+            "refId": "mid-flip"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/photo",
+      "id": "00000000000000000000000006",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Photo",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          240.0,
+          180.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          10.0,
+          10.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/photo.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "00000000000000000000000007",
+          "00000000000000000000000008",
+          "00000000000000000000000009"
+        ]
+      }
+    },
+    {
+      "path": "/layers/photo/photo-blocks",
+      "id": "00000000000000000000000009",
+      "type": "op.pixelate",
+      "values": {
+        "enabled": true,
+        "params.cell_size": 6
+      }
+    },
+    {
+      "path": "/layers/photo/photo-blur",
+      "id": "00000000000000000000000007",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 6.0
+      }
+    },
+    {
+      "path": "/layers/photo/photo-grey",
+      "id": "00000000000000000000000008",
+      "type": "op.desaturate",
+      "values": {
+        "enabled": false,
+        "params.amount": 1.0
+      }
+    },
+    {
+      "path": "/layers/stamped",
+      "id": "0000000000000000000000000M",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Stamped",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          180.0,
+          100.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          200.0,
+          140.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/stamped.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000N"
+        ]
+      }
+    },
+    {
+      "path": "/layers/stamped/stamped-flip",
+      "id": "0000000000000000000000000N",
+      "type": "op.invert",
+      "values": {
+        "enabled": true
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000K",
+          "values": {
+            "expand": 0.0,
+            "featherPx": 2.0,
+            "invert": false,
+            "refId": "stamped-flip"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/thawed",
+      "id": "0000000000000000000000000R",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Thawed",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          100.0,
+          80.0
+        ],
+        "state": "locked",
+        "transform2d.position": [
+          150.0,
+          325.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "cook-parity.assets/thawed.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000S"
+        ]
+      }
+    },
+    {
+      "path": "/layers/thawed/thawed-blur",
+      "id": "0000000000000000000000000S",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 5.0
+      }
+    },
+    {
+      "path": "/layers/words",
+      "id": "0000000000000000000000000K",
+      "type": "text",
+      "values": {
+        "align": "left",
+        "blendMode": "normal",
+        "content": "STAMP",
+        "fill": "#ffffff",
+        "font": {
+          "category": "sans-serif",
+          "family": "Helvetica",
+          "italic": false,
+          "postscriptName": "Helvetica",
+          "style": "Regular",
+          "weight": 400.0
+        },
+        "fontSize": 64.0,
+        "kerning": 100.0,
+        "label": "Words",
+        "lineHeight": 1.2,
+        "opacity": 1.0,
+        "output": "image",
+        "position": {
+          "x": 215.0,
+          "y": 215.0
+        },
+        "state": "active",
+        "stroke": null,
+        "tracking": 0.0,
+        "visible": false
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "00000000000000000000000002",
+      "type": "category"
+    }
+  ]
+}
