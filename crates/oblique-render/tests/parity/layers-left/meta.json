@@ -1,0 +1,765 @@
+{
+ "level": "working",
+ "documentSize": [
+  1280,
+  960
+ ],
+ "background": {
+  "color": "#262a33",
+  "type": "color"
+ },
+ "backgroundImage": null,
+ "nodes": [
+  {
+   "id": "sel-b",
+   "type": "vector",
+   "visible": false,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": null
+  },
+  {
+   "id": "sel-a",
+   "type": "vector",
+   "visible": false,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": null
+  },
+  {
+   "id": "layer-30",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-30.rgba"
+   }
+  },
+  {
+   "id": "layer-29",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-29.rgba"
+   }
+  },
+  {
+   "id": "layer-28",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-28.rgba"
+   }
+  },
+  {
+   "id": "layer-27",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-27.rgba"
+   }
+  },
+  {
+   "id": "layer-26",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-26.rgba"
+   }
+  },
+  {
+   "id": "layer-25",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-25.rgba"
+   }
+  },
+  {
+   "id": "layer-24",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-24.rgba"
+   }
+  },
+  {
+   "id": "layer-23",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-23.rgba"
+   }
+  },
+  {
+   "id": "layer-22",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-22.rgba"
+   }
+  },
+  {
+   "id": "layer-21",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-21.rgba"
+   }
+  },
+  {
+   "id": "layer-20",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-20.rgba"
+   }
+  },
+  {
+   "id": "layer-19",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-19.rgba"
+   }
+  },
+  {
+   "id": "layer-18",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-18.rgba"
+   }
+  },
+  {
+   "id": "layer-17",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-17.rgba"
+   }
+  },
+  {
+   "id": "layer-16",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-16.rgba"
+   }
+  },
+  {
+   "id": "layer-15",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-15.rgba"
+   }
+  },
+  {
+   "id": "layer-14",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-14.rgba"
+   }
+  },
+  {
+   "id": "layer-13",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-13.rgba"
+   }
+  },
+  {
+   "id": "layer-12",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-12.rgba"
+   }
+  },
+  {
+   "id": "layer-11",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-11.rgba"
+   }
+  },
+  {
+   "id": "layer-10",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-10.rgba"
+   }
+  },
+  {
+   "id": "layer-09",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-09.rgba"
+   }
+  },
+  {
+   "id": "layer-08",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-08.rgba"
+   }
+  },
+  {
+   "id": "layer-07",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-07.rgba"
+   }
+  },
+  {
+   "id": "layer-06",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-06.rgba"
+   }
+  },
+  {
+   "id": "layer-05",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-05.rgba"
+   }
+  },
+  {
+   "id": "layer-04",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-04.rgba"
+   }
+  },
+  {
+   "id": "layer-03",
+   "type": "text",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-03.rgba"
+   }
+  },
+  {
+   "id": "layer-02",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-02.rgba"
+   }
+  },
+  {
+   "id": "layer-01",
+   "type": "vector",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": null,
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 640,
+    "h": 480,
+    "rect": {
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 960
+    },
+    "file": "layer_layer-01.rgba"
+   }
+  }
+ ],
+ "expected": {
+  "w": 640,
+  "h": 480,
+  "file": "expected.rgba"
+ }
+}

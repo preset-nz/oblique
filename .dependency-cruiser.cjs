@@ -66,9 +66,11 @@ module.exports = {
         '2026-10-07, Epic 21: `rhizome/transport.ts` is the third (the document host: ' +
         'pom_* commands and the commit/status events); it is not frame IPC either. ' +
         '2026-10-21, Epic 17 story 2c: `ai/sidecarSegment.ts` is the fourth (one `invoke` of ' +
-        'app-kit\'s `app_kit_models_path`, for the model folder it hands the sidecar); not frame IPC.',
+        'app-kit\'s `app_kit_models_path`, for the model folder it hands the sidecar); not frame IPC. ' +
+        '2026-11-29, Epic 29 story 2: `dev/renderDump.ts` is the fifth (the dev-only parity dump); ' +
+        'not frame IPC, and never in a release build.',
       from: {
-        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment)\\.ts$',
+        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|dev/renderDump)\\.ts$',
       },
       to: { path: 'node_modules/@tauri-apps/api/(core|event)' },
     },

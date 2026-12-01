@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "**/*.json", "*.ts", "!src/index.css", "!src/components/ui"]
+    "includes": [
+      "src/**",
+      "**/*.json",
+      "*.ts",
+      "!src/index.css",
+      "!src/components/ui",
+      "!crates/oblique-render/tests/parity"
+    ]
   },
   "formatter": {
     "enabled": true,

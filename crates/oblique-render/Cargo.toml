@@ -1,0 +1,24 @@
+[package]
+name = "oblique-render"
+version = "0.1.0"
+description = "Oblique's compositor on wgpu, without Tauri"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The object model, without Tauri: the plan is built from its tree.
+oblique-model = { path = "../oblique-model" }
+rhizome-core = "0.1.8"
+rhizome-pom = "0.1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Metal and WGSL only, as the bench measured (native-compositor.md).
+wgpu = { version = "26", default-features = false, features = ["metal", "wgsl"] }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# Writes the parity renders and the generated test document's pictures. Nothing ships.
+png = "0.17"

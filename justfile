@@ -65,6 +65,11 @@ check:
     # output isn't there, and checking doesn't need it. An existing build is left alone.
     mkdir -p sidecar/dist/oblique-sidecar
     cargo test --workspace --lib
+    # The render crate's tests that need a window's worth of nothing but a GPU: parity with today's
+    # compositor on the dumps in crates/oblique-render/tests/parity/, and tiny documents with known
+    # answers. With no adapter (CI on Ubuntu) they skip and print why; on a developer's Mac
+    # OBLIQUE_REQUIRE_GPU=1 makes a missing GPU a failure, so they never skip silently there.
+    OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-render --tests -- --nocapture
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
@@ -104,6 +109,54 @@ coverage files:
 [group('quality')]
 licences:
     preset-compliance licences check
+
+# Epic 29 story 2: what today's Canvas 2D compositor makes of a document, written beside the
+# document as a parity dump (crates/oblique-render/tests/parity/<name>/), so the render crate can
+# be held to it. Runs the dev app on the document (a window opens and quits itself: leave it on
+# screen, the display must stay awake) and packs what it wrote. Names are the window fixtures
+# and `render-parity`; no name does every one. Needs the sidecar (uv), like `just run`.
+# `just render-parity-dump text-overflow`
+[group('eval')]
+render-parity-dump *names='all':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    names="{{names}}"
+    [ "$names" = all ] && names="blur-radius depth-map layer-as-driver layers-left levels-curve text-overflow render-parity"
+    for name in $names; do
+        if [ -f "tests/window/fixtures/$name.oblique" ]; then src="tests/window/fixtures"
+        elif [ -f "crates/oblique-render/tests/docs/$name.oblique" ]; then src="crates/oblique-render/tests/docs"
+        else echo "no document $name (tests/window/fixtures or crates/oblique-render/tests/docs)"; exit 1; fi
+        work="$PWD/target/render-parity/$name"
+        rm -rf "$work" && mkdir -p "$work/doc" "$work/raw"
+        for f in "$src/$name".*; do cp -R "$f" "$work/doc/"; done
+        plan=$(printf '{"document":"%s","out":"%s"}' "$work/doc/$name.oblique" "$work/raw")
+        echo "== $name: opening the dev app (it quits when done)"
+        caffeinate -di env OBLIQUE_RENDER_DUMP="$plan" pnpm tauri dev --no-watch || true
+        if [ ! -f "$work/raw/done" ]; then
+            echo "dump of $name failed: $(cat "$work/raw/failed.txt" 2>/dev/null || echo 'the app quit before it finished')" >&2
+            exit 1
+        fi
+        cargo run -q -p oblique-render --example parity_pack -- "$work/raw" "$work/doc/$name.oblique" "crates/oblique-render/tests/parity/$name"
+        echo "== $name: written to crates/oblique-render/tests/parity/$name"
+    done
+
+# Epic 29 story 2: the parity renders to judge by eye. For each parity dump, today's compositor,
+# the render crate's and their difference side by side, written to ~/Desktop/Claude/oblique-render-parity/
+# with a README saying what to look for. Needs a GPU. `just render-parity` or `just render-parity text-overflow`
+[group('eval')]
+render-parity *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$HOME/Desktop/Claude/oblique-render-parity"
+    mkdir -p "$out"
+    cargo run -q -p oblique-render --example parity_sheet -- "$out" {{names}}
+    open "$out"
+
+# Writes the generated parity document again (crates/oblique-render/tests/docs/render-parity.oblique and
+# its pictures). `just check` fails when the committed one is stale.
+[group('dev')]
+render-parity-doc:
+    RENDER_PARITY_DOC=write cargo test -p oblique-render --test gen_doc
 
 # Depth model, CPU against CoreML (Epic 17 story 5, depth-map.md): load time, median of 10 after 2
 # warm-ups, CoreML node coverage and how far the maps differ, on three inputs made from one photo.
