@@ -976,7 +976,7 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
     keepLockedInPlace: (id, transform2d, attachTransforms) => {
       set((s) => {
         const node = s.scene.nodes.find((n) => n.id === id);
-        if (!node || node.state !== 'locked' || (node.type !== 'text' && node.type !== 'vector')) {
+        if (node?.state !== 'locked' || (node.type !== 'text' && node.type !== 'vector')) {
           return s;
         }
         const placed =

@@ -17,4 +17,4 @@ serde_json = "1"
 [dev-dependencies]
 # Writes the window-check fixtures' picture files (src/fixtures.rs), the 16-bit one included.
 # Nothing ships. MIT or Apache-2.0.
-png = "0.17"
+png = "0.18"
