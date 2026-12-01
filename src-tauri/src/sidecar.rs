@@ -7,19 +7,20 @@
 //! Tauri 2 raw-bytes IPC — never JSON number arrays; that path cost
 //! ~120 ms per 0.1 MP cook (measured 2026-07-04). Frame reassembly (the
 //! length-prefixed header format) happens entirely in the TypeScript
-//! client — Rust just moves bytes.
+//! client — Rust just moves bytes. (The headless cook, `oblique-cook`, is the Rust code that
+//! does speak frames; this supervisor spawns the child through its `sidecar` module.)
 //!
 //! See guidance/projects/oblique/design/architecture.md
 //! Section "Python sidecar protocol" for the frame format Rust
 //! deliberately does not look inside.
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::io::{Read, Write};
+use std::process::ChildStdin;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use oblique_cook::sidecar::{spawn_child, spawn_stderr_reader, Launch, SharedTail};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request as IpcRequest};
 use tauri::path::BaseDirectory;
@@ -46,50 +47,19 @@ struct SidecarStatus {
     error: Option<String>,
 }
 
-/// Resolve the sidecar directory.
-///
-/// `OBLIQUE_SIDECAR_DIR` env override always wins (dev convenience). Otherwise:
-/// dev builds use `<repo>/sidecar` derived from this crate's manifest dir
-/// (src-tauri sits next to sidecar/ in the repo root) and run it via `uv`;
-/// release builds resolve the PyInstaller-frozen `sidecar-dist/` bundled as
-/// a Tauri resource (see `bundle.resources` in `tauri.conf.json`) and run
-/// its frozen executable directly — friends' Macs have no Python/uv.
-fn sidecar_dir(app: &AppHandle) -> PathBuf {
-    if let Ok(dir) = std::env::var("OBLIQUE_SIDECAR_DIR") {
-        return PathBuf::from(dir);
-    }
-    if cfg!(debug_assertions) {
-        return PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("src-tauri has a parent directory")
-            .join("sidecar");
-    }
-    app.path()
-        .resolve("sidecar-dist", BaseDirectory::Resource)
-        .expect("bundled sidecar-dist resource is present")
-}
-
-fn spawn_child(dir: &PathBuf) -> std::io::Result<Child> {
-    let mut command = if cfg!(debug_assertions) {
-        let mut command = Command::new("uv");
-        command.args(["run", "python", "main.py"]).current_dir(dir);
-        command
-    } else {
-        Command::new(dir.join("oblique-sidecar"))
-    };
-    command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // The frozen sidecar is a console program; without this Windows opens a
-    // console window beside the app for it.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command.spawn()
+/// How to start the sidecar (the process side lives in `oblique-cook`, which the headless
+/// cook spawns it through too). `OBLIQUE_SIDECAR_DIR` always wins (dev convenience). Otherwise:
+/// dev builds run `<repo>/sidecar` via `uv`; release builds resolve the PyInstaller-frozen
+/// `sidecar-dist/` bundled as a Tauri resource (see `bundle.resources` in `tauri.conf.json`) and
+/// run its frozen executable directly: friends' Macs have no Python/uv.
+fn launch_for(app: &AppHandle) -> Launch {
+    Launch::locate().unwrap_or_else(|| Launch::Frozen {
+        exe: app
+            .path()
+            .resolve("sidecar-dist", BaseDirectory::Resource)
+            .expect("bundled sidecar-dist resource is present")
+            .join("oblique-sidecar"),
+    })
 }
 
 fn emit_status(app: &AppHandle, up: bool, error: Option<String>) {
@@ -103,11 +73,11 @@ pub fn start(app: AppHandle) {
 }
 
 fn supervise(app: AppHandle) {
-    let dir = sidecar_dir(&app);
+    let launch = launch_for(&app);
     let mut crash_times: Vec<Instant> = Vec::new();
 
     loop {
-        let mut child = match spawn_child(&dir) {
+        let mut child = match spawn_child(&launch) {
             Ok(child) => child,
             Err(err) => {
                 let msg = format!("failed to spawn sidecar: {err}");
@@ -134,8 +104,8 @@ fn supervise(app: AppHandle) {
             *state.stdin.lock().expect("sidecar stdin mutex poisoned") = Some(stdin);
         }
 
-        let last_stderr = Arc::new(Mutex::new(String::new()));
-        spawn_stderr_reader(stderr, Arc::clone(&last_stderr));
+        let stderr_tail = SharedTail::default();
+        spawn_stderr_reader(stderr, Arc::clone(&stderr_tail));
         let frame_channel = app
             .try_state::<SidecarState>()
             .map(|state| Arc::clone(&state.frame_channel))
@@ -155,10 +125,12 @@ fn supervise(app: AppHandle) {
             Ok(status) => Some(format!("sidecar exited: {status}")),
             Err(err) => Some(format!("sidecar wait() failed: {err}")),
         };
-        let stderr_tail = last_stderr
+        let stderr_tail = stderr_tail
             .lock()
-            .expect("last_stderr mutex poisoned")
-            .clone();
+            .expect("stderr tail mutex poisoned")
+            .last_line()
+            .unwrap_or_default()
+            .to_string();
         let combined = if stderr_tail.is_empty() {
             error
         } else {
@@ -198,22 +170,6 @@ fn spawn_stdout_reader(
                     if let Some(channel) = guard.as_ref() {
                         let _ = channel.send(InvokeResponseBody::Raw(buf[..n].to_vec()));
                     }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-}
-
-fn spawn_stderr_reader(stderr: impl Read + Send + 'static, last_line: Arc<Mutex<String>>) {
-    thread::spawn(move || {
-        let reader = BufReader::new(stderr);
-        for line in reader.lines() {
-            match line {
-                Ok(line) => {
-                    // Python tracebacks surface here — never swallow them.
-                    eprintln!("[sidecar] {line}");
-                    *last_line.lock().expect("last_stderr mutex poisoned") = line;
                 }
                 Err(_) => break,
             }

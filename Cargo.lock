@@ -2717,6 +2717,7 @@ dependencies = [
 name = "oblique"
 version = "0.2.2"
 dependencies = [
+ "oblique-cook",
  "oblique-model",
  "oblique-text",
  "preset-app-kit",
@@ -2730,6 +2731,14 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
  "tauri-plugin-opener",
+]
+
+[[package]]
+name = "oblique-cook"
+version = "0.1.0"
+dependencies = [
+ "oblique-model",
+ "serde_json",
 ]
 
 [[package]]

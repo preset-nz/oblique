@@ -1,0 +1,13 @@
+[package]
+name = "oblique-cook"
+version = "0.1.0"
+description = "Oblique's cook in Rust, without Tauri or a GPU: the sidecar client and, to come, every layer of a document cooked"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The op catalogue the sidecar reports, as the one descriptor type.
+oblique-model = { path = "../oblique-model" }
+serde_json = "1"

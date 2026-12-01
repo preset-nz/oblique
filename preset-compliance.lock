@@ -6,11 +6,15 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "09d46c762103cb54a449755c578c09077245a778a99b975eb051436b44792cd4"
+sha256 = "ef9cf920c0f17bd8ca74d321cf4b1b7598752a39a69c01c8dc5338eb2c5fafa6"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "4a3df1bf50d580836444082d6a34ebbbf87b8558fd3f3af12bfee8216400b4f0"
+sha256 = "affbf5f3734b9469c3661c749f71583acadadd1481cd8c9ff471efb5ce6871fd"
+
+[[inputs]]
+path = "crates/oblique-cook/Cargo.toml"
+sha256 = "8020f81058c3dce984c7cd87d8323caa6b4b106e9af5462d0c0840e0348d8b29"
 
 [[inputs]]
 path = "crates/oblique-image/Cargo.toml"
@@ -62,7 +66,7 @@ sha256 = "8f7d8e5748f551da736c7f3d7222c5862651abfb333350623ffdccae71b5be68"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "691ac5d9ea013c5d128f8133abea8e4a8903978231ad5fb0108740528f9df6dd"
+sha256 = "6cdd8e250ebcfa82e1d7e6795eced6b9c41d4a537a8ff4eefe935aa23b28b12b"
 
 [[packages]]
 ecosystem = "cargo"

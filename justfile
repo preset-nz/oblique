@@ -77,6 +77,10 @@ check:
     # The image crate's tests need no GPU either: decode and resize against the dumps in
     # crates/oblique-image/tests/parity/, and tiny pictures with known answers.
     cargo test -p oblique-image --tests -- --nocapture
+    # The cook crate needs no GPU either. Its sidecar client is held against the real sidecar through
+    # uv (CI has it): ping, the op catalogue, a debug_echo and a masked cook round trip byte for
+    # byte, and the errors it names, on stand-ins for the sidecar that die or never answer.
+    cargo test -p oblique-cook --tests -- --nocapture
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
