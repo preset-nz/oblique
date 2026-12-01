@@ -28,13 +28,7 @@ pub use plan::{
     plan_from, plan_from_file, Background, Blend, NodeKind, Output, Plan, PlanNode, Span, Transform,
 };
 
-/// Straight-alpha RGBA8, `width * height * 4` bytes, row 0 at the top.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rgba8 {
-    pub width: u32,
-    pub height: u32,
-    pub data: Vec<u8>,
-}
+pub use oblique_model::Rgba8;
 
 #[derive(Debug)]
 pub enum RenderError {

@@ -22,10 +22,14 @@ use rhizome_pom::{payload, Commands, Kinds, ObjectModel};
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
 
+mod rgba;
+
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
 mod tests;
+
+pub use rgba::Rgba8;
 
 pub const EXTENSION: &str = "oblique";
 
