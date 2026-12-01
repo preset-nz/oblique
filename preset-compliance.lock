@@ -28,7 +28,7 @@ sha256 = "2cda024490061ddeb2cc5cf37c7df6c61c1ba9a1c24bc7f4458fe36a482eb940"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "d7e08c1338cceec961091c0a3f77f3a5e5659fc386d0e0c2f95ff6511552be39"
+sha256 = "98182e8ce8dab94031af74e9b63bd4b5b8dfc16850d112d14d44903a10b1d429"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.lock"
