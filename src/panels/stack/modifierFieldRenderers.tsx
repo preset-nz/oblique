@@ -93,7 +93,7 @@ const ModifierSliderRenderer: FieldRenderer<ModifierSliderFieldDef> = ({
       <LabelTip description={field.description}>
         <span
           className={cn(
-            'w-fit text-[11px] font-medium text-muted-foreground tracking-wide',
+            'w-fit text-[11px] leading-[inherit] font-medium text-muted-foreground tracking-wide',
             readOnly && 'opacity-50',
           )}
         >
@@ -159,7 +159,7 @@ const ModifierSelectRenderer: FieldRenderer<ModifierSelectFieldDef> = ({
       <LabelTip description={field.description}>
         <span
           className={cn(
-            'w-fit text-[11px] font-medium text-muted-foreground tracking-wide',
+            'w-fit text-[11px] leading-[inherit] font-medium text-muted-foreground tracking-wide',
             readOnly && 'opacity-50',
           )}
         >
@@ -273,7 +273,7 @@ const ModifierColorRenderer: FieldRenderer<ModifierColorFieldDef> = ({
       <LabelTip description={field.description}>
         <span
           className={cn(
-            'w-fit text-[11px] font-medium text-muted-foreground tracking-wide',
+            'w-fit text-[11px] leading-[inherit] font-medium text-muted-foreground tracking-wide',
             readOnly && 'opacity-50',
           )}
         >
