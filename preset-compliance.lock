@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "dcbf6572f9be6899d96331c040ac5a61919fb62b9d8e52e9a82000df963e7501"
+sha256 = "29ac56cf3bc657270525a04237e37a8835675aea42b002c025ab2e9611bea8a0"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -22,7 +22,7 @@ sha256 = "32254e7833aa2fd1eb24334e203860af50a8888ffb186e6b4c028f8ec3a884cd"
 
 [[inputs]]
 path = "crates/oblique-raster/Cargo.toml"
-sha256 = "49c11387bbe93fde7e525b0161a6359d6665de992801e82986528d3577426409"
+sha256 = "55e772e21ca39b23937a38b0802c9988050cd2e8612515d30df8ced1b5488ea1"
 
 [[inputs]]
 path = "crates/oblique-render/Cargo.toml"
@@ -4450,6 +4450,14 @@ name = "zcheapstr"
 version = "1.4.0"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zeno"
+version = "0.3.3"
+source = "registry"
+declared = "Apache-2.0 OR MIT"
 scope = "shipped"
 
 [[packages]]
