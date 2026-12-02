@@ -6,8 +6,3 @@
 resolver = "2"
 members = ["crates/oblique-cook", "crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "crates/oblique-text", "src-tauri"]
 exclude = ["docs/gen", "sidecar/kernels"]
-
-# app-kit by path while its splash is unreleased (family-alignment: "Path dependencies are allowed").
-# Listed in runbooks/pending-releases.md. Back to the registry version after the release.
-[patch.crates-io]
-preset-app-kit = { path = "../../packages/main/app-kit" }

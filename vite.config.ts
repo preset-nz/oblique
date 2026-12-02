@@ -1,7 +1,7 @@
 import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, searchForWorkspaceRoot } from 'vite';
+import { defineConfig } from 'vite';
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -28,20 +28,6 @@ export default defineConfig(async () => ({
     ],
   },
 
-  // ux-kit and app-kit are linked from packages/main (package.json), whose dependencies live in
-  // that monorepo's own node_modules with their own React. Vite processes them (`inline`) so
-  // `dedupe` applies, except for the CommonJS `use-sync-external-store` shim that base-ui
-  // imports, aliased to this app's copy. Goes when the app is back on registry versions.
-  test: {
-    alias: {
-      'use-sync-external-store': path.resolve(
-        import.meta.dirname,
-        'node_modules/use-sync-external-store',
-      ),
-    },
-    server: { deps: { inline: [/\/packages\/main\/node_modules\//] } },
-  },
-
   // The launch splash is its own page beside the app's.
   build: {
     rollupOptions: {
@@ -65,13 +51,6 @@ export default defineConfig(async () => ({
           port: 1441,
         }
       : undefined,
-    // The path-linked packages sit outside this project's root. Goes with the link.
-    fs: {
-      allow: [
-        searchForWorkspaceRoot(process.cwd()),
-        path.resolve(import.meta.dirname, '../../packages/main'),
-      ],
-    },
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`, the crates and the workspace's build output
       ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**'],
