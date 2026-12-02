@@ -1,0 +1,181 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 320,
+    "w": 480
+  },
+  "documentSha256": "d3a6f69db9ecca374cac3495a6e6db40c96f6f54f1528f503358cc11abaca155",
+  "documentSize": [
+    480,
+    320
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_t-both.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "t-both",
+      "rect": {
+        "h": 320,
+        "w": 480,
+        "x": 0,
+        "y": 0
+      },
+      "w": 480
+    },
+    {
+      "file": "layer_t-stroke.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "t-stroke",
+      "rect": {
+        "h": 320,
+        "w": 480,
+        "x": 0,
+        "y": 0
+      },
+      "w": 480
+    },
+    {
+      "file": "layer_t-fill.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "t-fill",
+      "rect": {
+        "h": 320,
+        "w": 480,
+        "x": 0,
+        "y": 0
+      },
+      "w": 480
+    },
+    {
+      "file": "layer_offpage.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "offpage",
+      "rect": {
+        "h": 320,
+        "w": 608,
+        "x": -128,
+        "y": 0
+      },
+      "w": 608
+    },
+    {
+      "file": "layer_open-curve.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "open-curve",
+      "rect": {
+        "h": 320,
+        "w": 480,
+        "x": 0,
+        "y": 0
+      },
+      "w": 480
+    },
+    {
+      "file": "layer_star-evenodd.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "star-evenodd",
+      "rect": {
+        "h": 320,
+        "w": 480,
+        "x": 0,
+        "y": 0
+      },
+      "w": 480
+    },
+    {
+      "file": "layer_star-nonzero.png",
+      "from": "cooked",
+      "h": 320,
+      "id": "star-nonzero",
+      "rect": {
+        "h": 320,
+        "w": 480,
+        "x": 0,
+        "y": 0
+      },
+      "w": 480
+    },
+    {
+      "file": "layer_photo.png",
+      "from": "cooked",
+      "h": 240,
+      "id": "photo",
+      "rect": null,
+      "w": 360
+    }
+  ],
+  "requests": [
+    {
+      "header": {
+        "height": 240,
+        "masks": [
+          {
+            "mask_bytes": 86400,
+            "modifierIndex": 0
+          },
+          {
+            "mask_bytes": 86400,
+            "modifierIndex": 1
+          },
+          {
+            "mask_bytes": 86400,
+            "modifierIndex": 2
+          },
+          {
+            "mask_bytes": 86400,
+            "modifierIndex": 3
+          },
+          {
+            "mask_bytes": 86400,
+            "modifierIndex": 4
+          }
+        ],
+        "modifiers": [
+          {
+            "params": {
+              "radius": 3
+            },
+            "type": "gaussian_blur"
+          },
+          {
+            "params": {
+              "radius": 3
+            },
+            "type": "gaussian_blur"
+          },
+          {
+            "params": {
+              "radius": 3
+            },
+            "type": "gaussian_blur"
+          },
+          {
+            "params": {
+              "radius": 3
+            },
+            "type": "gaussian_blur"
+          },
+          {
+            "params": {
+              "radius": 3
+            },
+            "type": "gaussian_blur"
+          }
+        ],
+        "op": "cook",
+        "width": 360
+      },
+      "payloadBytes": 777600,
+      "payloadSha256": "942a465a9748a202c53a1f0b1a341c8e71b39660d2872751a1bd5845ed85a498",
+      "responseSha256": "b6b882619116ea28c76f6a97ac54d693747a9c12549ebe8e25af944ec833007d"
+    }
+  ]
+}

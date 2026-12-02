@@ -11,7 +11,7 @@ export default defineConfig(async () => ({
 
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
     // The @preset.nz packages ship unbuilt TypeScript. Pin the shared runtime
     // to this app's copy; facets and the kit are in the list because two
@@ -45,8 +45,8 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ['**/src-tauri/**'],
+      // 3. tell Vite to ignore watching `src-tauri`, the crates and the workspace's build output
+      ignored: ['**/src-tauri/**', '**/crates/**', '**/target/**'],
     },
   },
 }));

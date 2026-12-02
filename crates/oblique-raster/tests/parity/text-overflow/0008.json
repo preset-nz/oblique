@@ -1,0 +1,1 @@
+{"args":{"factor":0.5,"fillRule":"nonzero","height":480,"paths":[{"anchors":[{"point":{"x":820,"y":520}},{"point":{"x":1060,"y":520}},{"point":{"x":1060,"y":760}},{"point":{"x":820,"y":760}}],"closed":true}],"rect":{"h":960,"w":1280,"x":0,"y":0},"width":640},"kind":"vector","output":{"file":"0008.png","h":480,"type":"rgba","w":640},"raster":null}

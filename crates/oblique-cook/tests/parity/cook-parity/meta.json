@@ -1,0 +1,238 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 420,
+    "w": 400
+  },
+  "documentSha256": "fa85a574a29cdaca20885d8e0fc5d1108769c6fa4254e104b38f5068643cddb7",
+  "documentSize": [
+    400,
+    420
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_thawed.png",
+      "from": "baked",
+      "h": 80,
+      "id": "thawed",
+      "rect": null,
+      "w": 100
+    },
+    {
+      "file": "layer_frozen.png",
+      "from": "baked",
+      "h": 80,
+      "id": "frozen",
+      "rect": null,
+      "w": 100
+    },
+    {
+      "file": "layer_stamped.png",
+      "from": "cooked",
+      "h": 100,
+      "id": "stamped",
+      "rect": null,
+      "w": 180
+    },
+    {
+      "file": "layer_chain.png",
+      "from": "cooked",
+      "h": 100,
+      "id": "chain",
+      "rect": null,
+      "w": 140
+    },
+    {
+      "file": "layer_mid.png",
+      "from": "cooked",
+      "h": 100,
+      "id": "mid",
+      "rect": null,
+      "w": 100
+    },
+    {
+      "file": "layer_driven.png",
+      "from": "cooked",
+      "h": 120,
+      "id": "driven",
+      "rect": null,
+      "w": 160
+    },
+    {
+      "file": "layer_photo.png",
+      "from": "cooked",
+      "h": 180,
+      "id": "photo",
+      "rect": null,
+      "w": 240
+    }
+  ],
+  "requests": [
+    {
+      "header": {
+        "height": 80,
+        "modifiers": [
+          {
+            "params": {
+              "radius": 5
+            },
+            "type": "gaussian_blur"
+          }
+        ],
+        "op": "cook",
+        "width": 100
+      },
+      "payloadBytes": 32000,
+      "payloadSha256": "4931bb989241011f375781d77efe432f687f2792d37aa584829cd97b6a278dd3",
+      "responseSha256": "ad6ad56c7cc62c955a853d7a13aaebb2ed97015126589a4418147d251846fb7b"
+    },
+    {
+      "header": {
+        "height": 100,
+        "masks": [
+          {
+            "mask_bytes": 18000,
+            "modifierIndex": 0
+          }
+        ],
+        "modifiers": [
+          {
+            "params": {},
+            "type": "invert"
+          }
+        ],
+        "op": "cook",
+        "width": 180
+      },
+      "payloadBytes": 90000,
+      "payloadSha256": "d386ccbc232370b028300ab2250a1fb96800dfb897b6add801dd4fdfd92c2006",
+      "responseSha256": "1c7200746f6cf051aaad3ac196258538fc89e6ff6819364bd63f62fb67e78f05"
+    },
+    {
+      "header": {
+        "height": 100,
+        "masks": [
+          {
+            "mask_bytes": 10000,
+            "modifierIndex": 0
+          }
+        ],
+        "modifiers": [
+          {
+            "params": {},
+            "type": "invert"
+          }
+        ],
+        "op": "cook",
+        "width": 100
+      },
+      "payloadBytes": 50000,
+      "payloadSha256": "bc02e982544baebbc62262629281a28285026fac9f6d742b449d5693ecababcb",
+      "responseSha256": "76934c6977fb97d21fbd4b69ee784ee046ca2ee0950e990f2ee8e8e2cac01c00"
+    },
+    {
+      "header": {
+        "drivers": [
+          {
+            "driver_bytes": 14000,
+            "kind": "radius",
+            "modifierIndex": 0
+          }
+        ],
+        "height": 100,
+        "modifiers": [
+          {
+            "params": {
+              "radius": 8
+            },
+            "type": "gaussian_blur"
+          }
+        ],
+        "op": "cook",
+        "width": 140
+      },
+      "payloadBytes": 70000,
+      "payloadSha256": "d3744e36b492b744e68af69c7223cedfd20f0ac448984000e622cb21e41a8fda",
+      "responseSha256": "e734b72b0690e246229cc339696b344241027a36c09523ce2121c28630f39a8a"
+    },
+    {
+      "header": {
+        "height": 100,
+        "masks": [
+          {
+            "mask_bytes": 10000,
+            "modifierIndex": 0
+          }
+        ],
+        "modifiers": [
+          {
+            "params": {},
+            "type": "invert"
+          }
+        ],
+        "op": "cook",
+        "width": 100
+      },
+      "payloadBytes": 50000,
+      "payloadSha256": "bc02e982544baebbc62262629281a28285026fac9f6d742b449d5693ecababcb",
+      "responseSha256": "76934c6977fb97d21fbd4b69ee784ee046ca2ee0950e990f2ee8e8e2cac01c00"
+    },
+    {
+      "header": {
+        "drivers": [
+          {
+            "driver_bytes": 19200,
+            "kind": "radius",
+            "modifierIndex": 0
+          }
+        ],
+        "height": 120,
+        "masks": [
+          {
+            "mask_bytes": 19200,
+            "modifierIndex": 0
+          }
+        ],
+        "modifiers": [
+          {
+            "params": {
+              "radius": 10
+            },
+            "type": "gaussian_blur"
+          }
+        ],
+        "op": "cook",
+        "width": 160
+      },
+      "payloadBytes": 115200,
+      "payloadSha256": "56161945277655412e38e91a5c0cf4ca9914c465d94c754415b0796144516d50",
+      "responseSha256": "112bef98580817ccb59baca78304c02c6110b42978d59e7504aad0e4654ce4a3"
+    },
+    {
+      "header": {
+        "height": 180,
+        "modifiers": [
+          {
+            "params": {
+              "radius": 6
+            },
+            "type": "gaussian_blur"
+          },
+          {
+            "params": {
+              "cell_size": 6
+            },
+            "type": "pixelate"
+          }
+        ],
+        "op": "cook",
+        "width": 240
+      },
+      "payloadBytes": 172800,
+      "payloadSha256": "89843a4407978cf0aed6754d71836269182458c37fe3626da3fa66a0360f3687",
+      "responseSha256": "19b7c8094767e4d068aa5407f63b55e8305c7b1ab4c743eccde98bbcda53a3e7"
+    }
+  ]
+}

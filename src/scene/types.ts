@@ -240,7 +240,7 @@ export function isVectorNode(node: SceneNode): node is VectorNode {
 /**
  * A saved selection: a vector node with the selection role or, in a document from before the
  * role, one labelled the way `mask.from_marquee` labelled them (`Selection (…)`). No upgrade on
- * open: this is the one fallback. Rust's twin is `is_selection` (document/mod.rs).
+ * open: this is the one fallback. Rust's twin is `is_selection` (oblique-model/src/lib.rs).
  */
 export function isSelectionNode(node: SceneNode): node is VectorNode {
   return isVectorNode(node) && (node.role === 'selection' || node.label.startsWith('Selection ('));

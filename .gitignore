@@ -11,7 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
-src-tauri/target
+/target
 sidecar/.venv
 sidecar/kernels/target
 docs/gen/target

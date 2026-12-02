@@ -1,0 +1,25 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 480,
+    "w": 640
+  },
+  "documentSha256": "39926613274aa5fdffdba36947e39608badb67315ad18a302d425f21e0726e9c",
+  "documentSize": [
+    640,
+    480
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_photo.png",
+      "from": "cooked",
+      "h": 480,
+      "id": "photo",
+      "rect": null,
+      "w": 640
+    }
+  ],
+  "requests": []
+}

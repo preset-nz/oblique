@@ -1,0 +1,762 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "00000000000000000000000001",
+      "type": "root"
+    },
+    {
+      "path": "/document",
+      "id": "00000000000000000000000003",
+      "type": "category"
+    },
+    {
+      "path": "/document/document",
+      "id": "00000000000000000000000005",
+      "type": "document",
+      "values": {
+        "background": {
+          "color": "#262a33",
+          "type": "color"
+        },
+        "documentSize": [
+          480.0,
+          320.0
+        ],
+        "note": "Raster parity document (Epic 29 story 3). `just raster-parity-doc` writes this file again. Not a window check: it is dumped by `just render-parity-dump raster-parity` and held against by oblique-raster's parity test.",
+        "sceneId": "00000000000000000000000005"
+      }
+    },
+    {
+      "path": "/layers",
+      "id": "00000000000000000000000004",
+      "type": "category",
+      "orders": {
+        "stack": [
+          "0000000000000000000000000P",
+          "0000000000000000000000000N",
+          "0000000000000000000000000M",
+          "0000000000000000000000000K",
+          "0000000000000000000000000J",
+          "0000000000000000000000000H",
+          "0000000000000000000000000G",
+          "0000000000000000000000000F",
+          "0000000000000000000000000E",
+          "0000000000000000000000000D",
+          "0000000000000000000000000C",
+          "00000000000000000000000006"
+        ]
+      }
+    },
+    {
+      "path": "/layers/blob",
+      "id": "0000000000000000000000000D",
+      "type": "vector",
+      "values": {
+        "blendMode": "normal",
+        "fillRule": "nonzero",
+        "label": "blob",
+        "opacity": 1.0,
+        "output": "image",
+        "paths": [
+          {
+            "anchors": [
+              {
+                "handleIn": {
+                  "x": 120.0,
+                  "y": 80.0
+                },
+                "handleOut": {
+                  "x": 180.0,
+                  "y": 80.0
+                },
+                "point": {
+                  "x": 150.0,
+                  "y": 80.0
+                }
+              },
+              {
+                "handleIn": {
+                  "x": 250.0,
+                  "y": 110.0
+                },
+                "handleOut": {
+                  "x": 250.0,
+                  "y": 190.0
+                },
+                "point": {
+                  "x": 250.0,
+                  "y": 150.0
+                }
+              },
+              {
+                "point": {
+                  "x": 200.0,
+                  "y": 230.0
+                }
+              },
+              {
+                "handleIn": {
+                  "x": 150.0,
+                  "y": 220.0
+                },
+                "handleOut": {
+                  "x": 90.0,
+                  "y": 160.0
+                },
+                "point": {
+                  "x": 120.0,
+                  "y": 190.0
+                }
+              }
+            ],
+            "closed": true
+          }
+        ],
+        "state": "active",
+        "transform2d.position": [
+          25.0,
+          -15.0
+        ],
+        "transform2d.rotation": 0.2,
+        "transform2d.scale": [
+          0.9,
+          1.1
+        ],
+        "visible": false
+      }
+    },
+    {
+      "path": "/layers/label",
+      "id": "0000000000000000000000000F",
+      "type": "text",
+      "values": {
+        "align": "left",
+        "blendMode": "normal",
+        "content": "Mask",
+        "fill": "#ffffff",
+        "font": {
+          "category": "sans-serif",
+          "family": "Helvetica",
+          "italic": false,
+          "postscriptName": "Helvetica",
+          "style": "Regular",
+          "weight": 400.0
+        },
+        "fontSize": 110.0,
+        "kerning": 100.0,
+        "label": "label",
+        "lineHeight": 1.2,
+        "opacity": 1.0,
+        "output": "image",
+        "position": {
+          "x": 90.0,
+          "y": 215.0
+        },
+        "state": "active",
+        "stroke": null,
+        "tracking": 0.0,
+        "visible": false
+      }
+    },
+    {
+      "path": "/layers/offpage",
+      "id": "0000000000000000000000000K",
+      "type": "vector",
+      "values": {
+        "blendMode": "normal",
+        "fillRule": "nonzero",
+        "label": "offpage",
+        "opacity": 1.0,
+        "output": "image",
+        "paths": [
+          {
+            "anchors": [
+              {
+                "handleIn": {
+                  "x": -40.0,
+                  "y": 280.0
+                },
+                "handleOut": {
+                  "x": -40.0,
+                  "y": 220.0
+                },
+                "point": {
+                  "x": -40.0,
+                  "y": 250.0
+                }
+              },
+              {
+                "point": {
+                  "x": 30.0,
+                  "y": 215.0
+                }
+              },
+              {
+                "handleIn": {
+                  "x": 75.0,
+                  "y": 230.0
+                },
+                "handleOut": {
+                  "x": 75.0,
+                  "y": 280.0
+                },
+                "point": {
+                  "x": 75.0,
+                  "y": 255.0
+                }
+              },
+              {
+                "point": {
+                  "x": 10.0,
+                  "y": 300.0
+                }
+              }
+            ],
+            "closed": true
+          }
+        ],
+        "state": "active",
+        "visible": true
+      }
+    },
+    {
+      "path": "/layers/open-curve",
+      "id": "0000000000000000000000000J",
+      "type": "vector",
+      "values": {
+        "blendMode": "normal",
+        "fillRule": "nonzero",
+        "label": "open-curve",
+        "opacity": 1.0,
+        "output": "image",
+        "paths": [
+          {
+            "anchors": [
+              {
+                "handleIn": {
+                  "x": 230.0,
+                  "y": 200.0
+                },
+                "handleOut": {
+                  "x": 280.0,
+                  "y": 160.0
+                },
+                "point": {
+                  "x": 250.0,
+                  "y": 200.0
+                }
+              },
+              {
+                "handleIn": {
+                  "x": 320.0,
+                  "y": 190.0
+                },
+                "handleOut": {
+                  "x": 360.0,
+                  "y": 270.0
+                },
+                "point": {
+                  "x": 340.0,
+                  "y": 230.0
+                }
+              },
+              {
+                "point": {
+                  "x": 460.0,
+                  "y": 200.0
+                }
+              }
+            ],
+            "closed": false
+          }
+        ],
+        "state": "active",
+        "visible": true
+      }
+    },
+    {
+      "path": "/layers/photo",
+      "id": "00000000000000000000000006",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "photo",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          360.0,
+          240.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          50.0,
+          40.0
+        ],
+        "transform2d.rotation": 0.28,
+        "transform2d.scale": [
+          1.15,
+          0.85
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "raster-parity.assets/photo.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "00000000000000000000000007",
+          "00000000000000000000000008",
+          "00000000000000000000000009",
+          "0000000000000000000000000A",
+          "0000000000000000000000000B"
+        ]
+      }
+    },
+    {
+      "path": "/layers/photo/blur-alpha",
+      "id": "0000000000000000000000000B",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 3.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000C",
+          "values": {
+            "channel": "alpha",
+            "high": 0.9,
+            "invert": true,
+            "low": 0.1,
+            "refId": "blur-alpha"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/photo/blur-blob",
+      "id": "00000000000000000000000007",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 3.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000D",
+          "values": {
+            "expand": 8.0,
+            "featherPx": 6.0,
+            "invert": false,
+            "refId": "blur-blob"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/photo/blur-label",
+      "id": "00000000000000000000000009",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 3.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000F",
+          "values": {
+            "expand": 2.0,
+            "featherPx": 3.0,
+            "invert": false,
+            "refId": "blur-label"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/photo/blur-luma",
+      "id": "0000000000000000000000000A",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 3.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000C",
+          "values": {
+            "channel": "luminance",
+            "high": 0.8,
+            "invert": false,
+            "low": 0.2,
+            "refId": "blur-luma"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/photo/blur-ring",
+      "id": "00000000000000000000000008",
+      "type": "op.gaussian_blur",
+      "values": {
+        "enabled": true,
+        "params.radius": 3.0
+      },
+      "bindings": [
+        {
+          "on": {
+            "slot": "mask"
+          },
+          "source": "0000000000000000000000000E",
+          "values": {
+            "attachTransform": {
+              "rotation": 0.28,
+              "scaleX": 1.15,
+              "scaleY": 0.85,
+              "x": 50.0,
+              "y": 40.0
+            },
+            "expand": -5.0,
+            "featherPx": 0.0,
+            "invert": true,
+            "refId": "blur-ring",
+            "space": "node"
+          }
+        }
+      ]
+    },
+    {
+      "path": "/layers/ramp",
+      "id": "0000000000000000000000000C",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "ramp",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          300.0,
+          200.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          70.0,
+          50.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.2,
+          0.9
+        ],
+        "visible": false
+      },
+      "refs": {
+        "source": {
+          "file": "raster-parity.assets/ramp.png"
+        }
+      }
+    },
+    {
+      "path": "/layers/ring",
+      "id": "0000000000000000000000000E",
+      "type": "vector",
+      "values": {
+        "blendMode": "normal",
+        "fillRule": "evenodd",
+        "label": "ring",
+        "opacity": 1.0,
+        "output": "image",
+        "paths": [
+          {
+            "anchors": [
+              {
+                "point": {
+                  "x": 220.0,
+                  "y": 60.0
+                }
+              },
+              {
+                "point": {
+                  "x": 420.0,
+                  "y": 60.0
+                }
+              },
+              {
+                "point": {
+                  "x": 420.0,
+                  "y": 260.0
+                }
+              },
+              {
+                "point": {
+                  "x": 220.0,
+                  "y": 260.0
+                }
+              }
+            ],
+            "closed": true
+          },
+          {
+            "anchors": [
+              {
+                "point": {
+                  "x": 280.0,
+                  "y": 120.0
+                }
+              },
+              {
+                "point": {
+                  "x": 360.0,
+                  "y": 120.0
+                }
+              },
+              {
+                "point": {
+                  "x": 360.0,
+                  "y": 200.0
+                }
+              },
+              {
+                "point": {
+                  "x": 280.0,
+                  "y": 200.0
+                }
+              }
+            ],
+            "closed": true
+          }
+        ],
+        "state": "active",
+        "visible": false
+      }
+    },
+    {
+      "path": "/layers/star-evenodd",
+      "id": "0000000000000000000000000H",
+      "type": "vector",
+      "values": {
+        "blendMode": "normal",
+        "fillRule": "evenodd",
+        "label": "star-evenodd",
+        "opacity": 1.0,
+        "output": "image",
+        "paths": [
+          {
+            "anchors": [
+              {
+                "point": {
+                  "x": 435.0,
+                  "y": 32.0
+                }
+              },
+              {
+                "point": {
+                  "x": 457.335839587114,
+                  "y": 100.742645786248
+                }
+              },
+              {
+                "point": {
+                  "x": 398.85985238078416,
+                  "y": 58.257354213752
+                }
+              },
+              {
+                "point": {
+                  "x": 471.14014761921584,
+                  "y": 58.25735421375199
+                }
+              },
+              {
+                "point": {
+                  "x": 412.664160412886,
+                  "y": 100.742645786248
+                }
+              }
+            ],
+            "closed": true
+          }
+        ],
+        "state": "active",
+        "visible": true
+      }
+    },
+    {
+      "path": "/layers/star-nonzero",
+      "id": "0000000000000000000000000G",
+      "type": "vector",
+      "values": {
+        "blendMode": "normal",
+        "fillRule": "nonzero",
+        "label": "star-nonzero",
+        "opacity": 1.0,
+        "output": "image",
+        "paths": [
+          {
+            "anchors": [
+              {
+                "point": {
+                  "x": 345.0,
+                  "y": 18.0
+                }
+              },
+              {
+                "point": {
+                  "x": 375.56483311920863,
+                  "y": 112.06888370749726
+                }
+              },
+              {
+                "point": {
+                  "x": 295.545061152652,
+                  "y": 53.931116292502736
+                }
+              },
+              {
+                "point": {
+                  "x": 394.454938847348,
+                  "y": 53.93111629250272
+                }
+              },
+              {
+                "point": {
+                  "x": 314.4351668807914,
+                  "y": 112.06888370749728
+                }
+              }
+            ],
+            "closed": true
+          }
+        ],
+        "state": "active",
+        "visible": true
+      }
+    },
+    {
+      "path": "/layers/t-both",
+      "id": "0000000000000000000000000P",
+      "type": "text",
+      "values": {
+        "align": "left",
+        "blendMode": "normal",
+        "content": "Both",
+        "fill": "#7fb7ff",
+        "font": {
+          "category": "sans-serif",
+          "family": "Helvetica",
+          "italic": false,
+          "postscriptName": "Helvetica",
+          "style": "Regular",
+          "weight": 400.0
+        },
+        "fontSize": 56.0,
+        "kerning": 100.0,
+        "label": "t-both",
+        "lineHeight": 1.2,
+        "opacity": 1.0,
+        "output": "image",
+        "position": {
+          "x": 140.0,
+          "y": 300.0
+        },
+        "state": "active",
+        "stroke": {
+          "color": "#101820",
+          "width": 5.0
+        },
+        "tracking": 0.0,
+        "visible": true
+      }
+    },
+    {
+      "path": "/layers/t-fill",
+      "id": "0000000000000000000000000M",
+      "type": "text",
+      "values": {
+        "align": "left",
+        "blendMode": "normal",
+        "content": "Fill",
+        "fill": "#f4d35e",
+        "font": {
+          "category": "sans-serif",
+          "family": "Helvetica",
+          "italic": false,
+          "postscriptName": "Helvetica",
+          "style": "Regular",
+          "weight": 400.0
+        },
+        "fontSize": 56.0,
+        "kerning": 100.0,
+        "label": "t-fill",
+        "lineHeight": 1.2,
+        "opacity": 1.0,
+        "output": "image",
+        "position": {
+          "x": 20.0,
+          "y": 60.0
+        },
+        "state": "active",
+        "stroke": null,
+        "tracking": 0.0,
+        "visible": true
+      }
+    },
+    {
+      "path": "/layers/t-stroke",
+      "id": "0000000000000000000000000N",
+      "type": "text",
+      "values": {
+        "align": "left",
+        "blendMode": "normal",
+        "content": "Line",
+        "fill": null,
+        "font": {
+          "category": "sans-serif",
+          "family": "Helvetica",
+          "italic": false,
+          "postscriptName": "Helvetica",
+          "style": "Regular",
+          "weight": 400.0
+        },
+        "fontSize": 56.0,
+        "kerning": 100.0,
+        "label": "t-stroke",
+        "lineHeight": 1.2,
+        "opacity": 1.0,
+        "output": "image",
+        "position": {
+          "x": 20.0,
+          "y": 130.0
+        },
+        "state": "active",
+        "stroke": {
+          "color": "#ff3366",
+          "width": 3.0
+        },
+        "tracking": 0.0,
+        "visible": true
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "00000000000000000000000002",
+      "type": "category"
+    }
+  ]
+}

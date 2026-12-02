@@ -231,7 +231,7 @@ describe('replace image (layer.set_source)', () => {
     fillRule: 'nonzero',
   });
   const node1 = { x: 100, y: 40, scaleX: -1, scaleY: 1, rotation: 0.3 };
-  // what Rust would decide for 100x100 -> 400x200 (src-tauri holds the rule)
+  // what Rust would decide for 100x100 -> 400x200 (crates/oblique-model holds the rule)
   const decided = { x: -50, y: -10, scaleX: -0.25, scaleY: 0.25, rotation: 0.3 };
 
   /** A pixel layer with a node-space mask, and a host that answers a resize as Rust would. */
@@ -2880,7 +2880,7 @@ describe('document and lock (document.*, layer.set_state)', () => {
 
 describe('a document resize keeps text and vector layers in place, locked ones too (layer-overflow.md)', () => {
   const turned = { x: 1, y: 2, scaleX: 1.2, scaleY: 1.2, rotation: 0.5 };
-  // what Rust would decide for 2048x1536 -> 1536x2048 (src-tauri holds the rule)
+  // what Rust would decide for 2048x1536 -> 1536x2048 (crates/oblique-model holds the rule)
   const placedT = { ...turned, x: 11, y: -7 };
   const placedU = { ...turned, x: 21, y: -17 };
   const placedAttach = { x: 31, y: 41, scaleX: 2, scaleY: 1.5, rotation: 0.4 };

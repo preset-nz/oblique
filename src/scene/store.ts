@@ -275,7 +275,7 @@ interface SceneState {
    * `sourcePath` is stored verbatim; `sourceSize`, when given, becomes the node's own.
    * Under rhizome the app's version of this sends `layer.set_source`, and Rust alone decides
    * the fit (the new `transform2d` and the refitted node-space `attachTransform`s, in
-   * `src-tauri/src/document/mod.rs`); the update coming back calls THIS with `decided`, what
+   * `crates/oblique-model/src/lib.rs`); the update coming back calls THIS with `decided`, what
    * Rust chose, so the store changes once. `decided.maskRefs` replaces those mask refs by id.
    * No fit is computed here. Dirties the node at both levels. No-op for a missing,
    * non-pixel or locked node. The caller owns the source bitmap (`scene/replaceSource.ts`).
@@ -976,7 +976,7 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
     keepLockedInPlace: (id, transform2d, attachTransforms) => {
       set((s) => {
         const node = s.scene.nodes.find((n) => n.id === id);
-        if (!node || node.state !== 'locked' || (node.type !== 'text' && node.type !== 'vector')) {
+        if (node?.state !== 'locked' || (node.type !== 'text' && node.type !== 'vector')) {
           return s;
         }
         const placed =
@@ -1156,7 +1156,7 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       // land on the same entry. Dirty per rule 4: masking changes the pixel
       // result exactly like a param edit.
       // A first mask takes the modifier's own id: one mask per modifier, so it is unique, and
-      // Rust's `mask.attach` picks the same (document/mod.rs `mask_ref_id`), so the id needs
+      // Rust's `mask.attach` picks the same (oblique-model/src/lib.rs `mask_ref_id`), so the id needs
       // no round trip.
       const existing = get()
         .scene.nodes.find((n) => n.id === nodeId)

@@ -11,9 +11,11 @@ name = "oblique_kernels"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.29.2", features = ["extension-module", "abi3-py312"] }
-numpy = "0.29.0"
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py312"] }
+numpy = "0.30.0"
 rayon = "1.12.0"
+# The shared hatch kernel (packages/modifiers).
+preset-modifiers = "0.1.1"
 
 # Byte-identity with the NumPy reference (architecture decision 11a) depends
 # on plain IEEE float32 arithmetic — no fast-math, no FMA contraction.

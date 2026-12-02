@@ -4,41 +4,69 @@
 version = 1
 
 [[inputs]]
+path = "Cargo.lock"
+ecosystem = "cargo"
+sha256 = "d93c66d2ebf26ceb230209e90d257095d76d84b941438e87167f4080a66d8a8c"
+
+[[inputs]]
+path = "Cargo.toml"
+sha256 = "affbf5f3734b9469c3661c749f71583acadadd1481cd8c9ff471efb5ce6871fd"
+
+[[inputs]]
+path = "crates/oblique-cook/Cargo.toml"
+sha256 = "96eda553e54fa5959c2518b3f8efb2bad673468268c7eba0e22f27306d3369b4"
+
+[[inputs]]
+path = "crates/oblique-image/Cargo.toml"
+sha256 = "82e5d2d22d42f306800560327f75f2664b56c69f514c3df494082b3082453ad2"
+
+[[inputs]]
+path = "crates/oblique-model/Cargo.toml"
+sha256 = "32254e7833aa2fd1eb24334e203860af50a8888ffb186e6b4c028f8ec3a884cd"
+
+[[inputs]]
+path = "crates/oblique-raster/Cargo.toml"
+sha256 = "55e772e21ca39b23937a38b0802c9988050cd2e8612515d30df8ced1b5488ea1"
+
+[[inputs]]
+path = "crates/oblique-render/Cargo.toml"
+sha256 = "f8e4cbcdc02d0b54dabd33afc807782e0f407a041e2cdbca9bc78921bf5ed395"
+
+[[inputs]]
+path = "crates/oblique-text/Cargo.toml"
+sha256 = "8b0bedd20bcf278ac1796828899a601a4365d689d13571bedd735c65686168b9"
+
+[[inputs]]
 path = "docs/gen/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "00abd779cbfddb17358eee57a44f0ff2f22004d8b475ca1e78707c87fa071702"
+sha256 = "c19e231a1cf401832d7d4b342a564c65c86e8885f54ad4a0dd2e86ae7dd0b759"
 
 [[inputs]]
 path = "docs/gen/Cargo.toml"
-sha256 = "95b14d6d13bd5cf2f79a6dfcd510094d09484b52b078cb7aba103e9af29ae862"
+sha256 = "2cda024490061ddeb2cc5cf37c7df6c61c1ba9a1c24bc7f4458fe36a482eb940"
 
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "b67d27b2a497d204407fa464edaf5a8dc92dafefedccc839c94af4ff851c3c90"
+sha256 = "4e9d23506a35e966a29fc3c56001c125d74705847d448ea9f4f870bf9b8b1bc5"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "a00cfb39e7c89c3ffa64c6cc0c315bb282f5e1c2290afa59727627975e9d6728"
+sha256 = "ec4d126788993f2788fe06c3b9c04d8a3a980d890890e5168336f6ef93802c0e"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.toml"
-sha256 = "3f62a6c1e1d305d8fd2e9aa9a359db23fd0c40de581e778c53dd577e9c231073"
+sha256 = "825778938ff8b644a4744ba15efadf6a1d4227ff54688aaab6e614b578484e02"
 
 [[inputs]]
 path = "sidecar/uv.lock"
 ecosystem = "uv"
-sha256 = "6e6ec883edc2e6bad822dd34a465fcaac0b822d97389d0af0a882fc127e3aafc"
-
-[[inputs]]
-path = "src-tauri/Cargo.lock"
-ecosystem = "cargo"
-sha256 = "ed9eca8ab2f5f59637bc757a57870b0eb1ffd70bef5d4bcff8ed3b423009d92c"
+sha256 = "8f7d8e5748f551da736c7f3d7222c5862651abfb333350623ffdccae71b5be68"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "16864d1cbf3a67b0959d7fdbe66316851f4317a0ff6f0aa24095a1360cf3e499"
+sha256 = "6cdd8e250ebcfa82e1d7e6795eced6b9c41d4a537a8ff4eefe935aa23b28b12b"
 
 [[packages]]
 ecosystem = "cargo"
@@ -83,7 +111,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "anyhow"
-version = "1.0.104"
+version = "1.0.105"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -94,15 +122,15 @@ name = "arrayref"
 version = "0.3.9"
 source = "registry"
 declared = "BSD-2-Clause"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
 name = "arrayvec"
-version = "0.7.8"
+version = "0.7.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -123,14 +151,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "async-executor"
-version = "1.14.0"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "async-executor"
 version = "1.14.1"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
@@ -140,14 +160,6 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "async-io"
 version = "2.6.0"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "async-lock"
-version = "3.4.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -203,7 +215,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "atk"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -211,7 +223,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "atk-sys"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -236,14 +248,6 @@ scope = "build"
 ecosystem = "cargo"
 name = "base64"
 version = "0.21.7"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "base64"
-version = "0.22.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -294,7 +298,7 @@ name = "bitflags"
 version = "1.3.2"
 source = "registry"
 declared = "MIT/Apache-2.0"
-scope = "shipped"
+scope = "dev"
 
 [[packages]]
 ecosystem = "cargo"
@@ -306,8 +310,24 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "block"
+version = "0.1.6"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "block-buffer"
 version = "0.10.4"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "block-buffer"
+version = "0.12.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -331,15 +351,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "brotli"
-version = "9.0.0"
-source = "registry"
-declared = "BSD-3-Clause AND MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "brotli"
-version = "9.1.1"
+version = "9.1.3"
 source = "registry"
 declared = "BSD-3-Clause AND MIT"
 scope = "shipped"
@@ -347,15 +359,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "brotli-decompressor"
-version = "6.0.1"
-source = "registry"
-declared = "BSD-3-Clause/MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "brotli-decompressor"
-version = "6.3.1"
+version = "6.4.1"
 source = "registry"
 declared = "BSD-3-Clause/MIT"
 scope = "shipped"
@@ -371,7 +375,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "bumpalo"
-version = "3.20.3"
+version = "3.20.4"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -386,6 +390,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "bytemuck_derive"
+version = "1.12.1"
+source = "registry"
+declared = "Zlib OR Apache-2.0 OR MIT"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
 name = "byteorder"
 version = "1.5.0"
 source = "registry"
@@ -394,8 +406,16 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
+name = "byteorder-lite"
+version = "0.1.0"
+source = "registry"
+declared = "Unlicense OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "bytes"
-version = "1.12.1"
+version = "1.12.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -403,7 +423,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "cairo-rs"
-version = "0.18.5"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -411,7 +431,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "cairo-sys-rs"
-version = "0.18.2"
+version = "0.22.9"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -427,7 +447,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "cargo-platform"
-version = "0.1.9"
+version = "0.3.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -435,7 +455,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "cargo_metadata"
-version = "0.19.2"
+version = "0.23.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -451,15 +471,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "cc"
-version = "1.11.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "cc"
-version = "1.8.0"
+version = "1.12.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -483,7 +495,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "cfg-expr"
-version = "0.15.8"
+version = "0.20.11"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -498,6 +510,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "cfg_aliases"
+version = "0.2.2"
+source = "registry"
+declared = "MIT"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
 name = "chrono"
 version = "0.4.45"
 source = "registry"
@@ -506,10 +526,10 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "combine"
-version = "4.6.8"
+name = "codespan-reporting"
+version = "0.12.0"
 source = "registry"
-declared = "MIT"
+declared = "Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -530,8 +550,16 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "const-oid"
+version = "0.10.3"
+source = "registry"
+declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -586,8 +614,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "crc32fast"
-version = "1.5.2"
+name = "cpufeatures"
+version = "0.3.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -595,7 +623,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "crc32fast"
-version = "1.5.5"
+version = "1.5.6"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -634,6 +662,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "crunchy"
+version = "0.2.4"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "crypto-common"
 version = "0.1.7"
 source = "registry"
@@ -642,10 +678,10 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "cssparser"
-version = "0.37.0"
+name = "crypto-common"
+version = "0.2.2"
 source = "registry"
-declared = "MPL-2.0"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -667,7 +703,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "ctor"
-version = "1.0.13"
+version = "1.0.14"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -706,30 +742,6 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "defmt"
-version = "1.1.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "defmt-macros"
-version = "1.1.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "defmt-parser"
-version = "1.0.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
 name = "deranged"
 version = "0.5.9"
 source = "registry"
@@ -756,6 +768,14 @@ scope = "build"
 ecosystem = "cargo"
 name = "digest"
 version = "0.10.7"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "digest"
+version = "0.11.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -810,16 +830,16 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
-name = "dom_query"
-version = "0.28.0"
+name = "document-features"
+version = "0.2.12"
 source = "registry"
-declared = "MIT"
-scope = "shipped"
+declared = "MIT OR Apache-2.0"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
 name = "dom_query"
-version = "0.29.0"
+version = "0.30.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -923,14 +943,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "erased-serde"
-version = "0.4.10"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "erased-serde"
 version = "0.4.11"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -939,7 +951,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "errno"
-version = "0.3.14"
+version = "0.3.15"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -987,26 +999,10 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "find-msvc-tools"
-version = "0.1.14"
+version = "0.1.16"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "find-msvc-tools"
-version = "0.1.15"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "flate2"
-version = "1.1.10"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1022,6 +1018,14 @@ name = "fnv"
 version = "1.0.7"
 source = "registry"
 declared = "Apache-2.0 / MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "foldhash"
+version = "0.1.5"
+source = "registry"
+declared = "Zlib"
 scope = "shipped"
 
 [[packages]]
@@ -1091,7 +1095,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -1171,7 +1175,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdk"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1179,7 +1183,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdk-pixbuf"
-version = "0.18.5"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1187,7 +1191,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdk-pixbuf-sys"
-version = "0.18.0"
+version = "0.22.9"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1195,7 +1199,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdk-sys"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1203,7 +1207,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdkwayland-sys"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1211,7 +1215,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdkx11"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1219,7 +1223,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gdkx11-sys"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1251,7 +1255,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gio"
-version = "0.18.4"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1259,7 +1263,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gio-sys"
-version = "0.18.1"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1267,7 +1271,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "glib"
-version = "0.18.5"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1275,7 +1279,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "glib-macros"
-version = "0.18.5"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "build"
@@ -1283,7 +1287,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "glib-sys"
-version = "0.18.1"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1299,7 +1303,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gobject-sys"
-version = "0.18.0"
+version = "0.22.9"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1307,7 +1311,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gtk"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1315,7 +1319,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gtk-sys"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1323,10 +1327,18 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "gtk3-macros"
-version = "0.18.2"
+version = "0.19.0"
 source = "registry"
 declared = "MIT"
 scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "half"
+version = "2.7.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1339,18 +1351,18 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "hashbrown"
-version = "0.17.1"
+version = "0.15.5"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "heck"
-version = "0.4.1"
+name = "hashbrown"
+version = "0.17.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "build"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1386,10 +1398,10 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "html5ever"
-version = "0.39.0"
+name = "hexf-parse"
+version = "0.2.1"
 source = "registry"
-declared = "MIT OR Apache-2.0"
+declared = "CC0-1.0"
 scope = "shipped"
 
 [[packages]]
@@ -1434,8 +1446,16 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "hybrid-array"
+version = "0.4.15"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "hyper"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1475,14 +1495,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "ico"
-version = "0.5.0"
-source = "registry"
-declared = "MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "ico"
 version = "0.6.0"
 source = "registry"
 declared = "MIT"
@@ -1491,23 +1503,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "icu_collections"
-version = "2.3.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_collections"
 version = "2.4.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_locale_core"
-version = "2.3.0"
 source = "registry"
 declared = "Unicode-3.0"
 scope = "shipped"
@@ -1523,23 +1519,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "icu_normalizer"
-version = "2.3.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_normalizer"
 version = "2.4.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_normalizer_data"
-version = "2.3.0"
 source = "registry"
 declared = "Unicode-3.0"
 scope = "shipped"
@@ -1555,14 +1535,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "icu_properties"
-version = "2.3.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_properties"
 version = "2.4.0"
 source = "registry"
 declared = "Unicode-3.0"
@@ -1571,23 +1543,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "icu_properties_data"
-version = "2.3.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_properties_data"
 version = "2.4.0"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "icu_provider"
-version = "2.3.1"
 source = "registry"
 declared = "Unicode-3.0"
 scope = "shipped"
@@ -1626,6 +1582,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "image"
+version = "0.25.10"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "indexmap"
 version = "1.9.3"
 source = "registry"
@@ -1651,7 +1615,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "ipnet"
-version = "2.12.2"
+version = "2.12.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -1675,14 +1639,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "itoa"
-version = "1.0.18"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "itoa"
 version = "1.0.19"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -1691,7 +1647,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "javascriptcore-rs"
-version = "1.1.2"
+version = "2.0.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1699,7 +1655,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "javascriptcore-rs-sys"
-version = "1.1.1"
+version = "2.0.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -1707,7 +1663,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff"
-version = "0.2.38"
+version = "0.2.46"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "shipped"
@@ -1715,7 +1671,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff"
-version = "0.2.43"
+version = "1.0.3"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "shipped"
@@ -1723,7 +1679,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff-core"
-version = "0.1.1"
+version = "0.1.8"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "shipped"
@@ -1731,7 +1687,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff-core"
-version = "0.1.5"
+version = "1.0.2"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "shipped"
@@ -1739,7 +1695,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff-static"
-version = "0.2.38"
+version = "0.2.46"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "build"
@@ -1747,7 +1703,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff-static"
-version = "0.2.43"
+version = "1.0.3"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "build"
@@ -1755,7 +1711,15 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "jiff-tzdb"
-version = "0.1.9"
+version = "0.1.10"
+source = "registry"
+declared = "Unlicense OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "jiff-tzdb"
+version = "1.0.0"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "shipped"
@@ -1764,6 +1728,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "jiff-tzdb-platform"
 version = "0.1.3"
+source = "registry"
+declared = "Unlicense OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "jiff-tzdb-platform"
+version = "1.0.0"
 source = "registry"
 declared = "Unlicense OR MIT"
 scope = "shipped"
@@ -1803,14 +1775,6 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "js-sys"
-version = "0.3.106"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "js-sys"
 version = "0.3.107"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -1819,7 +1783,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "json-patch"
-version = "4.2.0"
+version = "5.0.0"
 source = "registry"
 declared = "MIT/Apache-2.0"
 scope = "shipped"
@@ -1827,7 +1791,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "jsonptr"
-version = "0.7.1"
+version = "0.8.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -1843,7 +1807,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "libappindicator"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -1851,17 +1815,9 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "libappindicator-sys"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "libc"
-version = "0.2.190"
-source = "registry"
-declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -1883,7 +1839,15 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "libloading"
-version = "0.7.4"
+version = "0.8.9"
+source = "registry"
+declared = "ISC"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "libloading"
+version = "0.9.1"
 source = "registry"
 declared = "ISC"
 scope = "shipped"
@@ -1906,6 +1870,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "link-section"
+version = "0.19.4"
+source = "registry"
+declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry"
@@ -1922,16 +1894,16 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "lock_api"
-version = "0.4.14"
+name = "litrs"
+version = "1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "shipped"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
-name = "log"
-version = "0.4.34"
+name = "lock_api"
+version = "0.4.14"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -1946,10 +1918,10 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "markup5ever"
-version = "0.39.0"
+name = "malloc_buf"
+version = "0.0.6"
 source = "registry"
-declared = "MIT OR Apache-2.0"
+declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -1979,14 +1951,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "memmap2"
-version = "0.9.11"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "memmap2"
 version = "0.9.12"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -2002,8 +1966,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "mime"
-version = "0.3.17"
+name = "metal"
+version = "0.32.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2035,17 +1999,33 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "mio"
-version = "1.2.4"
+version = "1.2.5"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "moxcms"
+version = "0.8.1"
+source = "registry"
+declared = "BSD-3-Clause OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "muda"
-version = "0.20.0"
+version = "0.22.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "naga"
+version = "26.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -2147,9 +2127,17 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "numpy"
-version = "0.29.0"
+version = "0.30.0"
 source = "registry"
 declared = "BSD-2-Clause"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "objc"
+version = "0.2.7"
+source = "registry"
+declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -2274,6 +2262,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "objc2-uniform-type-identifiers"
+version = "0.3.2"
+source = "registry"
+declared = "Zlib OR Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "objc2-user-notifications"
 version = "0.3.2"
 source = "registry"
@@ -2290,8 +2286,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "oblique"
-version = "0.2.2"
+name = "oblique-model"
+version = "0.1.0"
 source = "path"
 declared = "MIT"
 scope = "shipped"
@@ -2307,25 +2303,9 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "open"
-version = "5.4.4"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "open"
 version = "5.4.5"
 source = "registry"
 declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "openssl"
-version = "0.10.81"
-source = "registry"
-declared = "Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -2347,25 +2327,9 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "openssl-probe"
-version = "0.2.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "openssl-probe"
 version = "0.2.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "openssl-sys"
-version = "0.9.117"
-source = "registry"
-declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -2395,7 +2359,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "pango"
-version = "0.18.3"
+version = "0.22.9"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2403,7 +2367,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "pango-sys"
-version = "0.18.0"
+version = "0.22.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2434,6 +2398,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "paste"
+version = "1.0.15"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry"
@@ -2443,14 +2415,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "phf"
-version = "0.13.1"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "phf"
 version = "0.14.0"
 source = "registry"
 declared = "MIT"
@@ -2459,23 +2423,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "phf_codegen"
-version = "0.13.1"
-source = "registry"
-declared = "MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "phf_codegen"
 version = "0.14.0"
-source = "registry"
-declared = "MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "phf_generator"
-version = "0.13.1"
 source = "registry"
 declared = "MIT"
 scope = "build"
@@ -2491,26 +2439,10 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "phf_macros"
-version = "0.13.1"
-source = "registry"
-declared = "MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "phf_macros"
 version = "0.14.0"
 source = "registry"
 declared = "MIT"
 scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "phf_shared"
-version = "0.13.1"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2523,7 +2455,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.18"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -2547,15 +2479,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "plist"
-version = "1.10.1"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "plist"
-version = "1.10.3"
+version = "1.10.5"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2571,14 +2495,6 @@ scope = "dev"
 [[packages]]
 ecosystem = "cargo"
 name = "png"
-version = "0.17.16"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "png"
 version = "0.18.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -2590,6 +2506,14 @@ name = "polling"
 version = "3.11.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "pollster"
+version = "0.4.0"
+source = "registry"
+declared = "Apache-2.0/MIT"
 scope = "shipped"
 
 [[packages]]
@@ -2658,19 +2582,11 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "proc-macro-crate"
-version = "1.3.1"
+name = "preset-modifiers"
+version = "0.1.1"
 source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "proc-macro-crate"
-version = "2.0.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
+declared = "MIT"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2682,22 +2598,6 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
-name = "proc-macro-error"
-version = "1.0.4"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "proc-macro-error-attr"
-version = "1.0.4"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry"
@@ -2714,8 +2614,24 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "profiling"
+version = "1.0.18"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "pxfm"
+version = "0.1.30"
+source = "registry"
+declared = "BSD-3-Clause OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "pyo3"
-version = "0.29.3"
+version = "0.30.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2723,7 +2639,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "pyo3-build-config"
-version = "0.29.3"
+version = "0.30.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -2731,7 +2647,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "pyo3-ffi"
-version = "0.29.3"
+version = "0.30.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2739,7 +2655,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "pyo3-macros"
-version = "0.29.3"
+version = "0.30.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -2747,7 +2663,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "pyo3-macros-backend"
-version = "0.29.3"
+version = "0.30.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -2883,7 +2799,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "regex"
-version = "1.13.1"
+version = "1.13.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2891,7 +2807,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "regex-automata"
-version = "0.4.18"
+version = "0.4.19"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2899,7 +2815,15 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "regex-syntax"
-version = "0.8.11"
+version = "0.8.12"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "renderdoc-sys"
+version = "1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2915,15 +2839,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rfd"
-version = "0.16.0"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "rfd"
-version = "0.17.2"
+version = "0.18.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2963,6 +2879,14 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rustc-hash"
+version = "1.1.0"
+source = "registry"
+declared = "Apache-2.0/MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "rustc-hash"
 version = "2.1.3"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
@@ -2979,25 +2903,9 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "rustix"
-version = "1.1.5"
-source = "registry"
-declared = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "rustix"
 version = "1.1.6"
 source = "registry"
 declared = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "rustls-pki-types"
-version = "1.15.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -3099,14 +3007,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "selectors"
-version = "0.38.0"
-source = "registry"
-declared = "MPL-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "selectors"
 version = "0.41.0"
 source = "registry"
 declared = "MPL-2.0"
@@ -3179,22 +3079,6 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "serde_spanned"
-version = "0.6.9"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "serde_spanned"
-version = "1.1.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "serde_spanned"
 version = "1.1.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -3203,7 +3087,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "serde_with"
-version = "3.24.0"
+version = "3.25.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3211,7 +3095,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "serde_with_macros"
-version = "3.24.0"
+version = "3.25.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -3235,14 +3119,6 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "servo_arc"
-version = "0.4.3"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "servo_arc"
 version = "0.5.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -3252,6 +3128,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "sha2"
 version = "0.10.9"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "sha2"
+version = "0.11.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3307,15 +3191,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "smallvec"
-version = "1.16.3"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "smallvec"
-version = "1.16.5"
+version = "1.16.6"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3339,7 +3215,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "soup3"
-version = "0.5.0"
+version = "0.9.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -3347,7 +3223,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "soup3-sys"
-version = "0.5.0"
+version = "0.9.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -3356,6 +3232,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "stable_deref_trait"
 version = "1.2.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "static_assertions"
+version = "1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3374,7 +3258,7 @@ name = "strict-num"
 version = "0.1.1"
 source = "registry"
 declared = "MIT"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3386,24 +3270,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "string_cache"
-version = "0.9.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
 name = "string_cache_codegen"
 version = "0.11.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "string_cache_codegen"
-version = "0.6.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -3427,14 +3295,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "syn"
-version = "1.0.109"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "syn"
 version = "2.0.119"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -3446,12 +3306,12 @@ name = "syn"
 version = "3.0.10"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "shipped"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
 name = "syn"
-version = "3.0.9"
+version = "3.0.10"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -3475,7 +3335,15 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "system-deps"
-version = "6.2.2"
+version = "7.0.8"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "system-deps"
+version = "9.0.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -3483,15 +3351,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "tao"
-version = "0.37.1"
-source = "registry"
-declared = "Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tao"
-version = "0.37.2"
+version = "0.38.0"
 source = "registry"
 declared = "Apache-2.0"
 scope = "shipped"
@@ -3507,14 +3367,6 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "target-lexicon"
-version = "0.12.16"
-source = "registry"
-declared = "Apache-2.0 WITH LLVM-exception"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "target-lexicon"
 version = "0.13.5"
 source = "registry"
 declared = "Apache-2.0 WITH LLVM-exception"
@@ -3522,16 +3374,16 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
-name = "tauri"
-version = "2.12.3"
+name = "target-lexicon"
+version = "0.13.6"
 source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
+declared = "Apache-2.0 WITH LLVM-exception"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
 name = "tauri"
-version = "2.12.5"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -3539,15 +3391,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-build"
-version = "2.7.2"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-build"
-version = "2.7.4"
+version = "2.8.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "build"
@@ -3555,15 +3399,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-codegen"
-version = "2.7.2"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-codegen"
-version = "2.7.4"
+version = "2.8.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "build"
@@ -3571,15 +3407,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-macros"
-version = "2.7.2"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-macros"
-version = "2.7.4"
+version = "2.8.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "build"
@@ -3587,15 +3415,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-plugin"
-version = "2.7.1"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-plugin"
-version = "2.7.2"
+version = "2.8.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "build"
@@ -3603,15 +3423,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-plugin-dialog"
-version = "2.8.2"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-plugin-dialog"
-version = "2.8.4"
+version = "2.9.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -3619,23 +3431,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-plugin-fs"
-version = "2.7.0"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-plugin-fs"
-version = "2.7.1"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-plugin-opener"
-version = "2.7.1"
+version = "2.8.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -3651,7 +3447,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-plugin-window-state"
-version = "2.5.0"
+version = "2.5.1"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -3659,15 +3455,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-runtime"
-version = "2.12.1"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-runtime"
-version = "2.12.2"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -3675,15 +3463,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-runtime-wry"
-version = "2.12.1"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-runtime-wry"
-version = "2.12.3"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -3691,26 +3471,10 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tauri-utils"
-version = "2.10.1"
+version = "2.11.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-utils"
-version = "2.10.2"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tauri-winres"
-version = "0.3.6"
-source = "registry"
-declared = "MIT"
-scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3795,25 +3559,17 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "tiny-skia"
-version = "0.11.4"
+version = "0.12.0"
 source = "registry"
 declared = "BSD-3-Clause"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
 name = "tiny-skia-path"
-version = "0.11.4"
+version = "0.12.0"
 source = "registry"
 declared = "BSD-3-Clause"
-scope = "dev"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tinystr"
-version = "0.8.4"
-source = "registry"
-declared = "Unicode-3.0"
 scope = "shipped"
 
 [[packages]]
@@ -3830,14 +3586,6 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry"
 declared = "Zlib OR Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "tokio"
-version = "1.53.3"
-source = "registry"
-declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -3867,14 +3615,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "toml"
-version = "0.8.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml"
 version = "0.9.12+spec-1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -3883,26 +3623,10 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "toml"
-version = "1.1.8+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml"
-version = "1.2.1+spec-1.1.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_datetime"
-version = "0.6.3"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3915,14 +3639,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "toml_datetime"
-version = "1.1.2+spec-1.1.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_datetime"
 version = "1.1.3+spec-1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -3931,31 +3647,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "toml_edit"
-version = "0.19.15"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_edit"
-version = "0.20.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_edit"
-version = "0.25.17+spec-1.1.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_edit"
-version = "0.25.19+spec-1.1.0"
+version = "0.25.21+spec-1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -3963,15 +3655,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "toml_parser"
-version = "1.1.5+spec-1.1.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "toml_writer"
-version = "1.1.3+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4043,7 +3727,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "tray-icon"
-version = "0.25.1"
+version = "0.27.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4131,25 +3815,9 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "unicode-properties"
-version = "0.1.4"
-source = "registry"
-declared = "MIT/Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "unicode-properties"
 version = "0.1.5"
 source = "registry"
 declared = "(MIT OR Apache-2.0) AND Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "unicode-script"
-version = "0.5.8"
-source = "registry"
-declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -4170,8 +3838,16 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "unicode-width"
+version = "0.2.3"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4182,14 +3858,6 @@ name = "urlpattern"
 version = "0.6.0"
 source = "registry"
 declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "utf8_iter"
-version = "1.0.4"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
 scope = "shipped"
 
 [[packages]]
@@ -4211,15 +3879,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "uuid"
-version = "1.28.0"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "uuid"
-version = "1.29.2"
+version = "1.29.3"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -4267,7 +3927,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "walkdir"
-version = "2.5.0"
+version = "2.5.1"
 source = "registry"
 declared = "Unlicense/MIT"
 scope = "shipped"
@@ -4299,23 +3959,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "wasm-bindgen"
-version = "0.2.129"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "wasm-bindgen"
 version = "0.2.130"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "wasm-bindgen-futures"
-version = "0.4.79"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4331,23 +3975,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "wasm-bindgen-macro"
-version = "0.2.129"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "wasm-bindgen-macro"
 version = "0.2.130"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "wasm-bindgen-macro-support"
-version = "0.2.129"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -4359,14 +3987,6 @@ version = "0.2.130"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
-
-[[packages]]
-ecosystem = "cargo"
-name = "wasm-bindgen-shared"
-version = "0.2.129"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -4380,14 +4000,6 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "wasm-streams"
 version = "0.5.0"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "web-sys"
-version = "0.3.106"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4411,14 +4023,6 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "web_atoms"
-version = "0.2.6"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "web_atoms"
 version = "0.3.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -4427,7 +4031,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "webkit2gtk"
-version = "2.0.2"
+version = "3.0.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4435,7 +4039,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "webkit2gtk-sys"
-version = "2.0.2"
+version = "3.0.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4462,6 +4066,54 @@ name = "webview2-com-sys"
 version = "0.39.1"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wgpu"
+version = "26.0.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wgpu-core"
+version = "26.0.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wgpu-core-deps-apple"
+version = "26.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wgpu-core-deps-windows-linux-android"
+version = "26.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wgpu-hal"
+version = "26.0.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "wgpu-types"
+version = "26.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -4555,6 +4207,14 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "windows-link"
+version = "0.101.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows-link"
 version = "0.2.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -4587,7 +4247,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "windows-sys"
-version = "0.45.0"
+version = "0.101.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4595,7 +4255,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "windows-sys"
-version = "0.60.2"
+version = "0.45.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4612,14 +4272,6 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "windows-targets"
 version = "0.42.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "windows-targets"
-version = "0.53.5"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4650,24 +4302,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "windows_aarch64_gnullvm"
-version = "0.53.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
 name = "windows_aarch64_msvc"
 version = "0.42.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "windows_aarch64_msvc"
-version = "0.53.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4682,32 +4318,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "windows_i686_gnu"
-version = "0.53.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "windows_i686_gnullvm"
-version = "0.53.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
 name = "windows_i686_msvc"
 version = "0.42.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "windows_i686_msvc"
-version = "0.53.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4722,24 +4334,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "windows_x86_64_gnu"
-version = "0.53.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
 name = "windows_x86_64_gnullvm"
 version = "0.42.2"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "windows_x86_64_gnullvm"
-version = "0.53.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4751,35 +4347,11 @@ version = "0.42.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "windows_x86_64_msvc"
-version = "0.53.1"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "winnow"
-version = "0.5.40"
-source = "registry"
-declared = "MIT"
-scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
 name = "winnow"
 version = "0.7.15"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "winnow"
-version = "1.0.4"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4819,15 +4391,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "wry"
-version = "0.57.0"
-source = "registry"
-declared = "Apache-2.0 OR MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "wry"
-version = "0.57.2"
+version = "0.58.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -4846,14 +4410,6 @@ name = "x11-dl"
 version = "2.21.0"
 source = "registry"
 declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "yoke"
-version = "0.8.3"
-source = "registry"
-declared = "Unicode-3.0"
 scope = "shipped"
 
 [[packages]]
@@ -4891,14 +4447,6 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "zbus_names"
-version = "4.3.4"
-source = "registry"
-declared = "MIT"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "zbus_names"
 version = "4.3.5"
 source = "registry"
 declared = "MIT"
@@ -4907,23 +4455,23 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "zcheapstr"
-version = "1.1.0"
+version = "1.4.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "zcheapstr"
-version = "1.2.0"
+name = "zeno"
+version = "0.3.3"
 source = "registry"
-declared = "MIT"
+declared = "Apache-2.0 OR MIT"
 scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
 name = "zerocopy"
-version = "0.8.63"
+version = "0.8.66"
 source = "registry"
 declared = "BSD-2-Clause OR Apache-2.0 OR MIT"
 scope = "shipped"
@@ -4931,7 +4479,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "zerocopy-derive"
-version = "0.8.63"
+version = "0.8.66"
 source = "registry"
 declared = "BSD-2-Clause OR Apache-2.0 OR MIT"
 scope = "build"
@@ -4955,7 +4503,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "zeroize"
-version = "1.9.1"
+version = "1.9.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -4971,26 +4519,10 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "zerovec"
-version = "0.11.8"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "zerovec"
 version = "0.11.9"
 source = "registry"
 declared = "Unicode-3.0"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "zerovec-derive"
-version = "0.11.6"
-source = "registry"
-declared = "Unicode-3.0"
-scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -5003,7 +4535,7 @@ scope = "build"
 [[packages]]
 ecosystem = "cargo"
 name = "zlib-rs"
-version = "0.6.8"
+version = "0.6.9"
 source = "registry"
 declared = "Zlib"
 scope = "shipped"
@@ -5018,10 +4550,18 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "zvariant"
-version = "5.15.0"
+name = "zune-core"
+version = "0.5.4"
 source = "registry"
-declared = "MIT"
+declared = "MIT OR Apache-2.0 OR Zlib"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry"
+declared = "MIT OR Apache-2.0 OR Zlib"
 scope = "shipped"
 
 [[packages]]
@@ -5031,14 +4571,6 @@ version = "5.15.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
-name = "zvariant_derive"
-version = "5.15.0"
-source = "registry"
-declared = "MIT"
-scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -5058,163 +4590,11 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "@babel/code-frame"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/compat-data"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/core"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/generator"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-compilation-targets"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-globals"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-module-imports"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-module-transforms"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-plugin-utils"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-string-parser"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-validator-identifier"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helper-validator-option"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/helpers"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/parser"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/plugin-transform-react-jsx-self"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/plugin-transform-react-jsx-source"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "@babel/runtime"
-version = "8.1.0"
+version = "8.1.4"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/template"
-version = "7.29.7"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/traverse"
-version = "7.29.13"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@babel/types"
-version = "7.29.11"
-source = "registry"
-declared = "MIT"
-scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -5235,7 +4615,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/biome"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5243,7 +4623,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-android-arm64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5251,7 +4631,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-android-x64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5259,7 +4639,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-darwin-arm64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5267,7 +4647,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-darwin-x64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5275,7 +4655,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-linux-arm64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5283,7 +4663,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-linux-arm64-musl"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5291,7 +4671,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-linux-x64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5299,7 +4679,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-linux-x64-musl"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5307,7 +4687,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-win32-arm64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "dev"
@@ -5315,217 +4695,9 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@biomejs/cli-win32-x64"
-version = "2.6.6"
+version = "2.6.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/aix-ppc64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/android-arm"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/android-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/android-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/darwin-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/darwin-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/freebsd-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/freebsd-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-arm"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-ia32"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-loong64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-mips64el"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-ppc64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-riscv64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-s390x"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/linux-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/netbsd-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/netbsd-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/openbsd-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/openbsd-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/openharmony-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/sunos-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/win32-arm64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/win32-ia32"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@esbuild/win32-x64"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
 scope = "dev"
 
 [[packages]]
@@ -5595,7 +4767,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@jridgewell/resolve-uri"
-version = "3.1.2"
+version = "3.1.3"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -5612,6 +4784,14 @@ scope = "dev"
 ecosystem = "pnpm"
 name = "@jridgewell/trace-mapping"
 version = "0.3.31"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@oxc-project/types"
+version = "0.160.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -5635,7 +4815,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/facets"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -5666,216 +4846,136 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
+name = "@rolldown/binding-android-arm-eabi"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-android-arm64"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-darwin-arm64"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-darwin-x64"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-freebsd-x64"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-arm-gnueabihf"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-arm64-gnu"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-arm64-musl"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-ppc64-gnu"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-s390x-gnu"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-x64-gnu"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-linux-x64-musl"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-openharmony-arm64"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-wasm32-wasi"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-win32-arm64-msvc"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
+name = "@rolldown/binding-win32-x64-msvc"
+version = "1.3.4"
+source = "registry"
+declared = "MIT"
+scope = "dev"
+
+[[packages]]
+ecosystem = "pnpm"
 name = "@rolldown/pluginutils"
-version = "1.0.0-beta.27"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-android-arm-eabi"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-android-arm64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-android-x64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-darwin-arm64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-darwin-x64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-freebsd-arm64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-freebsd-x64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-arm-gnueabihf"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-arm-musleabihf"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-arm64-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-arm64-musl"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-loong64-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-loong64-musl"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-ppc64-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-ppc64-musl"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-riscv64-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-riscv64-musl"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-s390x-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-x64-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-linux-x64-musl"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-openbsd-x64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-openharmony-arm64"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-win32-arm64-msvc"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-win32-ia32-msvc"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-win32-x64-gnu"
-version = "4.68.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@rollup/rollup-win32-x64-msvc"
-version = "4.68.2"
+version = "1.1.1"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -5887,14 +4987,6 @@ version = "0.3.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@standard-schema/spec"
-version = "1.1.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -6139,7 +5231,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tanstack/react-virtual"
-version = "3.14.26"
+version = "3.14.29"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -6147,7 +5239,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tanstack/virtual-core"
-version = "3.19.11"
+version = "3.19.14"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -6155,7 +5247,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/api"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
@@ -6163,7 +5255,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6171,7 +5263,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-darwin-arm64"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6179,7 +5271,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-darwin-x64"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6187,7 +5279,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-linux-arm-gnueabihf"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6195,7 +5287,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-linux-arm64-gnu"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6203,7 +5295,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-linux-arm64-musl"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6211,7 +5303,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-linux-riscv64-gnu"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6219,7 +5311,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-linux-x64-gnu"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6227,7 +5319,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-linux-x64-musl"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6235,7 +5327,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-win32-arm64-msvc"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6243,7 +5335,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-win32-ia32-msvc"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6251,7 +5343,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/cli-win32-x64-msvc"
-version = "2.12.4"
+version = "2.13.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "dev"
@@ -6259,7 +5351,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/plugin-dialog"
-version = "2.8.4"
+version = "2.9.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -6267,7 +5359,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@tauri-apps/plugin-fs"
-version = "2.7.1"
+version = "2.8.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -6279,38 +5371,6 @@ version = "2.7.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@types/babel__core"
-version = "7.20.5"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@types/babel__generator"
-version = "7.27.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@types/babel__template"
-version = "7.4.4"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@types/babel__traverse"
-version = "7.28.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -6339,7 +5399,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@types/estree"
-version = "1.0.10"
+version = "1.0.11"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -6379,7 +5439,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@types/node"
-version = "26.6.6"
+version = "26.6.11"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6387,7 +5447,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@types/react"
-version = "19.3.0"
+version = "19.3.3"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -6587,15 +5647,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@vitejs/plugin-react"
-version = "4.7.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@vitest/expect"
-version = "4.1.12"
+version = "6.3.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6603,31 +5655,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@vitest/mocker"
-version = "4.1.12"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@vitest/pretty-format"
-version = "4.1.12"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@vitest/runner"
-version = "4.1.12"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@vitest/snapshot"
-version = "4.1.12"
+version = "5.1.2"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6635,15 +5663,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "@vitest/spy"
-version = "4.1.12"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "@vitest/utils"
-version = "4.1.12"
+version = "5.1.2"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6711,30 +5731,6 @@ version = "2.0.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "baseline-browser-mapping"
-version = "2.11.35"
-source = "registry"
-declared = "Apache-2.0"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "browserslist"
-version = "4.29.5"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "caniuse-lite"
-version = "1.0.30001826"
-source = "registry"
-declared = "CC-BY-4.0"
-scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -6835,15 +5831,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "commander"
-version = "15.0.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "convert-source-map"
-version = "2.0.0"
+version = "15.1.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6851,7 +5839,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "csstype"
-version = "3.2.3"
+version = "3.2.4"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -6875,7 +5863,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "dependency-cruiser"
-version = "18.7.2"
+version = "18.9.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6906,24 +5894,8 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "electron-to-chromium"
-version = "1.5.481"
-source = "registry"
-declared = "ISC"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "enhanced-resolve"
-version = "5.26.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "enhanced-resolve"
-version = "5.26.1"
+version = "5.27.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -6948,22 +5920,6 @@ scope = "dev"
 ecosystem = "pnpm"
 name = "es-module-lexer"
 version = "2.3.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "esbuild"
-version = "0.28.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "escalade"
-version = "3.2.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7034,14 +5990,6 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "gensync"
-version = "1.0.0-beta.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "global-directory"
 version = "4.0.1"
 source = "registry"
@@ -7051,9 +5999,9 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "graceful-fs"
-version = "4.2.11"
+version = "4.2.12"
 source = "registry"
-declared = "ISC"
+declared = "BlueOak-1.0.0"
 scope = "dev"
 
 [[packages]]
@@ -7062,7 +6010,7 @@ name = "has-flag"
 version = "4.0.0"
 source = "registry"
 declared = "MIT"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -7091,7 +6039,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "hast-util-raw"
-version = "9.2.0"
+version = "9.2.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7155,7 +6103,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "ignore"
-version = "7.0.14"
+version = "7.0.16"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7258,22 +6206,6 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "js-tokens"
-version = "4.0.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "jsesc"
-version = "3.1.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "json5"
 version = "2.2.3"
 source = "registry"
@@ -7291,7 +6223,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7299,7 +6231,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-android-arm64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7307,7 +6239,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-darwin-arm64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7315,7 +6247,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-darwin-x64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7323,7 +6255,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-freebsd-arm64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7331,7 +6263,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-freebsd-x64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7339,7 +6271,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-linux-arm64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7347,7 +6279,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-linux-x64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7355,7 +6287,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-openbsd-arm64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7363,7 +6295,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-openbsd-x64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7371,7 +6303,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-windows-arm64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7379,7 +6311,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "lefthook-windows-x64"
-version = "2.2.2"
+version = "2.2.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7490,22 +6422,6 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "lru-cache"
-version = "5.1.1"
-source = "registry"
-declared = "ISC"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "magic-string"
-version = "0.30.21"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "magic-string"
 version = "1.4.5"
 source = "registry"
@@ -7523,7 +6439,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "marked"
-version = "18.2.0"
+version = "18.3.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7531,7 +6447,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "mdast-util-find-and-replace"
-version = "3.0.4"
+version = "3.0.5"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7555,7 +6471,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "mdast-util-gfm-autolink-literal"
-version = "2.1.0"
+version = "2.1.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7603,7 +6519,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "mdast-util-mdx-jsx"
-version = "3.2.1"
+version = "3.2.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7627,7 +6543,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "mdast-util-to-hast"
-version = "13.2.1"
+version = "13.2.2"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7635,7 +6551,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "mdast-util-to-markdown"
-version = "2.2.3"
+version = "2.2.5"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -7906,8 +6822,8 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "node-releases"
-version = "2.0.63"
+name = "napi-windows-process-start-time"
+version = "0.1.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7915,7 +6831,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "obug"
-version = "2.2.1"
+version = "3.0.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -7946,14 +6862,6 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "pathe"
-version = "2.0.3"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "picocolors"
 version = "1.1.1"
 source = "registry"
@@ -7971,7 +6879,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "postcss"
-version = "8.5.32"
+version = "8.5.34"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8007,14 +6915,6 @@ version = "19.3.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "react-refresh"
-version = "0.17.0"
-source = "registry"
-declared = "MIT"
-scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -8091,7 +6991,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "remend"
-version = "1.4.0"
+version = "1.5.1"
 source = "registry"
 declared = "Apache-2.0"
 scope = "shipped"
@@ -8114,8 +7014,8 @@ scope = "dev"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "rollup"
-version = "4.68.2"
+name = "rolldown"
+version = "1.3.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8139,23 +7039,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "semver"
-version = "6.3.2"
-source = "registry"
-declared = "ISC"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "semver"
 version = "7.8.6"
-source = "registry"
-declared = "ISC"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "siginfo"
-version = "2.0.0"
 source = "registry"
 declared = "ISC"
 scope = "dev"
@@ -8171,7 +7055,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "source-map-js"
-version = "1.2.2"
+version = "1.3.0"
 source = "registry"
 declared = "BSD-3-Clause"
 scope = "dev"
@@ -8186,14 +7070,6 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "stackback"
-version = "0.0.2"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "std-env"
 version = "4.3.0"
 source = "registry"
@@ -8203,7 +7079,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "streamdown"
-version = "2.7.1"
+version = "2.8.1"
 source = "registry"
 declared = "Apache-2.0"
 scope = "shipped"
@@ -8211,7 +7087,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "stringify-entities"
-version = "4.0.4"
+version = "4.0.5"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -8238,7 +7114,7 @@ name = "supports-color"
 version = "7.2.0"
 source = "registry"
 declared = "MIT"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
@@ -8251,7 +7127,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "tailwind-merge"
-version = "3.7.0"
+version = "3.7.1"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -8267,7 +7143,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "tapable"
-version = "2.3.3"
+version = "2.3.4"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8275,7 +7151,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "tinybench"
-version = "2.9.0"
+version = "6.2.5"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8283,7 +7159,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "tinyexec"
-version = "1.3.1"
+version = "1.4.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8292,14 +7168,6 @@ scope = "dev"
 ecosystem = "pnpm"
 name = "tinyglobby"
 version = "0.2.17"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "tinyrainbow"
-version = "3.2.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8410,14 +7278,6 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "pnpm"
-name = "update-browserslist-db"
-version = "1.3.4"
-source = "registry"
-declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
 name = "use-sync-external-store"
 version = "1.7.0"
 source = "registry"
@@ -8451,7 +7311,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "vite"
-version = "7.3.8"
+version = "8.4.0"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8459,7 +7319,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "pnpm"
 name = "vitest"
-version = "4.1.12"
+version = "5.1.2"
 source = "registry"
 declared = "MIT"
 scope = "dev"
@@ -8483,17 +7343,9 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "why-is-node-running"
-version = "2.3.0"
+version = "3.2.1"
 source = "registry"
 declared = "MIT"
-scope = "dev"
-
-[[packages]]
-ecosystem = "pnpm"
-name = "yallist"
-version = "3.1.1"
-source = "registry"
-declared = "ISC"
 scope = "dev"
 
 [[packages]]
@@ -8579,7 +7431,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "uv"
 name = "numpy"
-version = "2.5.4"
+version = "2.5.5"
 source = "registry"
 declared = "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
 scope = "shipped"
@@ -8595,7 +7447,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "uv"
 name = "packaging"
-version = "26.3"
+version = "26.4"
 source = "registry"
 declared = "Apache-2.0 OR BSD-2-Clause"
 scope = "shipped"
@@ -8683,7 +7535,7 @@ scope = "dev"
 [[packages]]
 ecosystem = "uv"
 name = "ruff"
-version = "0.17.4"
+version = "0.17.6"
 source = "registry"
 declared = "MIT"
 scope = "dev"

@@ -19,7 +19,7 @@ updates:
 
   - package-ecosystem: cargo
     directories:
-      - "/src-tauri"
+      - "/"
       - "/sidecar/kernels"
     schedule:
       interval: weekly

@@ -204,7 +204,7 @@ export function dependsOnLayer(
 /**
  * Why `driverId` can't drive a mask on one of `consumerId`'s modifiers, or `null` when it can
  * (layer-as-driver.md: "a layer can't drive a modifier whose output it depends on"). Rust's
- * `mask.attach_layer` refuses the same cases (`driver_refusal` in document/mod.rs); this copy is
+ * `mask.attach_layer` refuses the same cases (`driver_refusal` in oblique-model/src/lib.rs); this copy is
  * what the panel shows beside the layer before anything is sent.
  */
 export function driverRefusal(
@@ -225,7 +225,7 @@ export function driverRefusal(
 /**
  * Why `driverId` can't be followed by one of `consumerId`'s modifiers (Epic 27), or `null` when
  * it can: the same cycle check as `driverRefusal`, worded for a driver. Rust's `driver.attach`
- * refuses the same cases (`follow_refusal` in document/mod.rs); this copy is what the panel
+ * refuses the same cases (`follow_refusal` in oblique-model/src/lib.rs); this copy is what the panel
  * shows beside the layer before anything is sent.
  */
 export function followRefusal(

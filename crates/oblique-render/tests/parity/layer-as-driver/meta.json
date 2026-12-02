@@ -1,0 +1,54 @@
+{
+ "level": "working",
+ "documentSize": [
+  640,
+  480
+ ],
+ "background": null,
+ "backgroundImage": null,
+ "nodes": [
+  {
+   "id": "depth",
+   "type": "pixel",
+   "visible": false,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": [
+    640,
+    480
+   ],
+   "missing": false,
+   "best": null
+  },
+  {
+   "id": "photo",
+   "type": "pixel",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": null,
+   "sourceSize": [
+    640,
+    480
+   ],
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 320,
+    "h": 240,
+    "rect": null,
+    "file": "layer_photo.rgba"
+   }
+  }
+ ],
+ "expected": {
+  "w": 320,
+  "h": 240,
+  "file": "expected.rgba"
+ }
+}

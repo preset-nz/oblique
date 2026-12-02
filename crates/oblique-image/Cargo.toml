@@ -1,0 +1,21 @@
+[package]
+name = "oblique-image"
+version = "0.1.0"
+description = "Oblique's image decode and resize in Rust, without Tauri or a GPU"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+oblique-model = { path = "../oblique-model" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+moxcms = "0.8"
+
+[dev-dependencies]
+# The parity dumps and renders are PNG files; the generated document is built through the object
+# model. Nothing ships.
+png = "0.17"
+serde_json = "1"
+rhizome-core = "0.1.8"
+rhizome-pom = "0.1.8"

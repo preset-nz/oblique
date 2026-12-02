@@ -1,6 +1,6 @@
-# `just docs`: the node pages in docs/nodes/. Its own crate, outside the src-tauri package and
-# not a workspace member, so the app builds and tests without preset-docs (family requirement
-# "preset-docs comes from crates.io and stays out of the app's build graph", 2026-10-20). Nothing in src-tauri names this crate.
+# `just docs`: the node pages in docs/nodes/. Its own crate, outside the root workspace, so the
+# app builds and tests without preset-docs (family requirement "preset-docs comes from crates.io
+# and stays out of the app's build graph", 2026-10-20). Nothing in the workspace names this crate.
 [package]
 name = "oblique-docs"
 version = "0.0.0"
@@ -9,9 +9,8 @@ license = "MIT"
 publish = false
 
 [dependencies]
-# The registry and the sidecar catalogue, without a window.
-oblique = { path = "../../src-tauri" }
+# The registry and the sidecar catalogue, without a window: the Tauri-free model crate.
+oblique-model = { path = "../../crates/oblique-model" }
 rhizome-core = "0.1.8"
 rhizome-pom = "0.1.8"
 preset-docs = { version = "0.1", features = ["rhizome"] }
-

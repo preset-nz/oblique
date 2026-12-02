@@ -1,12 +1,23 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "**/*.json", "*.ts", "!src/index.css", "!src/components/ui"]
+    "includes": [
+      "src/**",
+      "**/*.json",
+      "*.ts",
+      "!src/index.css",
+      "!src/components/ui",
+      "!crates/oblique-render/tests/parity",
+      "!crates/oblique-raster/tests/parity",
+      "!crates/oblique-image/tests/parity",
+      "!crates/oblique-image/tests/docs",
+      "!crates/oblique-cook/tests/parity"
+    ]
   },
   "formatter": {
     "enabled": true,

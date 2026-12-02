@@ -1,0 +1,209 @@
+{
+  "background": null,
+  "composite": {
+    "file": "composite.png",
+    "h": 510,
+    "w": 700
+  },
+  "documentSha256": "ec00362f028dbc0be48ec07c3459d1a3cd2cb782a4373ed8a0430c581a382a02",
+  "documentSize": [
+    700,
+    510
+  ],
+  "hiddenForMissingPicture": [],
+  "layers": [
+    {
+      "file": "layer_chrm.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "chrm",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_texture-srgb.png",
+      "from": "cooked",
+      "h": 128,
+      "id": "texture-srgb",
+      "rect": null,
+      "w": 192
+    },
+    {
+      "file": "layer_bad-profile.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "bad-profile",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_gama-chrm.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "gama-chrm",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_srgb-gama.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "srgb-gama",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_low-alpha.png",
+      "from": "cooked",
+      "h": 96,
+      "id": "low-alpha",
+      "rect": null,
+      "w": 256
+    },
+    {
+      "file": "layer_progressive.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "progressive",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_palette.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "palette",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_grey-alpha.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "grey-alpha",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_grey.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "grey",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_rgb16.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "rgb16",
+      "rect": null,
+      "w": 256
+    },
+    {
+      "file": "layer_exif.png",
+      "from": "cooked",
+      "h": 96,
+      "id": "exif",
+      "rect": null,
+      "w": 64
+    },
+    {
+      "file": "layer_gama.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "gama",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_iccp.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "iccp",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_orient-8.png",
+      "from": "cooked",
+      "h": 96,
+      "id": "orient-8",
+      "rect": null,
+      "w": 64
+    },
+    {
+      "file": "layer_orient-7.png",
+      "from": "cooked",
+      "h": 96,
+      "id": "orient-7",
+      "rect": null,
+      "w": 64
+    },
+    {
+      "file": "layer_orient-6.png",
+      "from": "cooked",
+      "h": 96,
+      "id": "orient-6",
+      "rect": null,
+      "w": 64
+    },
+    {
+      "file": "layer_orient-5.png",
+      "from": "cooked",
+      "h": 96,
+      "id": "orient-5",
+      "rect": null,
+      "w": 64
+    },
+    {
+      "file": "layer_grey-icc.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "grey-icc",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_p3.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "p3",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_orient-4.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "orient-4",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_orient-3.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "orient-3",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_orient-2.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "orient-2",
+      "rect": null,
+      "w": 96
+    },
+    {
+      "file": "layer_orient-1.png",
+      "from": "cooked",
+      "h": 64,
+      "id": "orient-1",
+      "rect": null,
+      "w": 96
+    }
+  ],
+  "requests": []
+}

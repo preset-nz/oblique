@@ -1,0 +1,29 @@
+[package]
+name = "oblique-cook"
+version = "0.1.0"
+description = "Oblique's cook in Rust, without Tauri or a GPU: the sidecar client and every layer of a document cooked"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+[dependencies]
+# The object model (the tree, the op catalogue the sidecar reports as the one descriptor type,
+# `Level`, `Rgba8`) and the crates that make a layer's pixels. Not `oblique-render`, and no wgpu
+# or Tauri: the cook's tests run on a machine with no GPU.
+oblique-model = { path = "../oblique-model" }
+oblique-raster = { path = "../oblique-raster" }
+oblique-image = { path = "../oblique-image" }
+oblique-text = { path = "../oblique-text" }
+rhizome-core = "0.1.8"
+rhizome-pom = "0.1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The end-to-end parity test composites the cooked layers with the render crate's wgpu compositor.
+oblique-render = { path = "../oblique-render" }
+# The parity dumps and renders are PNG files; the generated document is built through the object
+# model; the sidecar's payloads are held by their SHA-256. Nothing ships.
+png = "0.17"
+sha2 = "0.10"

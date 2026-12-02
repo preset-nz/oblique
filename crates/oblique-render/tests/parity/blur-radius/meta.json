@@ -1,0 +1,116 @@
+{
+ "level": "working",
+ "documentSize": [
+  1280,
+  480
+ ],
+ "background": null,
+ "backgroundImage": null,
+ "nodes": [
+  {
+   "id": "depth-driven",
+   "type": "pixel",
+   "visible": false,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": {
+    "x": 640,
+    "y": 0,
+    "scaleX": 1,
+    "scaleY": 1,
+    "rotation": 0
+   },
+   "sourceSize": [
+    640,
+    480
+   ],
+   "missing": false,
+   "best": null
+  },
+  {
+   "id": "photo-driven",
+   "type": "pixel",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": {
+    "x": 640,
+    "y": 0,
+    "scaleX": 1,
+    "scaleY": 1,
+    "rotation": 0
+   },
+   "sourceSize": [
+    640,
+    480
+   ],
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 320,
+    "h": 240,
+    "rect": null,
+    "file": "layer_photo-driven.rgba"
+   }
+  },
+  {
+   "id": "depth-masked",
+   "type": "pixel",
+   "visible": false,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": {
+    "x": 0,
+    "y": 0,
+    "scaleX": 1,
+    "scaleY": 1,
+    "rotation": 0
+   },
+   "sourceSize": [
+    640,
+    480
+   ],
+   "missing": false,
+   "best": null
+  },
+  {
+   "id": "photo-masked",
+   "type": "pixel",
+   "visible": true,
+   "output": "image",
+   "state": "active",
+   "blendMode": "normal",
+   "opacity": 1,
+   "transform2d": {
+    "x": 0,
+    "y": 0,
+    "scaleX": 1,
+    "scaleY": 1,
+    "rotation": 0
+   },
+   "sourceSize": [
+    640,
+    480
+   ],
+   "missing": false,
+   "best": {
+    "level": "working",
+    "w": 320,
+    "h": 240,
+    "rect": null,
+    "file": "layer_photo-masked.rgba"
+   }
+  }
+ ],
+ "expected": {
+  "w": 640,
+  "h": 240,
+  "file": "expected.rgba"
+ }
+}

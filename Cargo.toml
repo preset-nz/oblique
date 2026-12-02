@@ -1,0 +1,8 @@
+# Workspace: the Tauri-free object model plus the Tauri shell. The model crate is what a
+# CLI or Python module links (guidance design/python-sdk-and-cli.md), so it never
+# depends on Tauri. docs/gen (preset-docs stays out of the app's build graph) and
+# sidecar/kernels (PyO3, built by uv) are their own crates and sit in `exclude`.
+[workspace]
+resolver = "2"
+members = ["crates/oblique-cook", "crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "crates/oblique-text", "src-tauri"]
+exclude = ["docs/gen", "sidecar/kernels"]
