@@ -52,6 +52,8 @@ pub fn run() {
             // document, and the webview hears of it through `document-opened` and
             // `document-saved`. A replacement made any other way would reach it unannounced.
             rhizome_pom_tauri::commands::pom_connect,
+            preset_app_kit::app_kit_splash_painted,
+            preset_app_kit::app_kit_splash_ready,
             preset_app_kit::app_kit_commands,
             preset_app_kit::app_kit_menu_state,
             preset_app_kit::app_kit_document,
@@ -72,7 +74,6 @@ pub fn run() {
             let document = document::DocumentHost::new();
             document.refresh_on_change(app.handle().clone());
             app.manage(document);
-            sidecar::start(app.handle().clone());
             // Dev only: the parity dump opens its document and keeps the window on screen.
             if let Some(dump) = render_dump::plan() {
                 use preset_app_kit::Document as _;
@@ -100,6 +101,11 @@ pub fn run() {
             // The models folder, its downloads and the old-weights cleanup (Epic 17 story 2c).
             // In `setup`, not async code: the downloader is reqwest's blocking client.
             models::install(app.handle())?;
+            // The launch splash, after window-state has placed the (hidden) main window.
+            preset_app_kit::splash::open(app.handle())?;
+            // After the splash exists, so its line under the name ("Starting the image engine…") has
+            // somewhere to go. The webview takes seconds to load; the spawn is not what it waits on.
+            sidecar::start(app.handle().clone());
             Ok(())
         })
         .build(tauri::generate_context!())

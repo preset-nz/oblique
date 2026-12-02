@@ -5,6 +5,7 @@ import { Layout } from './app/Layout';
 import { useMenuCommands } from './app/menu';
 import { type Panels, usePanels } from './app/panelState';
 import { installShortcuts } from './app/shortcuts';
+import { releaseSplashWhenSettled } from './app/splashGate';
 import { useFontCatalogueStore } from './fonts/catalogue';
 import { loadFontPreferences } from './fonts/preferences';
 import { projectDocumentEvents } from './project/io';
@@ -42,6 +43,8 @@ function App() {
   }, []);
 
   useEffect(() => installShortcuts(), []);
+  // The launch splash gives way once the image engine has answered (or failed) and the view is up.
+  useEffect(() => releaseSplashWhenSettled(), []);
   // The document lives in rhizome inside the Tauri app (Epic 21 story 1); idempotent. Opening and
   // saving are app-kit's, in Rust; `projectDocumentEvents` is the project's side of both,
   // including a file held until the host is up (relaunch restore, a cold Finder open).

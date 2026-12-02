@@ -73,6 +73,7 @@ pub fn start(app: AppHandle) {
 }
 
 fn supervise(app: AppHandle) {
+    preset_app_kit::splash::status(&app, "Starting the image engine…");
     let launch = launch_for(&app);
     let mut crash_times: Vec<Instant> = Vec::new();
 
