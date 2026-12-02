@@ -154,6 +154,7 @@ def test_a_stored_result_catches_a_decoder_change():
 
 STORED_HASHES = {
     "Darwin-arm64": "9be9e7de23298982c9d338d121eb650ddb35160e5293f6144dc9f46adee4b06f",
+    "Linux-x86_64": "d99c0b5dc36bcfe5ba123f018b1cb7a23d66187c86efa6e49021648dbb07466b",
 }
 
 
