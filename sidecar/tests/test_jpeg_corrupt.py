@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import platform
 
 import numpy as np
 import pytest
@@ -142,12 +143,18 @@ def test_a_stored_result_catches_a_decoder_change():
     """Pillow is pinned by uv.lock; how a decoder reads damaged data isn't
     part of the JPEG standard. If this fails after an upgrade, saved
     documents will look different: decide on purpose, then update the hash.
-    (Taken on macOS arm64, Pillow 13.0.0.)"""
+    Each platform's Pillow wheel decodes damage its own way, so the hash is
+    kept per platform (taken with Pillow 13.0.0)."""
     out = op(textured(96, 128), {**BASE, "progress": 0.5})
-    assert hashlib.sha256(out.tobytes()).hexdigest() == STORED_HASH
+    got = hashlib.sha256(out.tobytes()).hexdigest()
+    key = f"{platform.system()}-{platform.machine()}"
+    assert key in STORED_HASHES, f"no stored hash for {key}; this one gives {got}"
+    assert got == STORED_HASHES[key]
 
 
-STORED_HASH = "9be9e7de23298982c9d338d121eb650ddb35160e5293f6144dc9f46adee4b06f"
+STORED_HASHES = {
+    "Darwin-arm64": "9be9e7de23298982c9d338d121eb650ddb35160e5293f6144dc9f46adee4b06f",
+}
 
 
 # --- the infection -------------------------------------------------------
