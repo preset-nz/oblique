@@ -694,6 +694,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
         max: Some(max),
         choices: vec![],
         choice_labels: Default::default(),
+        scale: Some(if name == "block" { "spatial" } else { "none" }.into()),
     };
     let choice = |name: &str, label: &str, default: &str, labels: &[(&str, &str)]| OpParam {
         name: name.into(),
@@ -708,6 +709,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
             .iter()
             .map(|(c, l)| (c.to_string(), l.to_string()))
             .collect(),
+        scale: Some("none".into()),
     };
     Catalogue(vec![
         Op {
@@ -716,6 +718,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
             description: None,
             category: Some("distort".into()),
             drivers: vec![],
+            backend: "python".into(),
             params: vec![
                 number("progress", "Progress", "float", json!(0.35), 0.0, 1.0),
                 number("colonies", "Colonies", "int", json!(3), 1.0, 12.0),
@@ -768,6 +771,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
             description: None,
             category: Some("colour".into()),
             drivers: vec![],
+            backend: "python".into(),
             params: vec![number("amount", "Amount", "float", json!(1.0), 0.0, 1.0)],
         },
     ])
