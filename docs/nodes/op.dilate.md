@@ -5,6 +5,8 @@ group: modifier
 category: edges
 summary: Grow the layer's shape outward, carrying its edge colour with it.
 thumbnail: img/dilate-thumb.webp
+search_title: "Dilate: thicken text and shapes"
+description: "Grows text, shapes and cutouts outward from the edge. Letters get fatter and small gaps close up. A modifier in Oblique."
 ---
 
 # Dilate

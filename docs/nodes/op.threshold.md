@@ -5,6 +5,8 @@ group: modifier
 category: print
 summary: Hard (or smoothstepped) luminance cut to pure black and white.
 thumbnail: img/threshold-thumb.webp
+search_title: "Threshold: cut a picture to black and white"
+description: "Cuts a picture to flat black and white. Raise the level for more black. Blur it first for clean, solid shapes. A modifier in Oblique."
 ---
 
 # Threshold

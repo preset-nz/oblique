@@ -5,6 +5,8 @@ group: modifier
 category: colour
 summary: Photographic negative of the RGB channels; alpha untouched.
 thumbnail: img/invert-thumb.webp
+search_title: "Invert: turn a picture into a negative"
+description: "Turns black to white, white to black and every colour to its opposite, like a film negative. Cutouts keep their outline. A modifier in Oblique."
 ---
 
 # Invert
