@@ -5,6 +5,8 @@ group: modifier
 category: edges
 summary: Eat the layer's shape inward from its edge.
 thumbnail: img/erode-thumb.webp
+search_title: "Erode: thin out text and shapes"
+description: "Eats text, shapes and cutouts inward from the edge. Letters get thinner until the finest strokes disappear. A modifier in Oblique."
 ---
 
 # Erode

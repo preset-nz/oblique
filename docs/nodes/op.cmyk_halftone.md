@@ -5,6 +5,8 @@ group: modifier
 category: print
 summary: Prints the picture as the four dot screens of CMYK, at the classic angles, with optional misregistration and inks you can swap for spot-colour and riso looks.
 thumbnail: img/cmyk_halftone-thumb.webp
+search_title: "CMYK halftone: dot angles, inks, misprints"
+description: "Prints a picture as CMYK dots at the classic angles: cyan 15°, magenta 75°, yellow 0°, black 45°. Swap the inks for a riso look."
 ---
 
 # CMYK Halftone
