@@ -22,6 +22,7 @@ const APP_KITS = ['app.settings', 'edit.undo', 'edit.redo'];
 const APP_KIT_FILE = ['file-new', 'file-open', 'file-save', 'file-save-as'];
 
 const state = {
+  aiAvailable: true,
   depthSource: false,
   replaceableImage: false,
   savableSelection: false,
@@ -62,6 +63,29 @@ describe('the menu bindings against the command table', () => {
     const bound = Object.keys(menuBindings(state));
     expect(bound).not.toContain('edit.undo');
     expect(bound).not.toContain('edit.redo');
+  });
+});
+
+/** `AI_COMMANDS` in menu.rs: the commands Rust leaves off the table where AI is off. */
+const aiCommands = [
+  ...(/AI_COMMANDS: &\[&str\] = &\[([^\]]*)\]/.exec(rust)?.[1] ?? '').matchAll(/"([a-z0-9.-]+)"/g),
+].map((m) => m[1]);
+
+describe('the menu with AI off (platform-support.md)', () => {
+  it('reads the AI commands out of menu.rs', () => {
+    expect(aiCommands).toContain('layer-create-depth-map');
+  });
+
+  it('binds the AI commands where AI is on', () => {
+    const bound = Object.keys(menuBindings(state));
+    for (const id of aiCommands) expect(bound, `${id} is not bound`).toContain(id);
+  });
+
+  it('binds none of them where it is off, and every other command stays bound', () => {
+    const on = Object.keys(menuBindings(state));
+    const off = Object.keys(menuBindings({ ...state, aiAvailable: false }));
+    for (const id of aiCommands) expect(off, `${id} is bound with AI off`).not.toContain(id);
+    expect(off).toEqual(on.filter((id) => !aiCommands.includes(id)));
   });
 });
 

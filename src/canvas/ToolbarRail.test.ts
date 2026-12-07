@@ -1,6 +1,6 @@
 import { ModelDeclined } from '@preset.nz/app-kit/models';
 import { describe, expect, it, vi } from 'vitest';
-import { chooseTool } from './ToolbarRail';
+import { chooseTool, railTools } from './ToolbarRail';
 
 function makeDeps(ensure: (id: string, options?: { for?: string }) => Promise<void>) {
   return { ensure: vi.fn(ensure), setTool: vi.fn(), onError: vi.fn() };
@@ -66,5 +66,21 @@ describe('chooseTool (model-downloads.md)', () => {
     expect(deps.ensure).not.toHaveBeenCalled();
     expect(deps.setTool).toHaveBeenCalledWith('select-colour');
     expect(deps.setTool).toHaveBeenCalledWith('pen');
+  });
+});
+
+describe('the rail with AI off (platform-support.md)', () => {
+  const names = (ai: boolean) => railTools(ai).map((t) => t.tool);
+
+  it('has Smart Select where AI runs', () => {
+    expect(names(true)).toContain('select-smart');
+  });
+
+  it('has no model tool where it does not, and every other tool stays', () => {
+    const off = names(false);
+    expect(off).not.toContain('select-smart');
+    expect(off).toEqual(names(true).filter((t) => t !== 'select-smart'));
+    // Colour select is pure NumPy, no model: it stays.
+    expect(off).toContain('select-colour');
   });
 });

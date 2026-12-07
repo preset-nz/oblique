@@ -341,16 +341,17 @@ build:
     product=$(node -p "require('./src-tauri/tauri.conf.json').productName")
     codesign --deep --force --sign - "target/release/bundle/macos/${product}.app"
 
-# Windows installer (NSIS), on the build PC. PyInstaller bundles the MSVC runtime from uv's
-# Python (14.29), and onnxruntime 1.23 needs 14.40 or later ("DLL initialization routine
-# failed"), so the system's current copies replace them before Tauri bundles the sidecar.
-# Found 2026-10-29.
+# Windows installer (NSIS), on the build PC. The freeze leaves onnxruntime out: AI is Mac-only
+# (platform-support.md, decision 4), so Windows has no use for it, and without it the MSVC runtime
+# swap (onnxruntime 1.23 needed 14.40 or later where uv's Python bundles 14.29, "DLL
+# initialization routine failed", found 2026-10-29) is not needed either. The Python is the same
+# as on the Mac: it imports onnxruntime only when a model session is built, so the sidecar starts
+# and serves every other request without it (sidecar/tests/test_without_onnxruntime.py).
 [windows]
 [group('build')]
 build:
     Remove-Item -Recurse -Force sidecar/dist, sidecar/build -ErrorAction SilentlyContinue
-    cd sidecar; uv run --group build pyinstaller --name oblique-sidecar --onedir --distpath dist --workpath build --specpath build --hidden-import oblique_kernels --noconfirm main.py; if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$env:SystemRoot\System32\$dll" sidecar/dist/oblique-sidecar/_internal/ -Force }
+    cd sidecar; uv run --group build pyinstaller --name oblique-sidecar --onedir --distpath dist --workpath build --specpath build --hidden-import oblique_kernels --exclude-module onnxruntime --noconfirm main.py; if ($LASTEXITCODE) { exit $LASTEXITCODE }
     pnpm tauri build --bundles nsis
 
 # Friends build (Epic 14): zipped .app + README + LICENSE + THIRD-PARTY-NOTICES.txt. Unsigned — see epic doc.

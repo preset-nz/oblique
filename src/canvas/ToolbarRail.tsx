@@ -1,5 +1,6 @@
 import { ModelDeclined, useModelGate } from '@preset.nz/app-kit/models';
 import { Icons, Tooltip, TooltipContent, TooltipTrigger } from '@preset.nz/ux-kit';
+import { useAiAvailable } from '@/ai/availability';
 import { MOBILE_SAM_ID } from '@/ai/sidecarSegment';
 import { useSidecarStatusStore } from '@/sidecar/client';
 import { type Tool, useToolStateStore } from './toolState';
@@ -18,6 +19,8 @@ interface ToolButtonSpec {
    */
   sidecarGated?: boolean;
   disabledHint?: string;
+  /** Runs a model: left off the rail where AI is not available (platform-support.md). */
+  ai?: boolean;
 }
 
 const TOOLS: ToolButtonSpec[] = [
@@ -32,6 +35,7 @@ const TOOLS: ToolButtonSpec[] = [
     icon: Icons.MagicWandIcon,
     sidecarGated: true,
     disabledHint: 'Smart select — Sidecar not running',
+    ai: true,
   },
   {
     tool: 'select-colour',
@@ -43,6 +47,11 @@ const TOOLS: ToolButtonSpec[] = [
   { tool: 'pen', label: 'Pen', icon: Icons.PenNibIcon },
   { tool: 'text', label: 'Text (T)', icon: Icons.TextTIcon },
 ];
+
+/** The tools the rail shows: all of them where AI runs, and without the model tools where it doesn't. */
+export function railTools(aiAvailable: boolean): ToolButtonSpec[] {
+  return TOOLS.filter((t) => aiAvailable || !t.ai);
+}
 
 /** The model a tool needs before it arms, and the name the prompt shows for it (model-downloads.md). */
 const TOOL_MODELS: Partial<Record<Tool, { id: string; for: string }>> = {
@@ -91,43 +100,46 @@ export function ToolbarRail() {
   const setTool = useToolStateStore((s) => s.setTool);
   const { ensure } = useModelGate();
   const sidecarUp = useSidecarStatusStore((s) => s.status === 'up');
+  const aiAvailable = useAiAvailable();
 
   return (
     <div className="flex flex-col items-center gap-1">
-      {TOOLS.map(({ tool: t, label, icon: Icon, disabled, sidecarGated, disabledHint }) => {
-        const gatedOff = sidecarGated ? !sidecarUp : false;
-        const effectiveDisabled = gatedOff || disabled;
-        const effectiveLabel = gatedOff ? (disabledHint ?? label) : label;
-        return (
-          <Tooltip key={t}>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={effectiveLabel}
-                  aria-pressed={tool === t}
-                  disabled={effectiveDisabled}
-                  className={`flex h-8 w-8 items-center justify-center rounded ${
-                    tool === t
-                      ? 'bg-neutral-700 text-neutral-50'
-                      : 'text-neutral-400 hover:bg-neutral-800'
-                  } disabled:opacity-30 disabled:hover:bg-transparent`}
-                  onClick={() =>
-                    void chooseTool(t, {
-                      ensure,
-                      setTool,
-                      onError: (err) => console.error(`[models] could not prepare ${t}:`, err),
-                    })
-                  }
-                />
-              }
-            >
-              <Icon size={16} />
-            </TooltipTrigger>
-            <TooltipContent side="right">{effectiveLabel}</TooltipContent>
-          </Tooltip>
-        );
-      })}
+      {railTools(aiAvailable).map(
+        ({ tool: t, label, icon: Icon, disabled, sidecarGated, disabledHint }) => {
+          const gatedOff = sidecarGated ? !sidecarUp : false;
+          const effectiveDisabled = gatedOff || disabled;
+          const effectiveLabel = gatedOff ? (disabledHint ?? label) : label;
+          return (
+            <Tooltip key={t}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={effectiveLabel}
+                    aria-pressed={tool === t}
+                    disabled={effectiveDisabled}
+                    className={`flex h-8 w-8 items-center justify-center rounded ${
+                      tool === t
+                        ? 'bg-neutral-700 text-neutral-50'
+                        : 'text-neutral-400 hover:bg-neutral-800'
+                    } disabled:opacity-30 disabled:hover:bg-transparent`}
+                    onClick={() =>
+                      void chooseTool(t, {
+                        ensure,
+                        setTool,
+                        onError: (err) => console.error(`[models] could not prepare ${t}:`, err),
+                      })
+                    }
+                  />
+                }
+              >
+                <Icon size={16} />
+              </TooltipTrigger>
+              <TooltipContent side="right">{effectiveLabel}</TooltipContent>
+            </Tooltip>
+          );
+        },
+      )}
     </div>
   );
 }
