@@ -524,3 +524,59 @@ fn the_change_hook_may_be_scheduled_while_the_document_is_locked() {
     }
     assert!(host.is_unsaved());
 }
+
+// ---- AI off (platform-support.md): a document made where AI runs opens where it doesn't ----
+
+/// A fixture the window checks open (`tests/window/fixtures/`).
+fn fixture(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tests/window/fixtures")
+        .join(format!("{name}.oblique"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A document holding AI results (`depth-map`: the depth layers Create Depth Map writes, beside
+/// the photo and its cut-out) opens with AI off, and a Save As writes it back byte for byte. Nothing in the document host reads the platform: the AI gate
+/// is in the menu, the model list and the webview, so a Windows build must open and keep what
+/// a Mac build made. The `Platform::Windows` lines are what makes this "AI off", and say so.
+#[test]
+fn a_document_with_ai_results_round_trips_unchanged_with_ai_off() {
+    use preset_app_kit::platform::{ai_available, Platform};
+    assert!(!ai_available(Platform::Windows));
+    assert!(crate::models::registry(Platform::Windows).is_empty());
+
+    for name in ["depth-map"] {
+        let original = fixture(name);
+        let store = MemoryStore::default();
+        let from = PathBuf::from(format!("/mac/{name}.oblique"));
+        store.put(&from, &original);
+
+        let (app, heard) = app_hearing();
+        let (host, transport) = ready(&store);
+        host.open(app.handle(), &from).unwrap();
+        assert!(
+            payload(&heard, DOCUMENT_OPENED)["issues"]
+                .as_array()
+                .unwrap()
+                .is_empty(),
+            "{name} opened with issues"
+        );
+        assert!(
+            !host.is_unsaved(),
+            "{name} is unsaved straight after opening"
+        );
+        // the AI results are all there
+        assert!(
+            transport.host().view().rows.len() > 3,
+            "{name} opened with no layers"
+        );
+
+        let to = PathBuf::from(format!("/windows/{name}.oblique"));
+        host.save(app.handle(), &to).unwrap();
+        assert_eq!(
+            store.get(&to).as_deref(),
+            Some(original.as_str()),
+            "{name} changed on the way through"
+        );
+    }
+}

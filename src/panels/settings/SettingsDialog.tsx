@@ -2,6 +2,7 @@ import { ModelsSection } from '@preset.nz/app-kit/models';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import type { HealthResult } from '@/ai/adapter';
+import { useAiAvailable } from '@/ai/availability';
 import { drawThingsDriver } from '@/ai/drawthings';
 import { setDrawThingsEndpoint, useAiSettingsStore } from '@/ai/settings';
 import { PRODUCT_NAME } from '@/branding';
@@ -45,6 +46,31 @@ export function openSettingsDialog(): void {
 export function SettingsDialog() {
   const open = useSettingsDialogStore((s) => s.open);
   const setOpen = useSettingsDialogStore((s) => s.setOpen);
+  const aiAvailable = useAiAvailable();
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>
+            {aiAvailable
+              ? `AI backends — where ${PRODUCT_NAME} looks for an image server it doesn't run itself — and the models it has downloaded.`
+              : `Settings for ${PRODUCT_NAME}.`}
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* The AI sections exist only where AI runs (platform-support.md, decision 2): absent, not off. */}
+        {!aiAvailable && <p className="text-xs text-neutral-400">Nothing to set here.</p>}
+        {aiAvailable && <AiSettingsSections />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** "AI backends" (the Draw Things endpoint, with Test connection) and "Models". */
+function AiSettingsSections() {
+  const open = useSettingsDialogStore((s) => s.open);
   const endpoint = useAiSettingsStore((s) => s.settings.drawThings.endpoint);
 
   const [draft, setDraft] = useState(endpoint);
@@ -81,66 +107,54 @@ export function SettingsDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>
-            AI backends — where {PRODUCT_NAME} looks for an image server it doesn't run itself — and
-            the models it has downloaded.
-          </DialogDescription>
-        </DialogHeader>
+    <div className="flex flex-col gap-4">
+      <div className="text-xs font-medium text-neutral-300">AI backends</div>
 
-        <div className="flex flex-col gap-4">
-          <div className="text-xs font-medium text-neutral-300">AI backends</div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="drawthings-endpoint">Draw Things endpoint</Label>
+        <Input
+          id="drawthings-endpoint"
+          placeholder="http://127.0.0.1:7860"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              commit();
+              e.currentTarget.blur();
+            }
+          }}
+        />
 
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="drawthings-endpoint">Draw Things endpoint</Label>
-            <Input
-              id="drawthings-endpoint"
-              placeholder="http://127.0.0.1:7860"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commit();
-                  e.currentTarget.blur();
-                }
-              }}
-            />
+        <div className="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => void testConnection()}
+            disabled={testing}
+          >
+            {testing ? 'Testing…' : 'Test connection'}
+          </button>
 
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
-                onClick={() => void testConnection()}
-                disabled={testing}
-              >
-                {testing ? 'Testing…' : 'Test connection'}
-              </button>
-
-              {result && (
-                <span className="flex items-center gap-1.5 text-xs text-neutral-300">
-                  <span
-                    className={cn(
-                      'inline-block size-2 rounded-full',
-                      result.ok ? 'bg-green-500' : 'bg-red-500',
-                    )}
-                    aria-hidden
-                  />
-                  {result.detail}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="text-xs font-medium text-neutral-300">Models</div>
-            <ModelsSection />
-          </div>
+          {result && (
+            <span className="flex items-center gap-1.5 text-xs text-neutral-300">
+              <span
+                className={cn(
+                  'inline-block size-2 rounded-full',
+                  result.ok ? 'bg-green-500' : 'bg-red-500',
+                )}
+                aria-hidden
+              />
+              {result.detail}
+            </span>
+          )}
         </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="text-xs font-medium text-neutral-300">Models</div>
+        <ModelsSection />
+      </div>
+    </div>
   );
 }

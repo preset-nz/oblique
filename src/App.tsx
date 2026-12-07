@@ -1,5 +1,6 @@
 import { notify } from '@preset.nz/ux-kit';
 import { useEffect } from 'react';
+import { loadAiAvailability } from './ai/availability';
 import { loadAiSettings } from './ai/settings';
 import { Layout } from './app/Layout';
 import { useMenuCommands } from './app/menu';
@@ -49,6 +50,9 @@ function App() {
   // saving are app-kit's, in Rust; `projectDocumentEvents` is the project's side of both,
   // including a file held until the host is up (relaunch restore, a cold Finder open).
   useEffect(() => installRhizome({ events: projectDocumentEvents() }), []);
+  // Whether this machine has the AI features at all (macOS only for now, platform-support.md):
+  // asked once, and the AI tools and Settings sections wait on it.
+  useEffect(() => void loadAiAvailability(), []);
   // AI backend settings (Epic 17 story 1) — loaded once at startup so the
   // Settings dialog shows the persisted endpoint the first time it opens,
   // per acceptance ("enter an endpoint, restart the app: same value").

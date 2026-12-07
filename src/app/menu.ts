@@ -1,6 +1,7 @@
 import { type Binding, useCommands } from '@preset.nz/app-kit/core';
 import { useModelGate } from '@preset.nz/app-kit/models';
 import { useMemo } from 'react';
+import { useAiAvailable } from '@/ai/availability';
 import {
   canCreateDepthMap,
   createDepthMap,
@@ -144,6 +145,8 @@ const NO_MODEL_GATE: MenuDeps = {
 
 /** The state the menu shows besides what the table says. */
 export interface MenuState {
+  /** AI runs on this machine (macOS only for now): without it Create Depth Map isn't on the menu. */
+  aiAvailable: boolean;
   /** A layer that cooks is selected and the sidecar is up: Create Depth Map is enabled. */
   depthSource: boolean;
   /** An unlocked image layer is selected: Replace Image… is enabled. */
@@ -229,11 +232,16 @@ export function menuBindings(
       run: () => void replaceSelectedImage(),
     },
     // Layer → Create Depth Map (Epic 17 story 5): a new layer above the selected one, one undo
-    // step, 8-bit. 16-bit waits for the `data` layer type (see `createDepthMap`).
-    'layer-create-depth-map': {
-      enabled: state.depthSource,
-      run: () => createDepthMapOfSelection(deps.ensure),
-    },
+    // step, 8-bit. 16-bit waits for the `data` layer type (see `createDepthMap`). Where AI is
+    // off Rust doesn't declare it (`menu::commands`), so it isn't bound either.
+    ...(state.aiAvailable
+      ? {
+          'layer-create-depth-map': {
+            enabled: state.depthSource,
+            run: () => createDepthMapOfSelection(deps.ensure),
+          },
+        }
+      : {}),
     // Type menu (Epic 20): a Replace Font undo step must not swallow a half-finished text edit,
     // and the outline conversion is its own undo step, so an open edit commits first in both.
     'type-replace-font': {
@@ -282,6 +290,7 @@ export function useMenuCommands(panels: Panels): void {
     return node !== undefined && isPixelNode(node) && node.state !== 'locked';
   });
   const sidecarUp = useSidecarStatusStore((s) => s.status === 'up');
+  const aiAvailable = useAiAvailable();
   const depthSource = useSceneStore(
     (s) => sidecarUp && canCreateDepthMap(s.scene.nodes.find((n) => n.id === selectedId)),
   );
@@ -299,6 +308,7 @@ export function useMenuCommands(panels: Panels): void {
     () =>
       menuBindings(
         {
+          aiAvailable,
           depthSource,
           replaceableImage,
           savableSelection,
@@ -311,6 +321,7 @@ export function useMenuCommands(panels: Panels): void {
         { ensure, toggleLeftPanel, toggleRightPanel },
       ),
     [
+      aiAvailable,
       depthSource,
       ensure,
       replaceableImage,

@@ -23,11 +23,15 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image
+
+if TYPE_CHECKING:
+    # Imported where a session is built (`_onnxruntime`), never at module load: the Windows
+    # freeze leaves onnxruntime out (platform-support.md), and `main` imports this module.
+    import onnxruntime as ort
 
 IMG_SIZE = 1024
 LOW_RES_SIZE = 256
@@ -78,10 +82,20 @@ _decoder_path: Path | None = None
 _embedding_cache: dict[str, tuple[np.ndarray, float]] = {}
 
 
+def _onnxruntime() -> Any:
+    """The onnxruntime module, imported on first use. Everything that needs it (a session) comes
+    through here, so the sidecar starts and serves every other request without it."""
+    import onnxruntime
+
+    return onnxruntime
+
+
 def _get_encoder_session(encoder_path: Path) -> ort.InferenceSession:
     global _encoder_session, _encoder_path
     if _encoder_session is None or _encoder_path != encoder_path:
-        _encoder_session = ort.InferenceSession(str(encoder_path), providers=_PROVIDERS)
+        _encoder_session = _onnxruntime().InferenceSession(
+            str(encoder_path), providers=_PROVIDERS
+        )
         _encoder_path = encoder_path
     return _encoder_session
 
@@ -89,7 +103,9 @@ def _get_encoder_session(encoder_path: Path) -> ort.InferenceSession:
 def _get_decoder_session(decoder_path: Path) -> ort.InferenceSession:
     global _decoder_session, _decoder_path
     if _decoder_session is None or _decoder_path != decoder_path:
-        _decoder_session = ort.InferenceSession(str(decoder_path), providers=_PROVIDERS)
+        _decoder_session = _onnxruntime().InferenceSession(
+            str(decoder_path), providers=_PROVIDERS
+        )
         _decoder_path = decoder_path
     return _decoder_session
 

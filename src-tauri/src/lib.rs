@@ -8,6 +8,8 @@ mod render_dump;
 mod sidecar;
 mod text_cmd;
 
+use preset_app_kit::platform::Platform;
+
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -65,7 +67,9 @@ pub fn run() {
             preset_app_kit::app_kit_models_download,
             preset_app_kit::app_kit_models_cancel,
             preset_app_kit::app_kit_models_remove,
-            preset_app_kit::app_kit_models_path
+            preset_app_kit::app_kit_models_path,
+            // The webview asks it once and mounts no AI tool or panel when it is false.
+            preset_app_kit::app_kit_platform_ai_available
         ])
         .setup(|app| {
             use tauri::Manager;
@@ -93,14 +97,17 @@ pub fn run() {
             // matters: app-kit reads its document straight away. The host has no `Pom` yet;
             // an open asked for before the catalogue arrives is held (`document/host.rs`).
             let name = app.package_info().name.clone();
+            // AI runs on macOS only: the platform is an input to what the app declares, not a
+            // `cfg` (platform-support.md), so both sides are built and tested everywhere.
+            let platform = Platform::current();
             preset_app_kit::AppKit::<tauri::Wry>::new(&name)
                 .menu_config(menu::MENU_CONFIG)
                 .file_type(&format!("{name} project"), document::EXTENSION)
-                .commands(menu::commands())
+                .commands(menu::commands(platform))
                 .install::<document::DocumentHost>(app.handle())?;
             // The models folder, its downloads and the old-weights cleanup (Epic 17 story 2c).
             // In `setup`, not async code: the downloader is reqwest's blocking client.
-            models::install(app.handle())?;
+            models::install(app.handle(), platform)?;
             // The launch splash, after window-state has placed the (hidden) main window.
             preset_app_kit::splash::open(app.handle())?;
             // After the splash exists, so its line under the name ("Starting the image engine…") has

@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use preset_app_kit::models::{FileSpec, ModelSpec};
+use preset_app_kit::platform::{ai_available, Platform};
 use tauri::{AppHandle, Manager, Runtime};
 
 /// The models Oblique asks app-kit for. Each URL is pinned to the host repo's revision, never `main`.
@@ -59,18 +60,31 @@ pub const REGISTRY: &[ModelSpec] = &[
     },
 ];
 
+/// The models Oblique declares on `platform`: `REGISTRY` where AI runs, none where it doesn't, so
+/// app-kit never lists one or asks to download one (platform-support.md).
+pub fn registry(platform: Platform) -> &'static [ModelSpec] {
+    if ai_available(platform) {
+        REGISTRY
+    } else {
+        &[]
+    }
+}
+
 /// Declare the registry to app-kit: writes this app's `.users` file, sweeps stale `.part` files,
 /// manages the store and starts the `app-kit://models` event. Call it from the synchronous
 /// `setup` (the downloader is reqwest's blocking client, which panics on a tokio worker thread).
 ///
 /// The bundle id and the name come from the Tauri config, so they stay in `tauri.conf.json`.
-pub fn install<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn install<R: Runtime>(
+    app: &AppHandle<R>,
+    platform: Platform,
+) -> Result<(), Box<dyn std::error::Error>> {
     let config = app.config();
     let name = config
         .product_name
         .clone()
         .unwrap_or_else(|| app.package_info().name.clone());
-    preset_app_kit::models::install(app, &config.identifier, &name, REGISTRY)?;
+    preset_app_kit::models::install(app, &config.identifier, &name, registry(platform))?;
     remove_legacy_weights(&app.path().app_data_dir()?);
     Ok(())
 }
@@ -147,6 +161,13 @@ mod tests {
         assert!(REGISTRY[1].files[0].url.contains(
             "/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/"
         ));
+    }
+
+    #[test]
+    fn the_model_list_is_empty_where_ai_is_off_and_whole_where_it_is_on() {
+        assert_eq!(registry(Platform::MacOs).len(), REGISTRY.len());
+        assert!(registry(Platform::Windows).is_empty());
+        assert!(registry(Platform::Linux).is_empty());
     }
 
     #[test]

@@ -18,7 +18,14 @@
 //! **Open vs Import.** Open replaces the whole project (`.oblique` only); Import adds image
 //! nodes to the current one and never touches the project file.
 
+use preset_app_kit::platform::{ai_available, Platform};
 use preset_app_kit::{shortcut, Command, MenuName};
+
+/// The commands that run a model or an AI backend. A platform without AI does not declare them
+/// (`commands`), so the menu has no such item, not a disabled one (platform-support.md,
+/// decision 2). The Smart Select tool and the Draw Things settings are the webview's
+/// (`src/ai/availability.ts`); the depth map is the only one of these on the menu.
+pub const AI_COMMANDS: &[&str] = &["layer-create-depth-map"];
 
 /// app-kit's switches for its built-in items: every slot on.
 pub const MENU_CONFIG: &str = include_str!("../menu.toml");
@@ -80,8 +87,18 @@ fn toggle(id: &str, label: &str) -> Command {
     }
 }
 
-/// Every command Oblique adds to app-kit's, in menu order.
-pub fn commands() -> Vec<Command> {
+/// Every command Oblique adds to app-kit's, in menu order, for `platform`: without AI the
+/// `AI_COMMANDS` are left out and nothing else changes.
+pub fn commands(platform: Platform) -> Vec<Command> {
+    let ai = ai_available(platform);
+    all_commands()
+        .into_iter()
+        .filter(|c| ai || !AI_COMMANDS.contains(&c.id()))
+        .collect()
+}
+
+/// Every command Oblique has, AI or not.
+fn all_commands() -> Vec<Command> {
     let file = |id, label, section| item(id, label).menu(MenuName::File).section(section);
     let view = |id, label, section| item(id, label).menu(MenuName::View).section(section);
     let layer = |id, label, section| item(id, label).domain("Layer").section(section);
@@ -215,7 +232,7 @@ mod tests {
 
     #[test]
     fn no_two_commands_share_an_accelerator_or_an_id() {
-        let table = commands();
+        let table = commands(Platform::MacOs);
         let ids: Vec<&str> = table.iter().map(|c| c.id()).collect();
         for (n, id) in ids.iter().enumerate() {
             assert!(!ids[n + 1..].contains(id), "{id} twice");
@@ -291,7 +308,7 @@ mod tests {
 
     #[test]
     fn every_id_the_webview_binds_is_still_on_the_table() {
-        let table = commands();
+        let table = commands(Platform::MacOs);
         let ids: Vec<&str> = table.iter().map(|c| c.id()).collect();
         for id in [
             "file-import",
@@ -319,6 +336,49 @@ mod tests {
             "select-deselect",
         ] {
             assert!(ids.contains(&id), "{id} is gone");
+        }
+    }
+
+    fn ids(platform: Platform) -> Vec<String> {
+        commands(platform)
+            .iter()
+            .map(|c| c.id().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn with_ai_on_the_menu_has_the_depth_map() {
+        let mac = ids(Platform::MacOs);
+        for id in AI_COMMANDS {
+            assert!(mac.iter().any(|m| m == id), "{id} is missing with AI on");
+        }
+        assert_eq!(mac.len(), all_commands().len());
+    }
+
+    #[test]
+    fn with_ai_off_the_ai_items_are_gone_and_every_other_item_stays() {
+        let everything = ids(Platform::MacOs);
+        for platform in [Platform::Windows, Platform::Linux] {
+            let off = ids(platform);
+            for id in AI_COMMANDS {
+                assert!(!off.iter().any(|m| m == id), "{id} is on {platform:?}");
+            }
+            // The rest, in the same order.
+            let expected: Vec<&String> = everything
+                .iter()
+                .filter(|id| !AI_COMMANDS.contains(&id.as_str()))
+                .collect();
+            assert_eq!(off.iter().collect::<Vec<_>>(), expected);
+            assert!(off.iter().any(|id| id == "file-import"));
+            assert!(off.iter().any(|id| id == "type-convert-outlines"));
+        }
+    }
+
+    #[test]
+    fn every_ai_command_is_a_command_oblique_has() {
+        let everything = ids(Platform::MacOs);
+        for id in AI_COMMANDS {
+            assert!(everything.iter().any(|m| m == id), "{id} is not a command");
         }
     }
 }

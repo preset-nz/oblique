@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "3fd49eca02c153b6b1be24d4c5146421844a169a2288dd39474b1c4f2c0419eb"
+sha256 = "f0f997b426f035776561b8847fad307919a5ea32a34017fbf7f911f0749cf053"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -48,7 +48,7 @@ sha256 = "2cda024490061ddeb2cc5cf37c7df6c61c1ba9a1c24bc7f4458fe36a482eb940"
 [[inputs]]
 path = "pnpm-lock.yaml"
 ecosystem = "pnpm"
-sha256 = "9468d68e3c1b8c943655f85a059f6da6c6bb9dab8bf5950f8446245d2da6a3ab"
+sha256 = "16ee60d030a5a93a20c46fde6173a1524d1c307cbc5b38e8789524a5f838fb11"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.lock"
@@ -66,7 +66,7 @@ sha256 = "8f7d8e5748f551da736c7f3d7222c5862651abfb333350623ffdccae71b5be68"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "ef8b2380450359bad4d2ce9077aa3ee643a553875a61b24227ed03b46d89a4ae"
+sha256 = "37906502886ddcbe7dffae9dde02cb9d1faaeeedb8abd82a208ca148d18cc2a2"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2567,7 +2567,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "preset-app-kit"
-version = "0.1.7"
+version = "0.1.8"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -4799,7 +4799,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "pnpm"
 name = "@preset.nz/app-kit"
-version = "0.1.7"
+version = "0.1.8"
 source = "registry"
 declared = "MIT"
 scope = "shipped"

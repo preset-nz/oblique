@@ -22,13 +22,15 @@ the maths.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import onnxruntime as ort
 from PIL import Image
 
-from ml.session import MANIFEST_FILENAME, ModelNotInstalled
+from ml.session import MANIFEST_FILENAME, ModelNotInstalled, _onnxruntime
+
+if TYPE_CHECKING:
+    import onnxruntime as ort
 
 # The model's id in app-kit's registry (`src-tauri/src/models.rs`) and the file it installs.
 MODEL_ID = "depth_anything_v2_small"
@@ -61,7 +63,7 @@ def load_session(
     sess_options: ort.SessionOptions | None = None,
 ) -> ort.InferenceSession:
     """A new session. `providers` defaults to the CPU provider; entries may be `(name, options)`."""
-    return ort.InferenceSession(
+    return _onnxruntime().InferenceSession(
         str(model_path),
         sess_options=sess_options,
         providers=providers or _PROVIDERS,
