@@ -1,3 +1,30 @@
+## 0.2.3 (2026-12-07)
+
+### Features
+
+- put layers on the left and properties on the right
+- add jpeg_corrupt, an infection that eats the file
+- add a 16:5 aspect preset
+- let jpeg_corrupt show only the damage, or the colonies
+- add the oblique-render compositor crate on wgpu
+- fill paths, masks and text in Rust on tiny-skia
+- decode and resize images in Rust, matching the webview
+- speak the sidecar's frame protocol from Rust
+- cook every layer of a document in Rust, without the app
+- open on the launch splash
+- leave the AI out where the platform has none
+
+### Fixes
+
+- keep text and vector layers whole past the page edge
+- keep locked layers in place on a page resize
+- restore the window's size and place on relaunch
+- modifier field labels keep their inherited line height
+- facets 0.3.2, field labels keep their line height
+- report no backend instead of panicking off macOS
+- fill with exact-area coverage so text keeps its weight
+- app-kit 0.1.7, the splash shows after a full-screen quit
+
 ## 0.2.2 (2026-11-12)
 
 ### Features
