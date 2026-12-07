@@ -18,6 +18,7 @@ docs/gen/target
 
 # Generated at package time (Epic 14 friends build) — see justfile `package` recipe
 /dist-friends-build/
+/dist-windows/
 
 # Editor directories and files
 .vscode/*
