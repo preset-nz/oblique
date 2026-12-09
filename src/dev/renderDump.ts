@@ -380,7 +380,14 @@ function imageFiles(scene: Scene): Map<string, Uint8Array> {
   const missing: string[] = [];
   for (const n of scene.nodes) {
     // a locked layer isn't cooked at WORKING: the compositor draws its bake
-    if (!isPixelNode(n) || !n.visible || n.state === 'locked' || sources.isSourceMissing(n.id)) {
+    // a generator layer draws its own pixels: no source, so no downscale to have recorded
+    if (
+      !isPixelNode(n) ||
+      n.generator ||
+      !n.visible ||
+      n.state === 'locked' ||
+      sources.isSourceMissing(n.id)
+    ) {
       continue;
     }
     // a cooked layer's WORKING draw: the source at half its document size

@@ -17,7 +17,7 @@ import {
   resolvedMaskInput,
 } from '@/scene/maskInputs';
 import { textCookKey } from '@/scene/textGeometryCache';
-import type { MaskRef, PixelNode, SceneNode, TextNode, VectorNode } from '@/scene/types';
+import type { MaskRef, Modifier, PixelNode, SceneNode, TextNode, VectorNode } from '@/scene/types';
 import type { OpDescriptor } from '@/sidecar/opsCache';
 
 export {
@@ -68,13 +68,28 @@ export function sourceKeyFor(
   pixelSource: ImageBitmap | undefined,
   documentSize: [number, number],
 ): ImageBitmap | string | undefined {
+  // A generator layer starts from a transparent page whose size is in the descriptor's own
+  // width and height; the generator itself is the stack's first step (`stackOf`).
+  if (node.type === 'pixel' && node.generator) return 'generator';
   if (node.type === 'pixel') return pixelSource;
   if (node.type === 'text') return textCookKey(node) + JSON.stringify({ documentSize });
   return JSON.stringify({ paths: node.paths, fillRule: node.fillRule, documentSize });
 }
 
 /**
- * One descriptor string per ENABLED modifier, in stack order — exactly the
+ * What a cook runs over the source, in order: a generator layer's generator first (it is cooked
+ * as the stack's first step: transparent page in, drawn page out), then the enabled modifiers.
+ * The 1:1 invariant between this list, `descriptorsFor` and the `CookModifier`s holds over it.
+ */
+export function stackOf(node: PixelNode | VectorNode | TextNode): Modifier[] {
+  const enabled = node.modifiers.filter((m) => m.enabled);
+  if (node.type !== 'pixel' || !node.generator) return enabled;
+  const { id, op, params } = node.generator;
+  return [{ id, type: op, enabled: true, params }, ...enabled];
+}
+
+/**
+ * One descriptor string per step of `stackOf` (the generator, then every ENABLED modifier), in stack order — exactly the
  * modifiers `buildCookModifiers` turns into `CookModifier`s (1:1, same order).
  * Document-space: the scene's `Modifier`, not the factor-scaled run params.
  *
@@ -101,40 +116,38 @@ export function descriptorsFor(
 ): string[] {
   const ops = new Map(deps.getOps().map((o) => [o.name, o]));
   const extent = extentFor(node, deps);
-  return node.modifiers
-    .filter((m) => m.enabled)
-    .map((m) => {
-      const mask = resolvedMaskInput(m.maskId, deps.getMaskRef, deps.getNode, rasterKey);
-      // a driver (Epic 27) is read like a pixel mask: its numbers, its layer's inputs, the raster
-      const driver = resolvedDriverInput(m.driver, deps.getMaskRef, deps.getNode, rasterKey);
-      const op = ops.get(m.type);
-      return JSON.stringify({
-        modifier: m,
-        mask,
-        driver,
-        maskFrame:
-          mask === null && driver === null
-            ? undefined
-            : {
-                documentSize: deps.getDocumentSize(),
-                extent,
-                consumerTransform2d: hasDocumentPinnedMask([m], deps.getMaskRef)
-                  ? (node.transform2d ?? null)
-                  : undefined,
-              },
-        op: op
-          ? {
-              backend: op.backend,
-              spatial: op.params.filter((p) => p.scale === 'spatial').map((p) => p.name),
-              // which drivers the op offers decides whether a driver's plane is sent at all
-              drivers: op.drivers?.length ? op.drivers.map((d) => d.kind) : undefined,
-              // an op that draws a histogram of its input: a stored prefix past it was built
-              // without asking (registry not answered yet), so it must not stand in for a cook
-              histogram: op.histogram ? true : undefined,
-            }
-          : null,
-      });
+  return stackOf(node).map((m) => {
+    const mask = resolvedMaskInput(m.maskId, deps.getMaskRef, deps.getNode, rasterKey);
+    // a driver (Epic 27) is read like a pixel mask: its numbers, its layer's inputs, the raster
+    const driver = resolvedDriverInput(m.driver, deps.getMaskRef, deps.getNode, rasterKey);
+    const op = ops.get(m.type);
+    return JSON.stringify({
+      modifier: m,
+      mask,
+      driver,
+      maskFrame:
+        mask === null && driver === null
+          ? undefined
+          : {
+              documentSize: deps.getDocumentSize(),
+              extent,
+              consumerTransform2d: hasDocumentPinnedMask([m], deps.getMaskRef)
+                ? (node.transform2d ?? null)
+                : undefined,
+            },
+      op: op
+        ? {
+            backend: op.backend,
+            spatial: op.params.filter((p) => p.scale === 'spatial').map((p) => p.name),
+            // which drivers the op offers decides whether a driver's plane is sent at all
+            drivers: op.drivers?.length ? op.drivers.map((d) => d.kind) : undefined,
+            // an op that draws a histogram of its input: a stored prefix past it was built
+            // without asking (registry not answered yet), so it must not stand in for a cook
+            histogram: op.histogram ? true : undefined,
+          }
+        : null,
     });
+  });
 }
 
 /** `a` is a prefix of (or equal to) `b`. The empty list is a prefix of everything. */

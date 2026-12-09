@@ -49,6 +49,10 @@ title: Oblique nodes
 | ![Grain](img/grain-thumb.webp) | [Grain](op.grain.md) | Seeded, chunky film-grain noise added to the RGB channels. |
 | ![Dye Transfer](img/technicolor-thumb.webp) | [Dye Transfer](op.technicolor.md) | Dye-transfer colour from old three-strip and two-strip film: saturated reds, teal-cyans and slightly unreal skin, with the colour records printed a touch out of register. |
 
+## Generate
+
+- [Solid Colour](op.solid.md): A page of one colour at one opacity. A layer's source, reached from Layer, Add.
+
 ## Layer
 
 - [Pixel layer](pixel.md): A picture, such as a photo you've opened.

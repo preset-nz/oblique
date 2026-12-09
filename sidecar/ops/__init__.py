@@ -219,6 +219,9 @@ CATEGORIES: tuple[Category, ...] = (
     Category("film", "Film"),
     Category("distort", "Distort"),
     Category("edges", "Edges"),
+    # Generators (Epic 30): an op that draws a layer's source rather than changing pixels. The
+    # Add modifier picker leaves it out; Layer > Add offers it.
+    Category("generate", "Generate"),
 )
 CATEGORY_IDS: frozenset[str] = frozenset(c.id for c in CATEGORIES)
 
@@ -488,6 +491,7 @@ from ops import levels as _levels  # noqa: F401
 from ops import pixelate as _pixelate  # noqa: F401
 from ops import recolour as _recolour  # noqa: F401
 from ops import smear as _smear  # noqa: F401
+from ops import solid as _solid  # noqa: F401
 from ops import technicolor as _technicolor  # noqa: F401
 from ops import threshold as _threshold  # noqa: F401
 from ops import xerox as _xerox  # noqa: F401

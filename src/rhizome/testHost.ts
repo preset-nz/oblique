@@ -379,6 +379,7 @@ export class FakeHost implements RhizomeBackend {
             p.id as string,
             p.modifierIds as string[],
             p.maskIds as (string | null)[],
+            p.generatorId as string | undefined,
           ),
         );
       case 'modifier.add':
@@ -538,7 +539,13 @@ export class FakeHost implements RhizomeBackend {
           const from = val(doc, 'documentSize') as [number, number];
           const to = p.size as [number, number];
           this.setValue(doc, 'documentSize', to);
-          if (from[0] !== to[0] || from[1] !== to[1]) this.resized?.(this.rows, from, to);
+          if (from[0] !== to[0] || from[1] !== to[1]) {
+            // a generator layer's page is the document's: its size follows (Rust's set_document_size)
+            for (const r of this.rows.values()) {
+              if (r.type === 'pixel' && r.refs?.generator) this.setValue(r, 'sourceSize', to);
+            }
+            this.resized?.(this.rows, from, to);
+          }
         });
       case 'document.set_background': {
         const doc = this.at('/document/document');
@@ -654,6 +661,7 @@ export class FakeHost implements RhizomeBackend {
     id: string,
     modifierIds: string[],
     maskIds: (string | null)[],
+    generatorId?: string,
   ): void {
     const src = this.at(path);
     const stack = this.layerStack(path);
@@ -695,6 +703,19 @@ export class FakeHost implements RhizomeBackend {
       return mc;
     });
     if (copies.length > 0) copy.orders = { modifiers: copies.map((m) => m.id) };
+    // a generator layer: its generator child is copied under the id the payload gave, and the
+    // copy's `generator` reference points at it (Rust refuses a duplicate that comes with none)
+    const generatorRef = src.refs?.generator?.node;
+    if (generatorRef) {
+      if (!generatorId) throw new Error(`${src.path}: a generator layer came with no generatorId`);
+      const gc = clone(this.rows.get(generatorRef) as Row);
+      gc.name = generatorId;
+      gc.id = `row:modifier:${id}:${generatorId}`;
+      gc.path = `${copy.path}/${generatorId}`;
+      gc.parent = copyId;
+      copy.refs = { ...copy.refs, generator: { node: gc.id } };
+      this.rows.set(gc.id, gc);
+    }
     this.rows.set(copy.id, copy);
     for (const m of copies) this.rows.set(m.id, m);
     stack.splice(stack.indexOf(src.id), 0, copyId);

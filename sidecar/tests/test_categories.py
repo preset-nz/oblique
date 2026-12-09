@@ -35,6 +35,7 @@ def test_categories_are_declared_in_picker_order_with_capitalised_labels():
         ("film", "Film"),
         ("distort", "Distort"),
         ("edges", "Edges"),
+        ("generate", "Generate"),
     ]
 
 
@@ -45,6 +46,7 @@ def test_decided_assignments():
         "film": "bloom film_burn film_stock grain technicolor",
         "distort": "gaussian_blur jpeg_corrupt pixelate smear",
         "edges": "dilate erode edge_noise",
+        "generate": "solid",
     }
     for category, names in expected.items():
         for name in names.split():
@@ -78,6 +80,7 @@ def test_list_ops_carries_each_ops_category_and_the_ordered_category_list():
         {"id": "film", "label": "Film"},
         {"id": "distort", "label": "Distort"},
         {"id": "edges", "label": "Edges"},
+        {"id": "generate", "label": "Generate"},
     ]
 
 

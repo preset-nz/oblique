@@ -1,7 +1,9 @@
+import { PropertyPanel } from '@preset.nz/facets';
 import { Icons } from '@preset.nz/ux-kit';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { useEffect, useRef, useState } from 'react';
 import { stackControlsDisabled } from '@/panels/stack/lockUi';
+import { generatorScopeKey } from '@/panels/stack/modifierScope';
 import { tauriImportDeps } from '@/project/import';
 import { replaceImageDialog } from '@/project/io';
 import { useProjectMetaStore } from '@/project/projectMeta';
@@ -9,6 +11,7 @@ import { resolveSourcePath } from '@/project/resolvePath';
 import { replacePixelSource } from '@/scene/replaceSource';
 import { type SourceMissingReason, useSourceMissingStore } from '@/scene/sources';
 import type { PixelNode } from '@/scene/types';
+import { opLabel, useOpsCacheStore } from '@/sidecar/opsCache';
 import { useImageSectionStore } from './imageSectionCollapse';
 
 const STRATA_REFUSAL = "Strata references aren't supported yet";
@@ -36,6 +39,53 @@ function missingText(reason: SourceMissingReason): string {
  * it inert, like the Text section.
  */
 export function ImageInspector({ node }: { node: PixelNode }) {
+  return node.generator ? <GeneratorInspector node={node} /> : <FileInspector node={node} />;
+}
+
+/**
+ * A generator layer's source (Epic 30): where a picture layer shows its file, the op's own
+ * fields, headed by the op's name ("Solid Colour"). The fields are the op's modifier fields
+ * (`generator:<op>` scope, `panels/stack/modifierScope.ts`), so a drag is one undo step as it is
+ * in the stack. No path, Browse… or Reveal: there is no file.
+ */
+function GeneratorInspector({ node }: { node: PixelNode }) {
+  const locked = stackControlsDisabled(node);
+  const collapsed = useImageSectionStore((s) => s.collapsed);
+  const toggle = useImageSectionStore((s) => s.toggle);
+  const generator = node.generator;
+  const descriptor = useOpsCacheStore((s) => s.ops.find((o) => o.name === generator?.op));
+  if (!generator) return null;
+  const heading = descriptor ? opLabel(descriptor) : generator.op;
+  return (
+    <div className="rounded border border-neutral-800 bg-neutral-900/40">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? `Expand ${heading}` : `Collapse ${heading}`}
+        className="flex w-full items-center gap-1 px-3 pt-2 pb-1 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-neutral-200"
+      >
+        {collapsed ? <Icons.CaretRightIcon size={14} /> : <Icons.CaretDownIcon size={14} />}
+        {heading}
+      </button>
+      {!collapsed && (
+        <PropertyPanel
+          scopeKey={generatorScopeKey(generator.op)}
+          selection={{ nodeId: node.id, modId: generator.id }}
+          ctx={null} // no cooked extras to draw (levels' histogram is a modifier's)
+          readOnly={locked}
+          emptyState={
+            <div className="px-3 pb-3 text-xs text-neutral-500">
+              Unknown op "{generator.op}" — sidecar hasn't reported its params yet.
+            </div>
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+function FileInspector({ node }: { node: PixelNode }) {
   const locked = stackControlsDisabled(node);
   const collapsed = useImageSectionStore((s) => s.collapsed);
   const toggle = useImageSectionStore((s) => s.toggle);

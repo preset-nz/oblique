@@ -22,6 +22,8 @@ export const ON_RHIZOME = [
   'setDocumentSize',
   'addPixelNode',
   'addVectorNode',
+  'addGeneratorLayer',
+  'setGeneratorParam',
   'addTextNode',
   'setTextProps',
   'setPixelSource',

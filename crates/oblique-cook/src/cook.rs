@@ -256,6 +256,29 @@ struct Run<'a> {
     cooked: HashMap<(String, Level), Arc<Placed>>,
 }
 
+/// A modifier's stored params for the request: a `spatial` param is multiplied by the level's
+/// factor (`buildCookModifiers`). An op the catalogue lacks is sent unscaled.
+fn scaled_params(
+    descriptor: Option<&Op>,
+    params: &[(String, Json)],
+    factor: f64,
+) -> Map<String, Json> {
+    let mut out = Map::new();
+    for (k, v) in params {
+        let spatial = descriptor.is_some_and(|d| {
+            d.params
+                .iter()
+                .any(|p| p.name == *k && p.scale.as_deref() == Some("spatial"))
+        });
+        let v = match (spatial, v.as_f64()) {
+            (true, Some(n)) if v.is_number() => js_number(n * factor),
+            _ => v.clone(),
+        };
+        out.insert(k.clone(), v);
+    }
+    out
+}
+
 /// Source size x factor, rounded half up, at least 1 px a side (`computeTargetSize`).
 fn target_size(w: f64, h: f64, factor: f64) -> (u32, u32) {
     let side = |v: f64| (v * factor + 0.5).floor().max(1.0) as u32;
@@ -499,8 +522,38 @@ impl Run<'_> {
         };
         let (width, height) = target_size(rect.w, rect.h, factor);
 
+        let timeout = if level == Level::Baked {
+            BAKED_TIMEOUT
+        } else {
+            REQUEST_TIMEOUT
+        };
+
         // source pixels
         let mut bytes = match &layer.kind {
+            // a generator layer: a transparent page the generator draws on, before the stack
+            Kind::Pixel {
+                generator: Some(g), ..
+            } => {
+                let blank = vec![0u8; width as usize * height as usize * 4];
+                let descriptor = self.op(&g.op).cloned();
+                let backend = descriptor
+                    .as_ref()
+                    .map_or_else(|| "python".to_string(), |d| d.backend.clone());
+                if backend == "rust" {
+                    return Err(CookError::RustOp {
+                        label: layer.label.clone(),
+                        op: g.op.clone(),
+                    });
+                }
+                let run = vec![CookMod {
+                    op: g.op.clone(),
+                    backend,
+                    params: scaled_params(descriptor.as_ref(), &g.params, factor),
+                    mask: None,
+                    driver: None,
+                }];
+                self.send_run(&layer.id, width, height, run, blank, timeout)?
+            }
             Kind::Pixel { source, .. } => {
                 let picture = self.picture(&layer.label, source)?;
                 resize(&picture, width, height).data
@@ -604,22 +657,10 @@ impl Run<'_> {
                     .map(|plane| (drv.kind.clone(), plane)),
                 _ => None,
             };
-            let mut params = Map::new();
-            for (k, v) in &m.params {
-                let spatial = d
-                    .params
-                    .iter()
-                    .any(|p| p.name == *k && p.scale.as_deref() == Some("spatial"));
-                let v = match (spatial, v.as_f64()) {
-                    (true, Some(n)) if v.is_number() => js_number(n * factor),
-                    _ => v.clone(),
-                };
-                params.insert(k.clone(), v);
-            }
             mods.push(CookMod {
                 op: m.op.clone(),
                 backend,
-                params,
+                params: scaled_params(Some(&d), &m.params, factor),
                 mask,
                 driver,
             });
@@ -641,11 +682,6 @@ impl Run<'_> {
                 });
             }
         }
-        let timeout = if level == Level::Baked {
-            BAKED_TIMEOUT
-        } else {
-            REQUEST_TIMEOUT
-        };
         for run in runs {
             bytes = self.send_run(&layer.id, width, height, run, bytes, timeout)?;
         }

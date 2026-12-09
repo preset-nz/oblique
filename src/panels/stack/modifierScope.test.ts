@@ -19,6 +19,7 @@ import {
   valueFromCurve,
 } from './modifierFieldRenderers';
 import {
+  buildGeneratorScope,
   buildModifierScope,
   type CurveValue,
   type ModifierCurveFieldDef,
@@ -819,5 +820,60 @@ describe('levels curve helpers', () => {
         expect(levelsLine(x, curve)).toBeCloseTo(expected, 12);
       }
     }
+  });
+});
+
+describe('the generator scope (Epic 30)', () => {
+  const SOLID: OpDescriptor = {
+    name: 'solid',
+    backend: 'python',
+    category: 'generate',
+    params: [
+      { name: 'colour', type: 'color', default: '#000000', scale: 'none' },
+      { name: 'opacity', type: 'float', default: 1, min: 0, max: 1, step: 0.01, scale: 'none' },
+    ],
+  };
+
+  function withGenerator(): void {
+    useSceneStore.setState({
+      scene: {
+        ...useSceneStore.getState().scene,
+        nodes: [
+          pixelNode('s', {
+            sourcePath: '',
+            generator: { id: 'g1', op: 'solid', params: { opacity: 0.5 } },
+          }),
+        ],
+      },
+    });
+  }
+
+  it('has the op fields, the same schema as its modifier scope', () => {
+    expect(buildGeneratorScope(SOLID).schema).toEqual(buildModifierScope(SOLID).schema);
+  });
+
+  it('reads the generator params over the spec defaults', () => {
+    withGenerator();
+    const scope = buildGeneratorScope(SOLID);
+    expect(scope.read({ nodeId: 's', modId: 'g1' }, null)).toEqual({
+      colour: '#000000',
+      opacity: 0.5,
+    });
+    // not the generator's id: nothing stored, the defaults
+    expect(scope.read({ nodeId: 's', modId: 'other' }, null)).toEqual({
+      colour: '#000000',
+      opacity: 1,
+    });
+  });
+
+  it('writes through setGeneratorParam, not a modifier', () => {
+    withGenerator();
+    const setGeneratorParam = vi.spyOn(useSceneStore.getState(), 'setGeneratorParam');
+    const setModifierParam = vi.spyOn(useSceneStore.getState(), 'setModifierParam');
+    buildGeneratorScope(SOLID).write?.('colour', '#ff0000', { nodeId: 's', modId: 'g1' }, null);
+    expect(setGeneratorParam).toHaveBeenCalledWith('s', 'colour', '#ff0000');
+    expect(setModifierParam).not.toHaveBeenCalled();
+    setGeneratorParam.mockRestore();
+    setModifierParam.mockRestore();
   });
 });

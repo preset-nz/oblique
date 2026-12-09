@@ -210,7 +210,7 @@ export async function recheckRelativeSources(
 ): Promise<void> {
   const scene = useSceneStore.getState().scene;
   for (const node of scene.nodes) {
-    if (!isPixelNode(node) || !isRelativeSourcePath(node.sourcePath)) continue;
+    if (!isPixelNode(node) || node.generator || !isRelativeSourcePath(node.sourcePath)) continue;
     const before = resolveSourcePath(node.sourcePath, previousPath);
     const after = resolveSourcePath(node.sourcePath, newPath);
     if (JSON.stringify(before) === JSON.stringify(after)) continue;
@@ -463,7 +463,7 @@ export async function replaceImageDialog(
   deps: ImportDeps = tauriImportDeps,
 ): Promise<ReplaceSourceResult | null> {
   const node = useSceneStore.getState().scene.nodes.find((n) => n.id === nodeId);
-  if (!node || !isPixelNode(node)) return null;
+  if (!node || !isPixelNode(node) || node.generator) return null; // a generator has no file
   const resolved = resolveSourcePath(node.sourcePath, useProjectMetaStore.getState().path);
   const folder =
     resolved.kind === 'file' && !sources.isSourceMissing(nodeId)

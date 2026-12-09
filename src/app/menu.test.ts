@@ -12,7 +12,7 @@ const rust = readFileSync(new URL('../../src-tauri/src/menu.rs', import.meta.url
 
 /** The ids `commands()` declares: `file("file-new", …)`, `item("edit-duplicate", …)` and so on. */
 const declared = [
-  ...rust.matchAll(/\b(?:file|view|layer|text|select|item|toggle)\(\s*"([a-z0-9.-]+)"/g),
+  ...rust.matchAll(/\b(?:file|view|layer|text|select|item|toggle)\(\s*"([a-z0-9.:-]+)"/g),
 ].map((m) => m[1]);
 
 /** Items app-kit builds itself: Settings…, Undo and Redo (File's are below). */
@@ -25,6 +25,7 @@ const state = {
   aiAvailable: true,
   depthSource: false,
   replaceableImage: false,
+  generators: ['solid'] as readonly string[],
   savableSelection: false,
   deselectable: false,
   snapToLayers: true,
@@ -97,6 +98,32 @@ describe('the state the menu shows', () => {
     expect(menuBindings({ ...state, replaceableImage: true })['layer-replace-image'].enabled).toBe(
       true,
     );
+  });
+
+  it('enables Layer > Add > Solid Colour once the sidecar has reported the op, with no chord', () => {
+    expect(menuBindings({ ...state, generators: [] })['layer.add:solid'].enabled).toBe(false);
+    expect(menuBindings({ ...state, generators: ['solid'] })['layer.add:solid'].enabled).toBe(true);
+    expect(rust).not.toMatch(/"layer\.add:solid",\s*"CmdOrCtrl/);
+  });
+
+  it('Layer > Add > Solid Colour adds the layer on top, selected, through the store action', async () => {
+    const { useSceneStore } = await import('@/scene/store');
+    const { useSelectionStore } = await import('@/scene/selection');
+    const { useOpsCacheStore } = await import('@/sidecar/opsCache');
+    useSceneStore.getState().resetScene();
+    useOpsCacheStore.getState().setOps([
+      {
+        name: 'solid',
+        label: 'Solid Colour',
+        backend: 'python',
+        category: 'generate',
+        params: [{ name: 'colour', type: 'color', default: '#000000', scale: 'none' }],
+      },
+    ]);
+    menuBindings(state)['layer.add:solid'].run?.();
+    const [top] = useSceneStore.getState().scene.nodes;
+    expect(top.label).toBe('Solid Colour');
+    expect(useSelectionStore.getState().selection).toEqual({ kind: 'node', nodeId: top.id });
   });
 
   it('enables Select > Save Selection only while a finished marquee is up, with no chord', () => {

@@ -132,18 +132,25 @@ fn all_commands() -> Vec<Command> {
         toggle("view-selection-fill", "Show Selection Fill")
             .menu(MenuName::View)
             .section(3),
-        layer("layer-forward", "Bring Forward", 0),
-        layer("layer-backward", "Send Backward", 0),
-        layer("layer-front", "Bring to Front", 1),
-        layer("layer-back", "Send to Back", 1),
+        // Epic 30: Add ▸ leads the Layer menu (menu standard §3), its items the generators, as
+        // `<collection>.add:<kind>` named without a verb. A static list for now: the kind is the
+        // op's name, and the webview enables the item once the sidecar has reported the op
+        // (`useMenuCommands`). No accelerator.
+        layer("layer.add:solid", "Solid Colour", 0)
+            .submenu("Add")
+            .disabled(),
+        layer("layer-forward", "Bring Forward", 1),
+        layer("layer-backward", "Send Backward", 1),
+        layer("layer-front", "Bring to Front", 2),
+        layer("layer-back", "Send to Back", 2),
         // Image-source.md: an infrequent action, no accelerator. Enabled only while an
         // unlocked image layer is selected; the webview says when (`useMenuSync`).
-        layer("layer-replace-image", "Replace Image…", 2).disabled(),
+        layer("layer-replace-image", "Replace Image…", 3).disabled(),
         // Epic 17 story 5: a layer from the selected layer, so no accelerator. Enabled while a
         // layer that cooks is selected and the sidecar is up; the webview says when
         // (`useMenuCommands`). 8-bit only: the 16-bit writer waits in the sidecar for the `data`
         // layer type (architecture.md, reserved), the first thing that could use the extra bits.
-        layer("layer-create-depth-map", "Create Depth Map", 3).disabled(),
+        layer("layer-create-depth-map", "Create Depth Map", 4).disabled(),
         // Epic 20: Replace Font… (story 6) and Convert to Outlines (story 7).
         text("type-replace-font", "Replace Font…"),
         text("type-convert-outlines", "Convert to Outlines"),
@@ -324,6 +331,7 @@ mod tests {
             "view-selection-fill",
             "view-left-panel",
             "view-right-panel",
+            "layer.add:solid",
             "layer-forward",
             "layer-backward",
             "layer-front",

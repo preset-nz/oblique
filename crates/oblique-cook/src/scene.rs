@@ -17,10 +17,13 @@ use crate::CookError;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// A picture: the file it is read from, as stored (resolved against the project's folder),
-    /// and its size in px.
+    /// and its size in px; or a generator's page.
     Pixel {
         source: String,
         source_size: [f64; 2],
+        /// A generator layer's source (Epic 30): an op that draws the page instead of a file.
+        /// It is cooked before the layer's modifiers and is not one of them. `source` is empty.
+        generator: Option<Modifier>,
     },
     Vector {
         paths: Vec<VectorPath>,
@@ -316,6 +319,7 @@ fn layer_of(n: &Node<'_>) -> Result<Layer, CookError> {
                 .and_then(|r| r.file.clone())
                 .unwrap_or_default(),
             source_size: vec2(n, "sourceSize").unwrap_or([0.0, 0.0]),
+            generator: n.resolve("generator").map(|g| modifier_of(&g)),
         },
         "vector" => Kind::Vector {
             paths: shaped(n, "paths")

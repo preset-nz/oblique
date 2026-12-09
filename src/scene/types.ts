@@ -168,14 +168,34 @@ export interface SceneNode {
   // NOTE: caches are NOT here — see cache.ts. Scene stays JSON-serialisable.
 }
 
+/**
+ * A generator layer's source (Epic 30): an op that draws the page instead of a file. It is a
+ * child of the layer in the tree, but not one of its `modifiers`: the cook runs it first, on a
+ * transparent page, and the modifiers act on what it drew. Params as a modifier's are.
+ */
+export interface PixelGenerator {
+  id: string;
+  op: string; // op name from sidecar list_ops, category `generate`
+  params: Record<string, number | string | boolean>;
+}
+
 export interface PixelNode extends SceneNode {
   type: 'pixel';
   sourcePath: string; // as typed: absolute (`/…`) or relative to the saved .oblique's folder; resolve via project/resolvePath.ts; bytes re-decoded on load
   sourceSize: [number, number]; // document-space dimensions
+  /** Set on a generator layer: `sourcePath` is then `''` and `sourceSize` follows the page. */
+  generator?: PixelGenerator;
 }
 
 export function isPixelNode(node: SceneNode): node is PixelNode {
   return node.type === 'pixel';
+}
+
+/** A pixel layer whose source is an op, not a file (nothing to decode, nothing to go missing). */
+export function isGeneratorNode(
+  node: SceneNode,
+): node is PixelNode & { generator: PixelGenerator } {
+  return isPixelNode(node) && node.generator !== undefined;
 }
 
 /**

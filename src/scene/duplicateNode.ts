@@ -24,7 +24,9 @@ export async function duplicateNode(nodeId: string, deps: ImportDeps): Promise<s
 
   let bitmap: ImageBitmap | null = null;
   let missingReason: sources.SourceMissingReason = 'not-found';
-  if (isPixelNode(node)) {
+  // a generator layer has no file: the copy draws its own generator, so nothing to decode
+  const filed = isPixelNode(node) && !node.generator;
+  if (filed) {
     // Through the shared resolver (image-source.md). A file moved/deleted since
     // import still duplicates (re-hydration contract, pixel-node-import.md) —
     // the copy gets the striped placeholder.
@@ -45,7 +47,7 @@ export async function duplicateNode(nodeId: string, deps: ImportDeps): Promise<s
   }
 
   // No await between the store action and the source registration.
-  if (isPixelNode(node)) {
+  if (filed) {
     if (bitmap) {
       sources.set(newId, bitmap);
       sources.useSourceMissingStore.getState().clear(newId);
