@@ -3140,12 +3140,13 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "preset-app-kit"
-version = "0.1.8"
+version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a45af1e93a84b5f55aa4fc6f19b38068dc6c321df23e31bcb65878ab0493a84"
+checksum = "79efea3d6b0890b4a29c5f26ae91aad607dfc8be234112580c41a42e14a0fa7d"
 dependencies = [
  "objc2",
  "objc2-app-kit",
+ "objc2-foundation",
  "reqwest",
  "serde",
  "serde_json",
