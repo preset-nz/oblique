@@ -22,6 +22,8 @@
 //! - `layers-left`: thirty layers, with the layer list on the left and the properties on the right
 //!   (Epic 04, layers-left).
 //! - `jpeg-corrupt`: an infection that only grows as Progress rises, with its damage or its map on a layer of its own (Epic 28, jpeg-corrupt, jpeg-corrupt-show).
+//! - `solid-colour`: Layer > Add > Solid Colour, a layer whose source is an op and not a file (Epic 30,
+//!   solid-colour).
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -839,6 +841,124 @@ fn jpeg_corrupt_fixture() {
     );
 }
 
+// ---- solid colour ----
+
+const SOLID_COLOUR_NOTES: &str = "\
+Solid Colour window check (Epic 30, solid-colour). `just fixtures solid-colour` writes this file again.
+
+0. Open a fresh copy (`just window-check solid-colour`). A 640 x 480 page with Photo, and above it Blue wash: a Solid Colour layer (blue, opacity 0.6) with an Invert modifier, hidden.
+a. Layer > Add > Solid Colour: a black layer the size of the page appears on top and is selected; the right panel shows Solid Colour with Colour and Opacity. One undo removes it whole; redo brings it back.
+b. Drag the Colour and the Opacity: the page redraws as you go, and one undo takes back each drag whole. Put it back to black, opacity 1.
+c. Give the new layer an Invert modifier: the layer turns white (the modifier works on the generated pixels).
+d. Add Modifier on any layer: Solid Colour is not in the list.
+e. Show Blue wash. It covers Photo with a translucent blue; its Invert flips it. Duplicate it, then change the copy's colour: Blue wash is unchanged.
+f. Select Photo, give it an Invert modifier, then set its mask to Mask from layer and pick the new black solid: Photo's effect is hidden everywhere. Change the solid to white: it shows everywhere. Set the solid's opacity to 0 with the mask reading Alpha: hidden again. Remove the mask and the Invert.
+g. File > Document Settings…: change the page size. Every Solid Colour layer is still the size of the page, with its colour.
+h. Save, close and reopen the file: the layers and their values are as they were, and there is no missing-file warning anywhere. Layer > Replace Image… is greyed for a Solid Colour layer.
+i. File > Export PNG, then `oblique render` the saved file: the two agree.";
+
+fn solid_colour_catalogue() -> Catalogue {
+    let param = |name: &str, label: &str, kind: &str, default: Json, range: Option<(f64, f64)>| {
+        OpParam {
+            name: name.into(),
+            label: Some(label.into()),
+            description: None,
+            kind: kind.into(),
+            default,
+            min: range.map(|r| r.0),
+            max: range.map(|r| r.1),
+            choices: vec![],
+            choice_labels: Default::default(),
+            scale: Some("none".into()),
+        }
+    };
+    Catalogue(vec![
+        Op {
+            name: "solid".into(),
+            label: Some("Solid Colour".into()),
+            description: None,
+            category: Some("generate".into()),
+            drivers: vec![],
+            params: vec![
+                param("colour", "Colour", "color", json!("#000000"), None),
+                param("opacity", "Opacity", "float", json!(1.0), Some((0.0, 1.0))),
+            ],
+            backend: "python".to_string(),
+        },
+        Op {
+            name: "invert".into(),
+            label: Some("Invert".into()),
+            description: None,
+            category: Some("colour".into()),
+            drivers: vec![],
+            params: vec![],
+            backend: "python".to_string(),
+        },
+    ])
+}
+
+fn solid_colour_project() -> String {
+    let mut d = Document::<Oblique>::new_in(
+        Arc::new(solid_colour_catalogue()),
+        MemoryStore::default(),
+        IdSource::sequential(),
+    )
+    .unwrap();
+    d.run(
+        "document.set_size",
+        &json!({"size": [SIZE.0 as f64, SIZE.1 as f64]}),
+    )
+    .unwrap();
+    d.run("document.set_note", &json!({"note": SOLID_COLOUR_NOTES}))
+        .unwrap();
+    // each new layer lands on top, so the bottom one is added first
+    d.run(
+        "layer.add",
+        &json!({ "node": layer("photo", "Photo", "solid-colour.assets/photo.png", true) }),
+    )
+    .unwrap();
+    let mut wash = json!({
+        "id": "blue-wash",
+        "type": "pixel",
+        "label": "Blue wash",
+        "state": "active",
+        "output": "image",
+        "visible": false,
+        "blendMode": "normal",
+        "opacity": 1.0,
+        "modifiers": [{"id": "wash-invert", "type": "invert", "enabled": true, "params": {}}],
+        "sourcePath": "",
+        "sourceSize": [SIZE.0 as f64, SIZE.1 as f64],
+    });
+    wash["generator"] = json!({"id": "wash-gen", "op": "solid",
+                               "params": {"colour": "#3366cc", "opacity": 0.6}});
+    d.run("layer.add", &json!({ "node": wash })).unwrap();
+    d.tree().serialise()
+}
+
+fn write_solid_colour_pictures() {
+    encode(
+        &fixtures_dir().join("solid-colour.assets/photo.png"),
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &photo(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn solid_colour_fixture() {
+    let text = solid_colour_project();
+    check_or_write("solid-colour", &text);
+    if wanted("solid-colour") {
+        write_solid_colour_pictures();
+    }
+    assert!(
+        fixtures_dir().join("solid-colour.assets/photo.png").is_file(),
+        "tests/window/fixtures/solid-colour.assets/photo.png is missing: write it with `just fixtures solid-colour`"
+    );
+}
+
 // ---- text overflow ----
 
 const TEXT_OVERFLOW_NOTES: &str = "\
@@ -1032,6 +1152,7 @@ fn the_fixtures_are_built_the_same_every_time() {
     assert_eq!(blur_radius_project(), blur_radius_project());
     assert_eq!(levels_curve_project(), levels_curve_project());
     assert_eq!(jpeg_corrupt_project(), jpeg_corrupt_project());
+    assert_eq!(solid_colour_project(), solid_colour_project());
     assert_eq!(text_overflow_project(), text_overflow_project());
     assert_eq!(layers_left_project(), layers_left_project());
 }

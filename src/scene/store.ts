@@ -13,6 +13,7 @@ import { driverRefusal, followRefusal, hasDocumentPinnedMask, pixelDriversOf } f
 import {
   type BlendMode,
   IDENTITY_TRANSFORM_2D,
+  isGeneratorNode,
   isPixelMaskRef,
   isPixelNode,
   isSelectionNode,
@@ -23,6 +24,7 @@ import {
   type Modifier,
   type ModifierDriver,
   type NodeOutput,
+  type PixelGenerator,
   type PixelMaskRef,
   type PixelNode,
   type Scene,
@@ -111,6 +113,20 @@ interface SceneState {
   addPixelNode: (
     partial: Pick<PixelNode, 'sourcePath' | 'sourceSize'> & Partial<PixelNode>,
   ) => string;
+
+  /**
+   * Insert a generator layer at the top of the stack (index 0), selected by the caller (Epic 30):
+   * a pixel layer whose source is the op `op`, page-sized, with `sourcePath` `''`. `params` are
+   * the op's defaults (the caller reads them from the ops cache; Rust holds the same). Dirtied
+   * on creation so the scheduler cooks it. Returns the new node id.
+   */
+  addGeneratorLayer: (op: string, params: PixelGenerator['params'], label?: string) => string;
+
+  /**
+   * Sets a generator layer's param. No-op on a missing, non-generator or locked layer. Dirties
+   * the layer at both levels, as a modifier's param does.
+   */
+  setGeneratorParam: (nodeId: string, key: string, value: number | string | boolean) => void;
 
   /**
    * Insert a new vector node at the top of the stack (index 0). No
@@ -584,6 +600,14 @@ function copyNode(
     text.stroke = original.stroke ? { ...original.stroke } : null;
   } else if (isPixelNode(original)) {
     (node as PixelNode).sourceSize = [...original.sourceSize];
+    // a generator layer's copy draws with a generator of its own: a new child id, its own params
+    if (original.generator) {
+      (node as PixelNode).generator = {
+        ...original.generator,
+        id: crypto.randomUUID(),
+        params: { ...original.generator.params },
+      };
+    }
   }
   return { node, maskRefs: nextRefs };
 }
@@ -757,6 +781,49 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       };
       set((s) => ({ scene: { ...s.scene, nodes: [node, ...s.scene.nodes] } }));
       return id;
+    },
+
+    addGeneratorLayer: (op, params, label) => {
+      const id = crypto.randomUUID();
+      const node: PixelNode = {
+        id,
+        label: label ?? 'Layer',
+        type: 'pixel',
+        state: 'active',
+        output: 'image',
+        cameraId: null,
+        modifiers: [],
+        visible: true,
+        blendMode: 'normal',
+        opacity: 1,
+        dirty: dirtyBoth(),
+        sourcePath: '',
+        sourceSize: [...get().scene.documentSize],
+        generator: { id: crypto.randomUUID(), op, params: { ...params } },
+      };
+      set((s) => ({ scene: { ...s.scene, nodes: [node, ...s.scene.nodes] } }));
+      return id;
+    },
+
+    setGeneratorParam: (nodeId, key, value) => {
+      set((s) => {
+        if (isLocked(s.scene.nodes, nodeId)) return s; // guarded (lock-state-machine.md)
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (!node || !isGeneratorNode(node) || node.generator.params[key] === value) return s;
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: {
+                ...(n as PixelNode).generator,
+                params: { ...(n as PixelNode).generator?.params, [key]: value },
+              },
+              dirty: dirtyBoth(),
+            })),
+          },
+        };
+      });
     },
 
     addVectorNode: (partial) => {
@@ -976,7 +1043,10 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
     keepLockedInPlace: (id, transform2d, attachTransforms) => {
       set((s) => {
         const node = s.scene.nodes.find((n) => n.id === id);
-        if (node?.state !== 'locked' || (node.type !== 'text' && node.type !== 'vector')) {
+        if (
+          node?.state !== 'locked' ||
+          (node.type !== 'text' && node.type !== 'vector' && !isGeneratorNode(node))
+        ) {
           return s;
         }
         const placed =
@@ -1001,12 +1071,21 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       set((s) => {
         const [w, h] = s.scene.documentSize;
         const changed = size[0] !== w || size[1] !== h;
+        // text and vector layers re-cook at the new page; so does a generator layer, whose
+        // `sourceSize` is the page (layer-overflow.md's keep-in-place step is Rust's)
         const nodes = changed
-          ? s.scene.nodes.map((n) =>
-              (n.type === 'text' || n.type === 'vector') && n.state !== 'locked'
+          ? s.scene.nodes.map((n) => {
+              if (isGeneratorNode(n)) {
+                const sourceSize: [number, number] = [size[0], size[1]];
+                // a locked layer's bake stands, so it isn't dirtied, but Rust moved its size too
+                return n.state !== 'locked'
+                  ? { ...n, sourceSize, dirty: dirtyBoth() }
+                  : { ...n, sourceSize };
+              }
+              return (n.type === 'text' || n.type === 'vector') && n.state !== 'locked'
                 ? { ...n, dirty: dirtyBoth() }
-                : n,
-            )
+                : n;
+            })
           : s.scene.nodes;
         return { scene: { ...s.scene, documentSize: size, nodes } };
       });

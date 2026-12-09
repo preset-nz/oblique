@@ -9,6 +9,8 @@
  *   and absent unless set.
  * - `/layers/<id>/<modifier id>`: a modifier of type `op.<name>`; `enabled` is its own, every
  *   op param lives under `params.<name>` so it can never meet it.
+ * - A generator layer's `generator` reference points at a child of type `op.<name>` that is not in
+ *   `modifiers` (Epic 30); its params are stored as a modifier's are.
  * - A modifier's mask is a binding onto its `mask` slot from a vector or text layer, or from a
  *   pixel layer that drives it (layer-as-driver.md), its values telling which.
  *
@@ -21,6 +23,7 @@ import type {
   MaskRef,
   Modifier,
   ModifierDriver,
+  PixelGenerator,
   PixelMaskRef,
   Scene,
   SceneBackground,
@@ -176,6 +179,17 @@ export function maskBindingValues(ref: MaskRef): Record<string, unknown> {
   };
 }
 
+/** The generator a pixel layer's `generator` reference points at, as a scene value. */
+function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefined {
+  const id = r.refs?.generator?.node;
+  const g = id ? rows.get(id) : undefined;
+  if (!g) return undefined;
+  const params: PixelGenerator['params'] = {};
+  for (const k of g.set ?? [])
+    if (k.startsWith(PARAM_PREFIX)) params[k.slice(PARAM_PREFIX.length)] = val(g, k) as never;
+  return { id: g.name, op: g.type.replace(/^op\./, ''), params };
+}
+
 export function layerNode(
   rows: Map<string, Row>,
   r: Row,
@@ -203,6 +217,8 @@ export function layerNode(
   if (r.type === 'pixel') {
     node.sourcePath = r.refs?.source?.file ?? '';
     node.sourceSize = val(r, 'sourceSize');
+    const generator = generatorFrom(rows, r);
+    if (generator) node.generator = generator;
   } else if (r.type === 'vector') {
     node.paths = val(r, 'paths');
     node.fillRule = val(r, 'fillRule');
@@ -274,7 +290,8 @@ export function layerRows(node: SceneNode, scene: Scene): Row[] {
   }
   if (node.transform) valued(layer, 'transform', node.transform);
   if (node.type === 'pixel') {
-    layer.refs = { source: { file: n.sourcePath as string } };
+    // a generator layer has no file: its source is the generator child (below)
+    if (!n.generator) layer.refs = { source: { file: n.sourcePath as string } };
     valued(layer, 'sourceSize', n.sourceSize);
   } else if (node.type === 'vector') {
     valued(layer, 'paths', n.paths);
@@ -315,7 +332,26 @@ export function layerRows(node: SceneNode, scene: Scene): Row[] {
     return row;
   });
   if (modifiers.length > 0) layer.orders = { modifiers: modifiers.map((m) => m.id) };
-  return [layer, ...modifiers];
+  const generator = (n.generator as PixelGenerator | undefined)
+    ? generatorRow(n.generator as PixelGenerator, layer)
+    : undefined;
+  if (generator) layer.refs = { ...layer.refs, generator: { node: generator.id } };
+  return [layer, ...(generator ? [generator] : []), ...modifiers];
+}
+
+/** A generator's row: a child of its layer, in no order, as `add_generator` writes it. */
+function generatorRow(g: PixelGenerator, layer: Row): Row {
+  const row: Row = {
+    id: rowId.modifier(layer.name, g.id),
+    path: `${layer.path}/${g.id}`,
+    name: g.id,
+    type: `op.${g.op}`,
+    role: 'node',
+    parent: layer.id,
+  };
+  valued(row, 'enabled', true);
+  for (const [k, v] of Object.entries(g.params)) valued(row, `${PARAM_PREFIX}${k}`, v);
+  return row;
 }
 
 /** The `/document/document` and `/layers` rows. */

@@ -124,6 +124,7 @@ function driverInputs(
   return {
     sourcePath: driver.sourcePath,
     sourceSize: driver.sourceSize,
+    generator: driver.generator ?? null, // what draws it, when it has no file
     transform2d: driver.transform2d ?? null,
     state: driver.state,
     modifiers: driver.modifiers,

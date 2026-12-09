@@ -1,0 +1,112 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "00000000000000000000000001",
+      "type": "root"
+    },
+    {
+      "path": "/document",
+      "id": "00000000000000000000000003",
+      "type": "category"
+    },
+    {
+      "path": "/document/document",
+      "id": "00000000000000000000000005",
+      "type": "document",
+      "values": {
+        "documentSize": [
+          640.0,
+          480.0
+        ],
+        "note": "Solid Colour window check (Epic 30, solid-colour). `just fixtures solid-colour` writes this file again.\n\n0. Open a fresh copy (`just window-check solid-colour`). A 640 x 480 page with Photo, and above it Blue wash: a Solid Colour layer (blue, opacity 0.6) with an Invert modifier, hidden.\na. Layer > Add > Solid Colour: a black layer the size of the page appears on top and is selected; the right panel shows Solid Colour with Colour and Opacity. One undo removes it whole; redo brings it back.\nb. Drag the Colour and the Opacity: the page redraws as you go, and one undo takes back each drag whole. Put it back to black, opacity 1.\nc. Give the new layer an Invert modifier: the layer turns white (the modifier works on the generated pixels).\nd. Add Modifier on any layer: Solid Colour is not in the list.\ne. Show Blue wash. It covers Photo with a translucent blue; its Invert flips it. Duplicate it, then change the copy's colour: Blue wash is unchanged.\nf. Select Photo, give it an Invert modifier, then set its mask to Mask from layer and pick the new black solid: Photo's effect is hidden everywhere. Change the solid to white: it shows everywhere. Set the solid's opacity to 0 with the mask reading Alpha: hidden again. Remove the mask and the Invert.\ng. File > Document Settings…: change the page size. Every Solid Colour layer is still the size of the page, with its colour.\nh. Save, close and reopen the file: the layers and their values are as they were, and there is no missing-file warning anywhere. Layer > Replace Image… is greyed for a Solid Colour layer.\ni. File > Export PNG, then `oblique render` the saved file: the two agree.",
+        "sceneId": "00000000000000000000000005"
+      }
+    },
+    {
+      "path": "/layers",
+      "id": "00000000000000000000000004",
+      "type": "category",
+      "orders": {
+        "stack": [
+          "00000000000000000000000007",
+          "00000000000000000000000006"
+        ]
+      }
+    },
+    {
+      "path": "/layers/blue-wash",
+      "id": "00000000000000000000000007",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Blue wash",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          640.0,
+          480.0
+        ],
+        "state": "active",
+        "visible": false
+      },
+      "refs": {
+        "generator": {
+          "node": "00000000000000000000000008",
+          "path": "/layers/blue-wash/wash-gen"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "00000000000000000000000009"
+        ]
+      }
+    },
+    {
+      "path": "/layers/blue-wash/wash-gen",
+      "id": "00000000000000000000000008",
+      "type": "op.solid",
+      "values": {
+        "enabled": true,
+        "params.colour": "#3366cc",
+        "params.opacity": 0.6
+      }
+    },
+    {
+      "path": "/layers/blue-wash/wash-invert",
+      "id": "00000000000000000000000009",
+      "type": "op.invert",
+      "values": {
+        "enabled": true
+      }
+    },
+    {
+      "path": "/layers/photo",
+      "id": "00000000000000000000000006",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Photo",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          640.0,
+          480.0
+        ],
+        "state": "active",
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "solid-colour.assets/photo.png"
+        }
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "00000000000000000000000002",
+      "type": "category"
+    }
+  ]
+}

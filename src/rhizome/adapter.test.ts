@@ -121,6 +121,33 @@ describe('the scene as a rhizome tree', () => {
     expect(back?.nodes.map((n) => n.id)).toEqual(['p1', 'v1', 't1']);
   });
 
+  it('round-trips a generator layer: the generator is a child, not a modifier, and no file', () => {
+    const solid: PixelNode = {
+      ...pixel,
+      id: 'solid1',
+      label: 'Solid Colour',
+      modifiers: [{ id: 'm9', type: 'invert', enabled: true, params: {} }],
+      sourcePath: '',
+      generator: { id: 'g1', op: 'solid', params: { colour: '#336699', opacity: 0.5 } },
+    };
+    const withSolid: Scene = { ...scene, nodes: [solid, vector], maskRefs: {} };
+    const rows = rowsFromScene(withSolid);
+    const layer = [...rows.values()].find((r) => r.name === 'solid1') as Row;
+    expect(layer.refs?.source).toBeUndefined();
+    expect(layer.orders?.modifiers).toHaveLength(1);
+    const child = [...rows.values()].find((r) => r.name === 'g1') as Row;
+    expect(child.type).toBe('op.solid');
+    expect(layer.refs?.generator?.node).toBe(child.id);
+    expect(layer.orders?.modifiers).not.toContain(child.id);
+
+    const back = sceneFromRows(rows) as Scene;
+    expect(firstDifference(normal(withSolid), normal(back))).toBeNull();
+    const node = back.nodes[0] as PixelNode;
+    expect(node.sourcePath).toBe('');
+    expect(node.generator).toEqual(solid.generator);
+    expect(node.modifiers.map((m) => m.type)).toEqual(['invert']);
+  });
+
   it('round-trips a pixel-driven mask, telling it from a shape mask by its source', () => {
     const depth = { ...pixel, id: 'depth', modifiers: [] } as PixelNode;
     const photo = { ...pixel, id: 'photo', modifiers: [{ ...blur, id: 'm2', maskId: 'd1' }] };

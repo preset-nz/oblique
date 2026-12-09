@@ -34,26 +34,45 @@ fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f6
 
 /// What `list_ops` might report, with each param kind that has a kind of value in rhizome.
 fn catalogue() -> Arc<Catalogue> {
-    Arc::new(Catalogue(vec![Op {
-        name: "blur".into(),
-        label: None,
-        description: None,
-        category: None,
-        drivers: vec![OpDriver {
-            kind: "radius".into(),
-            label: Some("Blur follows a layer".into()),
+    Arc::new(Catalogue(vec![
+        solid_op(),
+        Op {
+            name: "blur".into(),
+            label: None,
             description: None,
-        }],
+            category: None,
+            drivers: vec![OpDriver {
+                kind: "radius".into(),
+                label: Some("Blur follows a layer".into()),
+                description: None,
+            }],
+            params: vec![
+                param("radius", "float", json!(5.0), Some(0.0), Some(100.0)),
+                param("steps", "int", json!(3), Some(1.0), Some(10.0)),
+                param("gain", "float", json!(1.0), None, None),
+                param("mode", "enum", json!("soft"), None, None),
+                param("tint", "color", json!("#ff0000"), None, None),
+                param("on", "bool", json!(true), None, None),
+            ],
+            backend: "python".to_string(),
+        },
+    ]))
+}
+
+/// The generator `solid` (Epic 30), as `list_ops` reports it.
+fn solid_op() -> Op {
+    Op {
+        name: "solid".into(),
+        label: Some("Solid Colour".into()),
+        description: None,
+        category: Some("generate".into()),
+        drivers: vec![],
         params: vec![
-            param("radius", "float", json!(5.0), Some(0.0), Some(100.0)),
-            param("steps", "int", json!(3), Some(1.0), Some(10.0)),
-            param("gain", "float", json!(1.0), None, None),
-            param("mode", "enum", json!("soft"), None, None),
-            param("tint", "color", json!("#ff0000"), None, None),
-            param("on", "bool", json!(true), None, None),
+            param("colour", "color", json!("#000000"), None, None),
+            param("opacity", "float", json!(1.0), Some(0.0), Some(1.0)),
         ],
         backend: "python".to_string(),
-    }]))
+    }
 }
 
 fn doc() -> Document<Oblique> {
@@ -774,10 +793,15 @@ fn moved(id: &str, kind: &str, t: Json) -> Json {
 /// Where a few points of a layer's own space land on the page, for a layer whose logical
 /// frame is `w`x`h`.
 fn landing(t: Transform2D, w: f64, h: f64) -> Vec<(f64, f64)> {
-    [(0.0, 0.0), (100.0, 40.0), (1900.0, 1400.0), (-300.0, 2200.0)]
-        .iter()
-        .map(|&(px, py)| local_to_doc(t, w, h, px, py))
-        .collect()
+    [
+        (0.0, 0.0),
+        (100.0, 40.0),
+        (1900.0, 1400.0),
+        (-300.0, 2200.0),
+    ]
+    .iter()
+    .map(|&(px, py)| local_to_doc(t, w, h, px, py))
+    .collect()
 }
 
 fn assert_close(a: &[(f64, f64)], b: &[(f64, f64)]) {
@@ -897,7 +921,10 @@ fn set_size_keeps_a_locked_rotated_layer_in_place_in_the_same_undo_step() {
         let at = format!("/layers/{id}");
         assert_close(&landing(placement(&d, &at), 1536.0, 2048.0), want);
         // still locked
-        assert_eq!(value(&d, &at, "state"), Some(Value::Choice("locked".into())));
+        assert_eq!(
+            value(&d, &at, "state"),
+            Some(Value::Choice("locked".into()))
+        );
     }
 
     d.undo().unwrap();
@@ -914,7 +941,11 @@ fn set_size_steps_a_node_pinned_mask_on_a_locked_text_layer_with_it() {
     d.run("document.set_size", &json!({"size": [2048.0, 1536.0]}))
         .unwrap();
     let turned = json!({"x": 10.0, "y": 20.0, "scaleX": 1.25, "scaleY": 1.25, "rotation": 0.4});
-    with_masks(&mut d, moved("a", "text", turned.clone()), &[("r1", turned)]);
+    with_masks(
+        &mut d,
+        moved("a", "text", turned.clone()),
+        &[("r1", turned)],
+    );
     lock(&mut d, "/layers/a");
     let before = landing(attach_of(&d, "/layers/a/m1"), 2048.0, 1536.0);
     d.run("document.set_size", &json!({"size": [1536.0, 2048.0]}))
@@ -956,7 +987,11 @@ fn set_size_steps_a_node_pinned_mask_on_a_text_layer_with_it() {
     d.run("document.set_size", &json!({"size": [2048.0, 1536.0]}))
         .unwrap();
     let turned = json!({"x": 10.0, "y": 20.0, "scaleX": 1.25, "scaleY": 1.25, "rotation": 0.4});
-    with_masks(&mut d, moved("a", "text", turned.clone()), &[("r1", turned)]);
+    with_masks(
+        &mut d,
+        moved("a", "text", turned.clone()),
+        &[("r1", turned)],
+    );
     let before = landing(attach_of(&d, "/layers/a/m1"), 2048.0, 1536.0);
     d.run("document.set_size", &json!({"size": [1536.0, 2048.0]}))
         .unwrap();
@@ -4821,7 +4856,10 @@ fn the_catalogue_reads_backend_and_scale_from_list_ops_json() {
     let scales: Vec<_> = ops[0].params.iter().map(|p| p.scale.as_deref()).collect();
     assert_eq!(scales, [Some("spatial"), Some("none"), None]);
     assert_eq!(ops[1].backend, "rust");
-    assert_eq!(ops[2].backend, "python", "no backend on the wire reads as python");
+    assert_eq!(
+        ops[2].backend, "python",
+        "no backend on the wire reads as python"
+    );
 }
 
 #[test]
@@ -4888,4 +4926,207 @@ fn a_placement_reads_from_the_node_and_none_when_nothing_is_stored() {
             rotation: 0.25,
         })
     );
+}
+
+// ---- generator layers (Epic 30 story 1) ----
+
+/// A page-sized generator layer as `addGeneratorLayer` builds it: a pixel layer with no file,
+/// carrying its generator (`PixelNode.generator`).
+fn generated(id: &str, generator: &str) -> Json {
+    let mut n = node(id, "pixel");
+    let o = n.as_object_mut().unwrap();
+    o.insert("sourcePath".into(), json!(""));
+    o.insert("sourceSize".into(), json!([2048.0, 1536.0]));
+    o.insert(
+        "generator".into(),
+        json!({"id": generator, "op": "solid", "params": {"colour": "#000000", "opacity": 1.0}}),
+    );
+    n
+}
+
+fn generator_param(d: &mut Document<Oblique>, at: &str, name: &str, v: Json) {
+    d.run(
+        "modifier.set",
+        &json!({"at": at, "key": format!("params.{name}"), "value": v}),
+    )
+    .unwrap();
+}
+
+fn generator_id(d: &Document<Oblique>, layer: &str) -> Option<String> {
+    d.tree()
+        .at(layer)?
+        .resolve("generator")
+        .map(|g| g.name().to_string())
+}
+
+#[test]
+fn a_generator_layer_is_one_undo_step_with_its_generator_outside_the_modifiers() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    assert_eq!(stack(&d), ["fill"]);
+    let layer = d.tree().at("/layers/fill").unwrap();
+    assert_eq!(layer.type_name(), "pixel");
+    assert!(layer.reference("source").is_none(), "no file behind it");
+    assert!(layer.order("modifiers").is_empty());
+    assert_eq!(generator_id(&d, "/layers/fill").as_deref(), Some("gen"));
+    let gen = d.tree().at("/layers/fill/gen").unwrap();
+    assert_eq!(gen.type_name(), "op.solid");
+    assert_eq!(
+        gen.value("params.colour"),
+        Some(Value::Text("#000000".into()))
+    );
+    assert_eq!(gen.value("params.opacity"), Some(Value::Float(1.0)));
+
+    d.undo().unwrap();
+    assert!(stack(&d).is_empty());
+    assert!(d.tree().at("/layers/fill/gen").is_none());
+}
+
+#[test]
+fn a_generator_param_is_set_through_modifier_set_addressed_by_the_childs_id() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    generator_param(&mut d, "/layers/fill/gen", "colour", json!("#ff8800"));
+    assert_eq!(
+        value(&d, "/layers/fill/gen", "params.colour"),
+        Some(Value::Text("#ff8800".into()))
+    );
+    // a modifier on the layer is untouched by it, and the stack still has none
+    assert!(d
+        .tree()
+        .at("/layers/fill")
+        .unwrap()
+        .order("modifiers")
+        .is_empty());
+
+    d.undo().unwrap();
+    assert_eq!(
+        value(&d, "/layers/fill/gen", "params.colour"),
+        Some(Value::Text("#000000".into()))
+    );
+}
+
+#[test]
+fn a_generator_layer_takes_modifiers_after_its_generator() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    d.run(
+        "modifier.add",
+        &json!({"at": "/layers/fill", "id": "m", "type": "blur"}),
+    )
+    .unwrap();
+    let layer = d.tree().at("/layers/fill").unwrap();
+    let names: Vec<_> = layer
+        .order("modifiers")
+        .iter()
+        .map(|m| m.name().to_string())
+        .collect();
+    assert_eq!(names, ["m"], "the generator is not a modifier");
+    assert_eq!(generator_id(&d, "/layers/fill").as_deref(), Some("gen"));
+}
+
+#[test]
+fn a_generator_layer_survives_save_and_open_with_its_reference_resolving() {
+    let store = MemoryStore::default();
+    let mut d =
+        Document::<Oblique>::new_in(catalogue(), store.clone(), IdSource::sequential()).unwrap();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    generator_param(&mut d, "/layers/fill/gen", "opacity", json!(0.25));
+    d.save_as("/mem/gen").unwrap();
+    let saved = d.tree().serialise();
+
+    let (back, report) = Document::<Oblique>::open_in(
+        catalogue(),
+        store,
+        "/mem/gen.oblique",
+        IdSource::sequential(),
+    )
+    .unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(back.tree().serialise(), saved);
+    assert_eq!(generator_id(&back, "/layers/fill").as_deref(), Some("gen"));
+    assert_eq!(
+        value(&back, "/layers/fill/gen", "params.opacity"),
+        Some(Value::Float(0.25))
+    );
+}
+
+#[test]
+fn duplicating_a_generator_layer_gives_the_copy_a_generator_of_its_own() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    generator_param(&mut d, "/layers/fill/gen", "colour", json!("#123456"));
+    d.run(
+        "layer.duplicate",
+        &json!({"at": "/layers/fill", "id": "copy", "modifierIds": [], "maskIds": [],
+                "generatorId": "gen2"}),
+    )
+    .unwrap();
+    assert_eq!(generator_id(&d, "/layers/copy").as_deref(), Some("gen2"));
+    assert_eq!(
+        value(&d, "/layers/copy/gen2", "params.colour"),
+        Some(Value::Text("#123456".into()))
+    );
+    // independent: editing the copy's leaves the original's alone
+    generator_param(&mut d, "/layers/copy/gen2", "colour", json!("#ffffff"));
+    assert_eq!(
+        value(&d, "/layers/fill/gen", "params.colour"),
+        Some(Value::Text("#123456".into()))
+    );
+    assert_eq!(generator_id(&d, "/layers/fill").as_deref(), Some("gen"));
+
+    // one undo step for the copy and its generator
+    d.undo().unwrap();
+    d.undo().unwrap();
+    assert!(d.tree().at("/layers/copy").is_none());
+}
+
+#[test]
+fn duplicating_a_generator_layer_without_a_generator_id_is_refused() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    let r = d.run(
+        "layer.duplicate",
+        &json!({"at": "/layers/fill", "id": "copy", "modifierIds": [], "maskIds": []}),
+    );
+    assert!(r.is_err());
+    assert!(d.tree().at("/layers/copy").is_none());
+}
+
+#[test]
+fn set_size_keeps_a_generator_layer_page_sized_in_one_undo_step() {
+    let mut d = doc();
+    d.run("document.set_size", &json!({"size": [2048.0, 1536.0]}))
+        .unwrap();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    add(&mut d, node("photo", "pixel")).unwrap();
+
+    d.run("document.set_size", &json!({"size": [1536.0, 2048.0]}))
+        .unwrap();
+    assert_eq!(
+        value(&d, "/layers/fill", "sourceSize"),
+        Some(Value::Vec2([1536.0, 2048.0]))
+    );
+    // a picture layer keeps its own size
+    assert_eq!(
+        value(&d, "/layers/photo", "sourceSize"),
+        Some(Value::Vec2([640.0, 480.0]))
+    );
+
+    d.undo().unwrap();
+    assert_eq!(
+        value(&d, "/layers/fill", "sourceSize"),
+        Some(Value::Vec2([2048.0, 1536.0]))
+    );
+}
+
+#[test]
+fn a_generator_layer_has_no_image_to_replace() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    let r = d.run(
+        "layer.set_source",
+        &json!({"at": "/layers/fill", "sourcePath": "x.png"}),
+    );
+    assert!(r.is_err());
 }

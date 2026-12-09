@@ -24,7 +24,7 @@ A picture, such as a photo you've opened.
 | Transform | 16 numbers | 16 numbers | A full transform handed on to other layers when the output is a transform. |
 | Source size | x, y | 0, 0 px | The width and height of the picture the layer shows. |
 
-References: `cameraId`, `source`.
+References: `cameraId`, `source`, `generator`.
 
 A binding from it carries:
 

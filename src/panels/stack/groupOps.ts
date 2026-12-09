@@ -11,6 +11,16 @@ export interface OpGroup {
 export const OTHER_LABEL = 'Other';
 
 /**
+ * The ops the Add modifier picker offers: not the `debug_` protocol internals (`debug_echo` is
+ * the round-trip canary: real, registered, never user-addable), and not `generate` ops, which
+ * draw a layer's source (Layer > Add) rather than act on pixels (Epic 30). The category is the
+ * backend's own word for it.
+ */
+export function modifierOps(ops: OpDescriptor[]): OpDescriptor[] {
+  return ops.filter((op) => !op.name.startsWith('debug_') && op.category !== 'generate');
+}
+
+/**
  * Groups ops for the Add modifier picker: one group per category in the
  * order the sidecar declares them, then "Other" last for ops with no (or an
  * unlisted) category. Empty groups are dropped, so a search that matches

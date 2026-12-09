@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OpCategory, OpDescriptor } from '@/sidecar/opsCache';
-import { groupOpsByCategory } from './groupOps';
+import { groupOpsByCategory, modifierOps } from './groupOps';
 
 const op = (name: string, category?: string): OpDescriptor => ({
   name,
@@ -51,5 +51,12 @@ describe('groupOpsByCategory', () => {
 
   it('returns nothing for no ops', () => {
     expect(groupOpsByCategory([], categories)).toEqual([]);
+  });
+});
+
+describe('modifierOps', () => {
+  it('leaves out debug ops and generators: Solid Colour is a layer source, not a modifier', () => {
+    const ops = [op('invert', 'colour'), op('solid', 'generate'), op('debug_echo'), op('mystery')];
+    expect(modifierOps(ops).map((o) => o.name)).toEqual(['invert', 'mystery']);
   });
 });

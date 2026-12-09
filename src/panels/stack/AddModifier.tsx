@@ -6,7 +6,7 @@ import { useSceneStore } from '@/scene/store';
 import type { Modifier } from '@/scene/types';
 import type { OpCategory, OpDescriptor } from '@/sidecar/opsCache';
 import { opLabel } from '@/sidecar/opsCache';
-import { groupOpsByCategory } from './groupOps';
+import { groupOpsByCategory, modifierOps } from './groupOps';
 import { useRowCollapseStore } from './rowCollapse';
 
 function defaultParamsFor(descriptor: OpDescriptor): Modifier['params'] {
@@ -41,9 +41,7 @@ export function AddModifier({
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
-    // debug_-prefixed ops are protocol internals (debug_echo is the
-    // round-trip canary) — real, registered, but never user-addable.
-    const usable = ops.filter((op) => !op.name.startsWith('debug_'));
+    const usable = modifierOps(ops);
     const q = query.trim().toLowerCase();
     if (!q) return usable;
     return usable.filter(

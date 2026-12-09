@@ -19,6 +19,7 @@ import { openDocumentSettingsDialog } from '@/panels/document/DocumentSettingsDi
 import { openExportProofDialog } from '@/panels/export/ExportProofDialog';
 import { openReplaceFontDialog } from '@/panels/fonts/ReplaceFontDialog';
 import { openSettingsDialog } from '@/panels/settings/SettingsDialog';
+import { addGeneratorLayer, generatorOps } from '@/panels/stack/addGeneratorLayer';
 import { type LayerMove, layerMoveRealIndex } from '@/panels/stack/dragReorder';
 import { exportPng } from '@/project/export';
 import { tauriImportDeps } from '@/project/import';
@@ -32,6 +33,7 @@ import { useSceneStore } from '@/scene/store';
 import { commitActiveTextEdit } from '@/scene/textEditState';
 import { isPixelNode } from '@/scene/types';
 import { useSidecarStatusStore } from '@/sidecar/client';
+import { useOpsCacheStore } from '@/sidecar/opsCache';
 
 /**
  * What each menu command does: the webview half of app-kit's command table (Epic 22, slice b).
@@ -87,7 +89,8 @@ function selectedReplaceableImage(): string | null {
   const selection = useSelectionStore.getState().selection;
   if (selection.kind !== 'node') return null;
   const node = useSceneStore.getState().scene.nodes.find((n) => n.id === selection.nodeId);
-  return node && isPixelNode(node) && node.state !== 'locked' ? node.id : null;
+  // a generator layer has no file to replace
+  return node && isPixelNode(node) && !node.generator && node.state !== 'locked' ? node.id : null;
 }
 
 /** Layer → Replace Image… (image-source.md): the same flow as the Image section's Browse…. */
@@ -151,6 +154,8 @@ export interface MenuState {
   depthSource: boolean;
   /** An unlocked image layer is selected: Replace Image… is enabled. */
   replaceableImage: boolean;
+  /** The generator ops the sidecar has reported (`generate` category): Layer > Add's items are enabled for these. */
+  generators: readonly string[];
   /** A finished marquee is up: Select > Save Selection is enabled. */
   savableSelection: boolean;
   /** A marquee or an active selection is up: Select > Deselect is enabled. */
@@ -221,6 +226,16 @@ export function menuBindings(
       run: () =>
         useSelectionFillStore.getState().setEnabled(!useSelectionFillStore.getState().enabled),
     },
+    // Layer > Add > Solid Colour (Epic 30 story 1): a generator layer on top, selected, one undo
+    // step. The kind in the id is the op's name; enabled once the sidecar has reported the op. An
+    // open text edit commits first, as the neighbours do, so it isn't swallowed into this step.
+    'layer.add:solid': {
+      enabled: state.generators.includes('solid'),
+      run: () => {
+        commitActiveTextEdit();
+        addGeneratorLayer('solid');
+      },
+    },
     // Layer menu (drag-reorder.md)
     'layer-forward': run(() => moveSelectedLayer('forward')),
     'layer-backward': run(() => moveSelectedLayer('backward')),
@@ -287,8 +302,13 @@ export function useMenuCommands(panels: Panels): void {
   );
   const replaceableImage = useSceneStore((s) => {
     const node = s.scene.nodes.find((n) => n.id === selectedId);
-    return node !== undefined && isPixelNode(node) && node.state !== 'locked';
+    return node !== undefined && isPixelNode(node) && !node.generator && node.state !== 'locked';
   });
+  const generatorNames = useOpsCacheStore((s) => s.ops);
+  const generators = useMemo(
+    () => generatorOps(generatorNames).map((o) => o.name),
+    [generatorNames],
+  );
   const sidecarUp = useSidecarStatusStore((s) => s.status === 'up');
   const aiAvailable = useAiAvailable();
   const depthSource = useSceneStore(
@@ -311,6 +331,7 @@ export function useMenuCommands(panels: Panels): void {
           aiAvailable,
           depthSource,
           replaceableImage,
+          generators,
           savableSelection,
           deselectable: deselectable || hasActiveSelection,
           snapToLayers,
@@ -325,6 +346,7 @@ export function useMenuCommands(panels: Panels): void {
       depthSource,
       ensure,
       replaceableImage,
+      generators,
       savableSelection,
       deselectable,
       hasActiveSelection,

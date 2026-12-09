@@ -685,8 +685,10 @@ export async function cookNodeFullRes(
   // Same narrowing as cookNode: the source-pixel-producing node types.
   const node = rawNode as PixelNode | VectorNode | TextNode;
 
+  // a generator layer has no file: its generator draws it, as the stack's first step
+  const generated = node.type === 'pixel' && node.generator !== undefined;
   const source = node.type === 'pixel' ? deps.getSource(nodeId) : undefined;
-  if (node.type === 'pixel' && !source) {
+  if (node.type === 'pixel' && !generated && !source) {
     throw new Error(`"${node.label}" has no decoded source loaded`);
   }
 
@@ -700,8 +702,9 @@ export async function cookNodeFullRes(
   const rect = rasterRectFor(node, documentSize, geometry);
   const [width, height] = computeTargetSize([rect.w, rect.h], factor);
 
-  let resultBytes =
-    node.type === 'pixel'
+  let resultBytes = generated
+    ? new Uint8Array(width * height * 4) // a transparent page for the generator to draw on
+    : node.type === 'pixel'
       ? deps.downscale(source as ImageBitmap, width, height)
       : node.type === 'text'
         ? deps.rasterizeText(node, geometry as TextGeometry, rect, width, height, factor)
@@ -734,7 +737,7 @@ export async function cookNodeFullRes(
     factor,
   );
   const cookModifiers = buildCookModifiers(
-    node.modifiers,
+    prefixCache.stackOf(node),
     factor,
     deps.getOps(),
     rasterizeFor,
@@ -865,10 +868,14 @@ export async function cookNode(
   // try block below, which is reserved for actual op/sidecar failures.
   // Vector nodes have no equivalent "missing" state: rasterizeVector always
   // has something to draw (an empty paths array rasterises to nothing).
+  // A generator layer has no file: nothing to be missing, and its generator is the stack's
+  // first step (`prefixCache.stackOf`), so it needs no source here.
+  const generated = node.type === 'pixel' && node.generator !== undefined;
   const source = node.type === 'pixel' ? deps.getSource(nodeId) : undefined;
-  if (node.type === 'pixel' && !source) return;
+  if (node.type === 'pixel' && !generated && !source) return;
 
   const modifiersAtStart = node.modifiers;
+  const generatorAtStart = node.type === 'pixel' ? node.generator : undefined;
   // Text race guard (text-node-model.md): compare cook INPUTS, not node
   // identity — markDirty/clearDirty replace the node object too, so an
   // identity check would read every dirty flip as an edit. Taken before the
@@ -923,7 +930,7 @@ export async function cookNode(
   // unless devtools' Verbose level is on.
   const t0 = performance.now();
   try {
-    const enabled = modifiersAtStart.filter((m) => m.enabled);
+    const enabled = prefixCache.stackOf(node);
     const stackLength = enabled.length;
     if (stackDescriptors.length !== stackLength) {
       throw new Error('prefix descriptors are out of step with the enabled modifiers');
@@ -959,8 +966,9 @@ export async function cookNode(
       // (or encode, when the prefix covers the whole stack) does with it.
       resultBytes = hit.bytes.slice();
     } else {
-      resultBytes =
-        node.type === 'pixel'
+      resultBytes = generated
+        ? new Uint8Array(width * height * 4) // a transparent page for the generator to draw on
+        : node.type === 'pixel'
           ? deps.downscale(source as ImageBitmap, width, height)
           : node.type === 'text'
             ? deps.rasterizeText(node, geometry as TextGeometry, rect, width, height, factor)
@@ -1074,9 +1082,13 @@ export async function cookNode(
     const frameUnchanged =
       node.type === 'pixel' ||
       (latestSize[0] === documentSize[0] && latestSize[1] === documentSize[1]);
+    const generatorUnchanged =
+      generatorAtStart === undefined ||
+      (current !== undefined && isPixelNode(current) && current.generator === generatorAtStart);
     if (
       current &&
       current.modifiers === modifiersAtStart &&
+      generatorUnchanged &&
       textInputsUnchanged &&
       frameUnchanged &&
       maskInputsKey(current, deps, rasterKey) === maskKeyAtStart

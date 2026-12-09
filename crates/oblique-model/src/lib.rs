@@ -8,6 +8,10 @@
 //! - `/layers/<id>/<modifier id>`: modifiers, one kind per op from the sidecar's `list_ops`
 //!   (`op.<name>`), in the layer's order `modifiers`. An op's params are namespaced
 //!   (`params.<name>`) so they never meet the modifier's own values (`enabled`).
+//! - A generator layer (Epic 30) is a pixel layer whose source is an op instead of a file: its
+//!   `generator` reference points at a child `/layers/<id>/<generator id>` of the same kind a
+//!   modifier is (`op.<name>`, category `generate`), which is not in the layer's `modifiers`
+//!   order. The child's params are set through `modifier.set`, addressed by the child's own id.
 //! - A modifier mask is a binding from a vector or text layer onto the modifier's `mask`
 //!   slot, carrying the mask reference's own values. A pixel layer binds there too, as the
 //!   layer that drives the mask (layer-as-driver.md), with the values `driver_values` declares.
@@ -446,6 +450,7 @@ impl ObjectModel for Oblique {
                 .label("Pixel layer")
                 .summary("A picture, such as a photo you've opened.")
                 .reference("source")
+                .reference("generator")
                 .vec2("sourceSize", [0.0, 0.0])
                 .described(
                     "Source size",
@@ -1063,8 +1068,7 @@ impl ObjectModel for Oblique {
             |_, p| p.get("size").is_some_and(Json::is_array),
             |d, p| {
                 let a: SizeArgs = payload(p)?;
-                let (_, commit) =
-                    d.edit("Document Size", |tx| set_document_size(tx, &a.size))?;
+                let (_, commit) = d.edit("Document Size", |tx| set_document_size(tx, &a.size))?;
                 Ok(commit.into())
             },
         );
@@ -1258,6 +1262,9 @@ struct DuplicateArgs {
     id: String,
     modifier_ids: Vec<String>,
     mask_ids: Vec<Option<String>>,
+    /// The id of the copy's generator, when the original has one (Epic 30).
+    #[serde(default)]
+    generator_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1544,7 +1551,7 @@ const DRIVER_KEYS: [&str; 5] = ["kind", "channel", "low", "high", "invert"];
 /// moves from `c` to `c'`, a layer with rotation and scale `M` keeps every pixel in place with
 /// `t' = t + (I − M)(c − c')`. A node-pinned mask's `attachTransform` is a transform in the same
 /// frame and takes the same step. An unmoved layer (`M = I`) is left as it is, and pixel layers
-/// don't follow the page at all.
+/// don't follow the page at all, except a generator layer, whose `sourceSize` is the page.
 ///
 /// Locked layers take the step too (Georg, 2026-11-21): their bake is drawn at the rect it was
 /// baked over inside the page's frame, so without it a rotated or scaled one would shift. This is
@@ -1568,9 +1575,15 @@ fn set_document_size(tx: &mut Edit<'_>, size: &Json) -> rhizome_core::Result<()>
 
     for layer in stack_of(tx) {
         let n = tx.at(layer).expect("live");
-        if !["vector", "text"].contains(&n.type_name()) {
+        // a generator layer's page is the document's too (Epic 30): it follows like text and vector
+        let generated = n.type_name() == "pixel" && generator_of(tx, layer).is_some();
+        if !generated && !["vector", "text"].contains(&n.type_name()) {
             continue;
         }
+        if generated {
+            tx.set_value(layer, "sourceSize", Value::Vec2(new))?;
+        }
+        let n = tx.at(layer).expect("live");
         // node-pinned masks this layer consumes, read before anything is written
         let mut refits = vec![];
         for modifier in n.order("modifiers") {
@@ -1640,6 +1653,12 @@ fn set_source(tx: &mut Edit<'_>, a: &SourceArgs) -> rhizome_core::Result<()> {
     let at = live(tx, &a.at)?;
     if tx.at(at).map(|n| n.type_name() != "pixel").unwrap_or(true) {
         return Err(structural(format!("{} isn't a pixel layer", a.at)));
+    }
+    if generator_of(tx, at).is_some() {
+        return Err(structural(format!(
+            "{} is a generator layer: it has no image to replace",
+            a.at
+        )));
     }
     refuse_locked(tx, at)?;
 
@@ -1785,8 +1804,28 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
         .map(|t| t.refs().to_vec())
         .unwrap_or_default()
         .into_iter()
+        // the copy's generator is a child of its own, not the original's (below)
+        .filter(|k| k.as_str() != "generator")
         .filter_map(|k| Some((k.clone(), n.reference(&k)?.clone())))
         .collect();
+    let generator = match n.resolve("generator") {
+        None => None,
+        Some(g) => {
+            let id = a.generator_id.clone().ok_or_else(|| {
+                structural(format!(
+                    "{} has a generator, but no generator id came",
+                    a.at
+                ))
+            })?;
+            Some((
+                g.type_name().to_string(),
+                id,
+                g.stored_values()
+                    .map(|(k, v)| (k.to_string(), v.clone()))
+                    .collect::<Vec<_>>(),
+            ))
+        }
+    };
     let label = match n.value("label") {
         Some(Value::Text(s)) => s,
         _ => String::new(),
@@ -1855,6 +1894,13 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
     }
     for (k, r) in refs {
         tx.set_ref(copy, k.as_str(), r)?;
+    }
+    if let Some((type_name, id, values)) = generator {
+        let child = tx.add(copy, &type_name, &id)?;
+        for (k, v) in values {
+            tx.set_value(child, &k, v)?;
+        }
+        tx.set_ref(copy, "generator", Ref::here(child))?;
     }
     tx.set_value(copy, "label", Value::Text(format!("{label} copy")))?;
     tx.set_value(copy, "state", Value::Choice("active".into()))?;
@@ -1985,6 +2031,39 @@ fn add_modifier(tx: &mut Edit<'_>, a: &ModifierAddArgs) -> rhizome_core::Result<
     let mut order = modifiers_of(tx, layer);
     order.push(m);
     tx.set_order(layer, "modifiers", order)
+}
+
+/// A generator layer's generator: the child of the layer named by `generator.id`, of the op's own
+/// kind (`op.<name>`), every param written (the catalogue's default, or the value `params` carries)
+/// as `modifier.add` writes a modifier's. The layer's `generator` reference points at it. It is not
+/// in the layer's `modifiers` order.
+fn add_generator(tx: &mut Edit<'_>, layer: NodeId, g: &Json) -> rhizome_core::Result<()> {
+    let id = g["id"]
+        .as_str()
+        .ok_or_else(|| structural("a generator without an id"))?;
+    let kind = g["op"].as_str().unwrap_or("");
+    let child = tx.add(layer, &op_type(kind), id)?;
+    let defaults: Vec<(String, Value)> = tx
+        .at(child)
+        .and_then(|n| n.node_type().map(|t| t.values().to_vec()))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| s.key.starts_with(PARAM_PREFIX))
+        .map(|s| (s.key, s.default))
+        .collect();
+    tx.set_value(child, "enabled", Value::Bool(true))?;
+    for (key, default) in defaults {
+        tx.set_value(child, &key, default)?;
+    }
+    for (name, v) in g["params"].as_object().into_iter().flatten() {
+        set(tx, child, &param_key(name), v)?;
+    }
+    tx.set_ref(layer, "generator", Ref::here(child))
+}
+
+/// The generator child of a layer, when it has one that still exists.
+fn generator_of(tx: &Edit<'_>, layer: NodeId) -> Option<NodeId> {
+    tx.at(layer)?.resolve("generator").map(|g| g.id())
 }
 
 /// A modifier's mask: its source layer and the `refId` it carries, if it has one.
@@ -2498,8 +2577,14 @@ pub fn add_layer(tx: &mut Edit<'_>, n: &Json) -> rhizome_core::Result<NodeId> {
     }
     match kind {
         "pixel" => {
-            let path = n["sourcePath"].as_str().unwrap_or("");
-            tx.set_ref(at, "source", Ref::file(path))?;
+            // a generator layer's source is its generator, not a file: no `source` ref
+            match n.get("generator").filter(|g| g.is_object()) {
+                Some(g) => add_generator(tx, at, g)?,
+                None => {
+                    let path = n["sourcePath"].as_str().unwrap_or("");
+                    tx.set_ref(at, "source", Ref::file(path))?;
+                }
+            }
             set(tx, at, "sourceSize", &n["sourceSize"])?;
         }
         "vector" => {

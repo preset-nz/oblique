@@ -204,6 +204,15 @@ const opsFixture: OpDescriptor[] = [
     params: [{ name: 'black', type: 'int', default: 0, min: 0, max: 255, scale: 'none' }],
   },
   {
+    name: 'solid',
+    backend: 'python',
+    category: 'generate',
+    params: [
+      { name: 'colour', type: 'color', default: '#000000', scale: 'none' },
+      { name: 'opacity', type: 'float', default: 1, min: 0, max: 1, scale: 'none' },
+    ],
+  },
+  {
     name: 'colourise',
     backend: 'python',
     params: [{ name: 'ink', type: 'color', default: '#00ffff', scale: 'none' }],
@@ -796,6 +805,123 @@ describe('cookNode', () => {
 
     expect(deps.setCache).not.toHaveBeenCalled();
     expect(deps.clearDirty).not.toHaveBeenCalled();
+  });
+
+  describe('a generator layer (Epic 30)', () => {
+    const solid = (params: Record<string, string | number | boolean> = { colour: '#ff0000' }) => ({
+      id: 'g1',
+      op: 'solid',
+      params,
+    });
+    const generated = (over: Partial<PixelNode> = {}) =>
+      makeNode({ sourcePath: '', generator: solid(), ...over });
+
+    it('needs no source: it cooks from a transparent page, the generator as the first step', async () => {
+      const nodeRef = {
+        current: generated({
+          modifiers: [{ id: 'm1', type: 'levels', enabled: true, params: { black: 10 } }],
+        }),
+      };
+      const deps = makeDeps(nodeRef, { getSource: vi.fn(() => undefined) });
+
+      await cookNode('node-1', 'draft', deps);
+
+      expect(deps.downscale).not.toHaveBeenCalled();
+      expect(deps.runPython).toHaveBeenCalledTimes(1);
+      const [w, h, modifiers, payload] = (deps.runPython as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect([w, h]).toEqual([100, 50]); // the page at the level's factor
+      expect(modifiers.map((m: CookModifier) => m.type)).toEqual(['solid', 'levels']);
+      expect(modifiers[0].params).toEqual({ colour: '#ff0000' });
+      expect((payload as Uint8Array).every((b) => b === 0)).toBe(true);
+      expect(deps.setCache).toHaveBeenCalledOnce();
+      expect(deps.clearDirty).toHaveBeenCalledOnce();
+    });
+
+    it('a generator alone is still one run, and a disabled modifier stays out', async () => {
+      const nodeRef = {
+        current: generated({
+          modifiers: [{ id: 'm1', type: 'levels', enabled: false, params: { black: 10 } }],
+        }),
+      };
+      const deps = makeDeps(nodeRef);
+      await cookNode('node-1', 'working', deps);
+      const [, , modifiers] = (deps.runPython as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(modifiers.map((m: CookModifier) => m.type)).toEqual(['solid']);
+    });
+
+    it('a changed generator param misses the stored prefix; modifiers after it are what the prefix keeps', async () => {
+      const mods: Modifier[] = [
+        { id: 'm1', type: 'levels', enabled: true, params: { black: 10 } },
+        { id: 'm2', type: 'gaussian_blur', enabled: true, params: { radius: 8 } },
+      ];
+      const nodeRef = { current: generated({ modifiers: mods }) };
+      const deps = makeDeps(nodeRef);
+      await cookNode('node-1', 'draft', deps);
+      // the same stack again, a modifier edited: the generator and the first modifier are a hit
+      nodeRef.current = {
+        ...nodeRef.current,
+        modifiers: [mods[0], { ...mods[1], params: { radius: 16 } }],
+      } as SceneNode;
+      await cookNode('node-1', 'draft', deps);
+      nodeRef.current = {
+        ...nodeRef.current,
+        generator: solid({ colour: '#00ff00' }),
+      } as SceneNode;
+      await cookNode('node-1', 'draft', deps);
+      const calls = (deps.runPython as ReturnType<typeof vi.fn>).mock.calls;
+      const last = calls[calls.length - 1];
+      // no prefix reused: the whole stack runs again, generator first
+      expect(last[2].map((m: CookModifier) => m.type)).toEqual([
+        'solid',
+        'levels',
+        'gaussian_blur',
+      ]);
+      expect(last[2][0].params).toEqual({ colour: '#00ff00' });
+    });
+
+    it('does not clear dirty when a generator param landed during the cook', async () => {
+      const nodeRef = { current: generated() };
+      const deps = makeDeps(nodeRef, {
+        runPython: vi.fn(async (w: number, h: number) => {
+          nodeRef.current = {
+            ...nodeRef.current,
+            generator: solid({ colour: '#0000ff' }),
+          } as SceneNode;
+          return new Uint8Array(w * h * 4);
+        }),
+      });
+      await cookNode('node-1', 'draft', deps);
+      expect(deps.setCache).toHaveBeenCalledOnce();
+      expect(deps.clearDirty).not.toHaveBeenCalled();
+    });
+
+    it('cookNodeFullRes draws at the full page with the generator first, and wants no source', async () => {
+      const nodeRef = {
+        current: generated({
+          modifiers: [{ id: 'm1', type: 'levels', enabled: true, params: { black: 10 } }],
+        }),
+      };
+      const deps: FullResCookDeps = {
+        getNode: vi.fn(() => nodeRef.current),
+        getSource: vi.fn(() => undefined),
+        getOps: vi.fn(() => opsFixture),
+        getDocumentSize: vi.fn(() => [800, 400] as [number, number]),
+        getMaskRef: vi.fn(() => undefined),
+        rasterizeVectorMask: vi.fn(() => new Uint8Array(0)),
+        rasterizePixelMask: vi.fn(() => new Uint8Array(0)),
+        rasterizeVector: vi.fn(() => new Uint8Array(0)),
+        getTextGeometry: vi.fn(async () => emptyGeometry),
+        rasterizeText: vi.fn(() => new Uint8Array(0)),
+        downscale: vi.fn(() => new Uint8Array(0)),
+        runPython: vi.fn(async (w: number, h: number) => new Uint8Array(w * h * 4)),
+        encode: vi.fn(async () => fakeBitmap()),
+      };
+      await cookNodeFullRes('node-1', deps);
+      expect(deps.downscale).not.toHaveBeenCalled();
+      const [w, h, modifiers] = (deps.runPython as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect([w, h]).toEqual([800, 400]);
+      expect(modifiers.map((m: CookModifier) => m.type)).toEqual(['solid', 'levels']);
+    });
   });
 
   it('failure: keeps dirty set, does not touch the cache, toasts once per burst', async () => {

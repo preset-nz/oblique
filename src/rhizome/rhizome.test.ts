@@ -2946,3 +2946,111 @@ describe('a document resize keeps text and vector layers in place, locked ones t
     expect(node('t')?.transform2d).toEqual(placedT);
   });
 });
+
+describe('generator layers (Epic 30 story 1)', () => {
+  const GEN = { colour: '#000000', opacity: 1 };
+  const generated = (id: string) => (node(id) as PixelNode).generator;
+
+  async function withSolid() {
+    await setup([pixel('a')], true, { documentSize: [200, 100] });
+    useOpsCacheStore.getState().setOps([
+      {
+        name: 'solid',
+        category: 'generate',
+        params: [
+          { name: 'colour', type: 'color', default: '#000000' },
+          { name: 'opacity', type: 'float', default: 1, min: 0, max: 1 },
+        ],
+      } as unknown as OpDescriptor,
+    ]);
+    return state().addGeneratorLayer('solid', GEN, 'Solid Colour');
+  }
+
+  it('adds a page-sized layer on top in one command, one undo step', async () => {
+    const id = await withSolid();
+    expect(state().scene.nodes[0].id).toBe(id);
+    expect(node(id)).toMatchObject({
+      sourcePath: '',
+      sourceSize: [200, 100],
+      label: 'Solid Colour',
+    });
+    expect(node(id)?.dirty).toEqual({ draft: true, working: true });
+    await settle();
+    expect(host.runs.map((r) => r.id)).toEqual(['layer.add']);
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+    await undo();
+    expect(node(id)).toBeUndefined();
+    expect(state().scene.nodes.map((n) => n.id)).toEqual(['a']);
+    await redo();
+    expect(generated(id)).toMatchObject({ op: 'solid', params: GEN });
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+  });
+
+  it('a param edit goes to the generator child, and a drag is one undo step', async () => {
+    const id = await withSolid();
+    await settle();
+    const gen = generated(id)?.id as string;
+    transaction.beginTransaction();
+    for (const v of [0.8, 0.5, 0.2]) {
+      state().setGeneratorParam(id, 'opacity', v);
+      await settle();
+    }
+    transaction.endTransaction();
+    await settle();
+    expect(host.runs.at(-1)).toMatchObject({
+      id: 'modifier.set',
+      payload: { at: `/layers/${id}/${gen}`, key: 'params.opacity', value: 0.2 },
+    });
+    expect(generated(id)?.params.opacity).toBe(0.2);
+    expect(node(id)?.dirty).toEqual({ draft: true, working: true });
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+    await undo(); // the whole drag
+    expect(generated(id)?.params.opacity).toBe(1);
+    await redo();
+    expect(generated(id)?.params.opacity).toBe(0.2);
+  });
+
+  it('a duplicate sends the id of its own generator, and the two are independent', async () => {
+    const id = await withSolid();
+    await settle();
+    const copy = state().duplicateNode(id) as string;
+    await settle();
+    const run = host.runs.at(-1);
+    expect(run?.id).toBe('layer.duplicate');
+    expect((run?.payload as { generatorId: string } | undefined)?.generatorId).toBe(
+      generated(copy)?.id,
+    );
+    expect(generated(copy)?.id).not.toBe(generated(id)?.id);
+    state().setGeneratorParam(copy, 'colour', '#ff0000');
+    await settle();
+    expect(generated(copy)?.params.colour).toBe('#ff0000');
+    expect(generated(id)?.params.colour).toBe('#000000');
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+  });
+
+  it('resizing the page keeps it page-sized', async () => {
+    const id = await withSolid();
+    await settle();
+    state().setDocumentSize([300, 150]);
+    await settle();
+    expect(node(id)).toMatchObject({ sourceSize: [300, 150] });
+    expect(node(id)?.dirty).toEqual({ draft: true, working: true });
+    expect(node('a')?.dirty).toEqual(clean); // a picture is left as it was
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+  });
+
+  it('a locked generator layer refuses a param edit', async () => {
+    const id = await withSolid();
+    await settle();
+    await state().lockNode(
+      id,
+      vi.fn(async () => ({ bitmap: {} as ImageBitmap })),
+    );
+    await settle();
+    const runs = host.runs.length;
+    state().setGeneratorParam(id, 'opacity', 0.1);
+    await settle();
+    expect(host.runs).toHaveLength(runs);
+    expect(generated(id)?.params.opacity).toBe(1);
+  });
+});

@@ -10,6 +10,7 @@ import {
   type SliderFieldDef,
 } from '@preset.nz/facets';
 import { useSceneStore } from '@/scene/store';
+import { isGeneratorNode } from '@/scene/types';
 import type { OpDescriptor, OpParamSpec } from '@/sidecar/opsCache';
 
 /**
@@ -223,18 +224,25 @@ function isCurveValue(value: unknown): value is CurveValue {
   return CURVE_KEYS.every((key) => typeof v[key] === 'number');
 }
 
-function readModifierParams(
-  descriptor: OpDescriptor,
+/** The stored params a scope reads from: what a modifier or a generator layer's generator holds. */
+type ParamsOf = (selection: ModifierSelection) => Record<string, unknown> | undefined;
+/** The write a scope commits through: `setModifierParam`, or `setGeneratorParam`. */
+type WriteParam = (
   selection: ModifierSelection,
+  key: string,
+  value: number | string | boolean,
+) => void;
+
+function readParams(
+  descriptor: OpDescriptor,
+  stored: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
-  const node = useSceneStore.getState().scene.nodes.find((n) => n.id === selection.nodeId);
-  const modifier = node?.modifiers.find((m) => m.id === selection.modId);
   const values: Record<string, unknown> = {};
   for (const spec of descriptor.params) {
     // Resolution-dependent (`scale: 'spatial'`) params are stored and edited
     // in document space always; the cook request scales them below this
     // layer (unchanged from Epic 02) — no conversion needed here.
-    values[spec.name] = modifier?.params[spec.name] ?? spec.default;
+    values[spec.name] = stored?.[spec.name] ?? spec.default;
   }
   // A curve field holds its ends too (levels' gamma: black, white and gamma), read from the
   // params the backend names, so typing in a sibling field moves the curve.
@@ -252,6 +260,32 @@ function readModifierParams(
   return values;
 }
 
+function buildScope(
+  descriptor: OpDescriptor,
+  paramsOf: ParamsOf,
+  writeParam: WriteParam,
+): Scope<ModifierSelection, Record<string, unknown>> {
+  return {
+    schema: opParamsToSchema(descriptor),
+    read: (selection) => readParams(descriptor, paramsOf(selection)),
+    write: (path, value, selection) => {
+      const spec = descriptor.params.find((p) => p.name === path);
+      if (spec?.widget === 'curve' && spec.curve && isCurveValue(value)) {
+        // One write of the curve's value: only the params that differ are set, each through
+        // the scope's own write, so a drag of one end never touches the others.
+        const current = readParams(descriptor, paramsOf(selection))[path] as CurveValue;
+        const names = curveParamNames({ ...spec, curve: spec.curve });
+        for (const key of CURVE_KEYS) {
+          if (value[key] === current[key]) continue;
+          writeParam(selection, names[key], value[key]);
+        }
+        return;
+      }
+      writeParam(selection, path, value as number | string | boolean);
+    },
+  };
+}
+
 /**
  * Builds the `modifier` scope for one op type: `read` pulls the selected
  * modifier's params (falling back to the spec defaults for anything not yet
@@ -261,39 +295,47 @@ function readModifierParams(
 export function buildModifierScope(
   descriptor: OpDescriptor,
 ): Scope<ModifierSelection, Record<string, unknown>> {
-  return {
-    schema: opParamsToSchema(descriptor),
-    read: (selection) => readModifierParams(descriptor, selection),
-    write: (path, value, selection) => {
-      const spec = descriptor.params.find((p) => p.name === path);
-      if (spec?.widget === 'curve' && spec.curve && isCurveValue(value)) {
-        // One write of the curve's value: only the params that differ are set, each through
-        // `setModifierParam`, so a drag of one end never touches the others.
-        const current = readModifierParams(descriptor, selection)[path] as CurveValue;
-        const names = curveParamNames({ ...spec, curve: spec.curve });
-        for (const key of CURVE_KEYS) {
-          if (value[key] === current[key]) continue;
-          useSceneStore
-            .getState()
-            .setModifierParam(selection.nodeId, selection.modId, names[key], value[key]);
-        }
-        return;
-      }
-      useSceneStore
-        .getState()
-        .setModifierParam(
-          selection.nodeId,
-          selection.modId,
-          path,
-          value as number | string | boolean,
-        );
+  return buildScope(
+    descriptor,
+    (selection) => {
+      const node = useSceneStore.getState().scene.nodes.find((n) => n.id === selection.nodeId);
+      return node?.modifiers.find((m) => m.id === selection.modId)?.params;
     },
-  };
+    (selection, key, value) =>
+      useSceneStore.getState().setModifierParam(selection.nodeId, selection.modId, key, value),
+  );
+}
+
+/** Registry key for a generator op's scope: the op's fields as a generator layer's Image section shows them. */
+export function generatorScopeKey(opType: string): string {
+  return `generator:${opType}`;
+}
+
+/**
+ * The scope for a generator layer's generator (Epic 30): the same fields as the op's modifier
+ * scope (`opParamsToSchema`), read from and written to the layer's `generator` through
+ * `setGeneratorParam`. `modId` is the generator's id.
+ */
+export function buildGeneratorScope(
+  descriptor: OpDescriptor,
+): Scope<ModifierSelection, Record<string, unknown>> {
+  return buildScope(
+    descriptor,
+    (selection) => {
+      const node = useSceneStore.getState().scene.nodes.find((n) => n.id === selection.nodeId);
+      return node && isGeneratorNode(node) && node.generator.id === selection.modId
+        ? node.generator.params
+        : undefined;
+    },
+    (selection, key, value) =>
+      useSceneStore.getState().setGeneratorParam(selection.nodeId, key, value),
+  );
 }
 
 /** Registers a `modifier:<opType>` scope for every op in the merged registry. Call whenever the ops cache updates. */
 export function registerModifierScopes(ops: OpDescriptor[]): void {
   for (const descriptor of ops) {
     registerScope(modifierScopeKey(descriptor.name), buildModifierScope(descriptor));
+    registerScope(generatorScopeKey(descriptor.name), buildGeneratorScope(descriptor));
   }
 }

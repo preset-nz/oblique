@@ -121,8 +121,13 @@ function cookAffectingChanged(a: SceneNode, b: SceneNode, sceneA: Scene, sceneB:
   ) {
     return true;
   }
-  const pa = isPixelNode(a) ? { sourcePath: a.sourcePath, sourceSize: a.sourceSize } : undefined;
-  const pb = isPixelNode(b) ? { sourcePath: b.sourcePath, sourceSize: b.sourceSize } : undefined;
+  // a generator's op and params draw the layer's source, as a file's pixels do a picture's
+  const pa = isPixelNode(a)
+    ? { sourcePath: a.sourcePath, sourceSize: a.sourceSize, generator: a.generator }
+    : undefined;
+  const pb = isPixelNode(b)
+    ? { sourcePath: b.sourcePath, sourceSize: b.sourceSize, generator: b.generator }
+    : undefined;
   if (JSON.stringify(pa) !== JSON.stringify(pb)) return true;
   // A text node's raster comes entirely from these fields (+ the Rust geometry
   // they key), so an undo across a setTextProps edit must register here.
@@ -189,7 +194,8 @@ export async function restoreScene(
   await Promise.all(
     target.nodes
       .filter((node): node is PixelNode => {
-        if (!isPixelNode(node)) return false;
+        // a generator layer has no file: nothing to decode, nothing that can go missing
+        if (!isPixelNode(node) || node.generator) return false;
         if (!sources.get(node.id)) return true;
         const previous = currentById.get(node.id);
         return !!previous && isPixelNode(previous) && previous.sourcePath !== node.sourcePath;

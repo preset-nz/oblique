@@ -590,3 +590,123 @@ fn a_locked_shapes_bake_carries_the_rect_it_was_made_over_or_the_page() {
     }
     assert!(cooked.layers.iter().all(|l| l.level == Level::Baked));
 }
+
+/// A generator layer (Epic 30 story 1): the page's size, a generator and no file behind it.
+fn solid_layer(id: &str, size: [f64; 2], colour: &str, opacity: f64, modifiers: Value) -> Value {
+    with(
+        with(
+            with(pixel_layer(id, "", size), "modifiers", modifiers),
+            "generator",
+            json!({"id": format!("{id}-gen"), "op": "solid",
+                   "params": {"colour": colour, "opacity": opacity}}),
+        ),
+        "label",
+        json!(id),
+    )
+}
+
+fn with_solid() -> Catalogue {
+    let solid = Op {
+        name: "solid".into(),
+        label: Some("Solid Colour".into()),
+        description: None,
+        category: Some("generate".into()),
+        params: vec![
+            OpParam {
+                name: "colour".into(),
+                label: None,
+                description: None,
+                kind: "color".into(),
+                default: json!("#000000"),
+                min: None,
+                max: None,
+                choices: vec![],
+                choice_labels: Default::default(),
+                scale: None,
+            },
+            OpParam {
+                name: "opacity".into(),
+                label: None,
+                description: None,
+                kind: "float".into(),
+                default: json!(1.0),
+                min: Some(0.0),
+                max: Some(1.0),
+                choices: vec![],
+                choice_labels: Default::default(),
+                scale: None,
+            },
+        ],
+        drivers: vec![],
+        backend: "python".into(),
+    };
+    let mut ops = blur_and_invert().0;
+    ops.push(solid);
+    Catalogue(ops)
+}
+
+#[test]
+fn a_generator_layer_is_cooked_from_a_transparent_page_with_its_stack_after_it() {
+    let dir = scratch("solid");
+    let layer = solid_layer(
+        "fill",
+        [16.0, 16.0],
+        "#ff0000",
+        0.5,
+        json!([modifier("inv", "invert", true, json!({}))]),
+    );
+    let path = dir.join("solid.oblique");
+    std::fs::write(&path, document(with_solid(), [16.0, 16.0], &[layer], &[])).unwrap();
+    let mut cooker = cooker();
+    let sent = record(&mut cooker);
+
+    let baked = open_and_cook(&mut cooker, &path, &[], Level::Baked).unwrap();
+    let out = &baked.layers[0];
+    assert!(
+        out.rect.is_none(),
+        "a generator layer is a pixel layer: no rect"
+    );
+    assert_eq!((out.bitmap.width, out.bitmap.height), (16, 16));
+    // red at half opacity, then inverted (alpha untouched): cyan at alpha 128
+    assert!(
+        out.bitmap.data.chunks(4).all(|p| p == [0, 255, 255, 128]),
+        "every pixel is the generated one, then inverted"
+    );
+
+    // the generator first, on its own (it draws on a transparent page), then the stack
+    {
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["modifiers"][0]["type"], json!("solid"));
+        assert_eq!(sent[0]["modifiers"].as_array().unwrap().len(), 1);
+        assert_eq!(sent[1]["modifiers"][0]["type"], json!("invert"));
+    }
+    let working = open_and_cook(&mut cooker, &path, &[], Level::Working).unwrap();
+    assert_eq!(
+        (
+            working.layers[0].bitmap.width,
+            working.layers[0].bitmap.height
+        ),
+        (8, 8),
+        "the generator draws at the level's size"
+    );
+}
+
+#[test]
+fn a_generator_layer_with_no_modifiers_is_the_generated_page_alone() {
+    let dir = scratch("solid-alone");
+    let layer = solid_layer("fill", [8.0, 4.0], "#336699", 1.0, json!([]));
+    let path = dir.join("alone.oblique");
+    std::fs::write(&path, document(with_solid(), [8.0, 4.0], &[layer], &[])).unwrap();
+    let mut cooker = cooker();
+    let baked = open_and_cook(&mut cooker, &path, &[], Level::Baked).unwrap();
+    assert_eq!(
+        (baked.layers[0].bitmap.width, baked.layers[0].bitmap.height),
+        (8, 4)
+    );
+    assert!(baked.layers[0]
+        .bitmap
+        .data
+        .chunks(4)
+        .all(|p| p == [0x33, 0x66, 0x99, 255]));
+}

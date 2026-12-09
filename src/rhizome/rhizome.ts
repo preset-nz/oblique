@@ -83,6 +83,7 @@ import { useSceneStore } from '@/scene/store';
 import { setTransactionBackend } from '@/scene/transaction';
 import {
   IDENTITY_TRANSFORM_2D,
+  isGeneratorNode,
   isPixelMaskRef,
   isPixelNode,
   isTextNode,
@@ -372,6 +373,8 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     keepLockedInPlace: stateNow().keepLockedInPlace,
     addPixelNode: stateNow().addPixelNode,
     addVectorNode: stateNow().addVectorNode,
+    addGeneratorLayer: stateNow().addGeneratorLayer,
+    setGeneratorParam: stateNow().setGeneratorParam,
     addTextNode: stateNow().addTextNode,
     setTextProps: stateNow().setTextProps,
     setPixelSource: stateNow().setPixelSource,
@@ -503,6 +506,16 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     setDocumentSize: (size) => sendDrag('document-size', 'document.set_size', { size }),
     addPixelNode: addLocal(original.addPixelNode),
     addVectorNode: addLocal(original.addVectorNode),
+    addGeneratorLayer: addLocal(original.addGeneratorLayer),
+    setGeneratorParam: (nodeId, key, value) => {
+      const node = nodeOf(nodeId);
+      if (!node || !isGeneratorNode(node) || node.state === 'locked') return; // Rust holds it too
+      sendScrub(`generator:${nodeId}:${key}`, 'modifier.set', {
+        at: modifierPath(nodeId, node.generator.id),
+        key: `${PARAM_PREFIX}${key}`,
+        value,
+      });
+    },
     addTextNode: addLocal(original.addTextNode),
     removeNode: (id) => {
       if (!nodeOf(id)) return;
@@ -522,6 +535,8 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
         at: layerPath(id),
         id: newId,
         modifierIds: copy.modifiers.map((m) => m.id),
+        // a generator layer's copy gets a generator child of its own (its id is the original's pick)
+        ...(isGeneratorNode(copy) ? { generatorId: copy.generator.id } : {}),
         maskIds: copy.modifiers.map((m) => m.maskId ?? null),
       });
       return newId;
@@ -804,7 +819,17 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     const row = mirror.byPath(layerPath(nodeId));
     if (!nodeOf(nodeId) || !row) return;
     const refs: Record<string, MaskRef> = {};
-    const want = layerNode(mirror.rows, row, refs).modifiers;
+    const built = layerNode(mirror.rows, row, refs);
+    const want = built.modifiers;
+    // a generator layer's generator: its params, through the original so the layer dirties
+    const generator = isPixelNode(built) ? built.generator : undefined;
+    const haveNode = nodeOf(nodeId);
+    const haveGenerator = haveNode && isGeneratorNode(haveNode) ? haveNode.generator : undefined;
+    if (generator && haveGenerator && generator.id === haveGenerator.id) {
+      for (const [key, v] of Object.entries(generator.params)) {
+        if (haveGenerator.params[key] !== v) original.setGeneratorParam(nodeId, key, v);
+      }
+    }
     const wantIds = want.map((m) => m.id);
     for (const m of nodeOf(nodeId)?.modifiers ?? []) {
       if (!wantIds.includes(m.id)) original.removeModifier(nodeId, m.id);
@@ -921,7 +946,12 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     }
     if (resized) {
       for (const node of scene().nodes) {
-        if (node.state !== 'locked' || (!isTextNode(node) && !isVectorNode(node))) continue;
+        if (
+          node.state !== 'locked' ||
+          (!isTextNode(node) && !isVectorNode(node) && !isGeneratorNode(node))
+        ) {
+          continue;
+        }
         const row = mirror.byPath(layerPath(node.id));
         if (row) original.keepLockedInPlace(node.id, transform2d(row), attachTransformsOf(row));
       }
