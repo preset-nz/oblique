@@ -39,8 +39,8 @@ Grades the picture the way a particular photographic film would have rendered it
 **What each control does.**
 
 - **Amount** is how much of the stock's colour grade is applied. 0 leaves the colours as they were, 1 is the full stock.
-- **Vignette** darkens toward the corners. It is a share of the stock's own depth, which differs by stock: 1 is the stock's full vignette, 0 is none. It follows the frame, so it looks the same at any size.
-- **Grain** is film grain as a share of the stock's own. The specks are sized relative to the whole picture, so a small preview shows the same texture as the full-size render. Grain is strongest in the midtones, and bleach_bypass is the only stock whose grain is grey.
+- **Vignette** darkens toward the corners. It is a share of the stock's own depth, which differs by stock: 1 is the stock's full vignette, 0 is none.
+- **Grain** is film grain as a share of the stock's own. Grain is strongest in the midtones, and bleach_bypass is the only stock whose grain is grey.
 - **Seed** changes the grain pattern and, on expired, the colour shift and cast.
 
 **Amount does not switch the look off.** Vignette and Grain are independent of Amount. At Amount 0 the colours are untouched but the vignette and grain still apply at their own settings. To turn the op off, use its Enabled switch, or set all three to 0.

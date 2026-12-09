@@ -42,12 +42,12 @@ A binding from it carries:
 
 A pixel layer holds a picture: a photo or scan you opened, or an image dropped onto the window. It is the usual starting point for a document. The first one you open sets the size of the document.
 
-**Modifiers.** Effects sit on the layer in a stack and run from the bottom row to the top. Each one changes the picture the one below it produced, so the order matters: Grain then Threshold turns the noise into speckled shapes, while Threshold then Grain leaves clean shapes with noise on top. Every modifier has an Enabled switch that turns it off without losing its settings.
+**Modifiers.** Effects sit on the layer in a stack and run from the bottom row to the top. Each one changes the picture the one below it produced, so the order matters: Grain then Threshold turns the noise into speckled shapes, while Threshold then Grain leaves clean shapes with noise on top.
 
 **Masks on a modifier.** A modifier can apply to part of the picture. Pick a vector or text layer as its mask, or make one from a selection. Feather softens the edge, Expand grows or shrinks the area, and Invert swaps it. Vector and text layers have the details.
 
 **Driving a mask on another layer.** A pixel layer can be the mask itself: on another layer's modifier, choose Mask from layer and pick it. The modifier then applies as strongly as the layer is light (Channel luminance) or solid (Channel alpha), so a depth map drives a blur where the scene is far. Low and High set the levels that mean no effect and full effect, and Invert swaps them. The mask reads the layer as it looks after its own modifiers, where it sits on the page, and follows it live: edit the layer's stack or move it and the masked modifier updates. The layer can be hidden and still drive. A layer can't drive a modifier whose result it already depends on, its own included; those show greyed with the reason. Deleting the layer removes the mask from the modifiers it drove.
 
-**Moving and locking.** Position, Scale and Rotation move the layer without recooking it. Setting State to locked bakes the layer at full size and freezes it: its modifiers and its position can't change, while opacity, blend mode and visibility still can. Unlocking makes the layer editable again.
+**Moving and locking.** Position, Scale and Rotation move the layer without recooking it. Setting State to locked bakes the layer at full size and freezes it: its modifiers and its position can't change, while opacity, blend mode and visibility still can.
 
 **If the file moves.** If the picture's file is missing when the document opens, the layer stays in the stack with a striped placeholder. It is never deleted.

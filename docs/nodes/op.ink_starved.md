@@ -31,10 +31,10 @@ A printer running out of ink. The ink fades along one direction until the far en
 
 - **Direction** h fades the ink from left to right, with the full ink on the left. v fades it from top to bottom.
 - **Starvation** is how much ink has gone by the far end. At 0.4 the far end is 60 per cent of the ink; at 1 it is blank. The fade is a straight ramp.
-- **Banding** is the strength of the stripes. The ink rises and falls in a wave along the fade, which draws stripes at right angles to it. At 0 there are none; at 1 the thinnest part of each stripe has no ink at all.
+- **Banding** is the strength of the stripes. The ink rises and falls in a wave along the fade, which draws stripes at right angles to it. At 1 the thinnest part of each stripe has no ink at all.
 - **Band spacing** is the distance between stripes in document pixels. The seed varies it by up to 15 per cent either way, so the actual spacing is close to this, not exact.
 - **Channel** picks what runs dry. all fades every ink to white, so the picture goes pale. c, m, y or k starves one ink only, and the others print as usual, so the picture does not go pale: it takes a colour cast. Starve c and the reds come back, because cyan was what held them down. Starve k and the darks lose their weight while the colours stay.
-- **Seed** changes where the stripes sit and their spacing. With Banding at 0 there are no stripes and Seed does nothing.
+- **Seed** changes where the stripes sit and their spacing.
 
 The ink fades to white, not to transparent. Alpha is untouched.
 

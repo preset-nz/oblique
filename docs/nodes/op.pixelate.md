@@ -22,7 +22,7 @@ Slots: `mask`.
 
 ## Using it
 
-Splits the picture into square cells and fills each with its average colour. Cell size is in document pixels and the preview scales it, so the blocks stay the same proportion of the picture at any resolution. At 1 nothing happens.
+Splits the picture into square cells and fills each with its average colour. Cell size is in document pixels.
 
 **Alpha keeps its original detail.** Only colour is blocked; a cutout keeps its smooth outline. Transparent pixels contribute no colour to a cell, so the edge of a cutout does not pick up black from behind it.
 

@@ -24,7 +24,7 @@ Slots: `mask`.
 
 ## Using it
 
-Adds random speckle to the picture, the same on red, green and blue, so it reads as brightness noise and does not tint. The noise is seeded: the same Seed always gives the same grain.
+Adds random speckle to the picture, the same on red, green and blue, so it reads as brightness noise and does not tint.
 
 - **Amount** is how strong the speckle is. At 0.1 it is a fine texture. At 1 it overwhelms the picture.
 - **Grain size** is the width of each speck in document pixels. Larger gives chunkier grain.

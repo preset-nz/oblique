@@ -26,7 +26,7 @@ Slots: `mask`.
 
 Eats the layer's shape inward from its edge by Radius, in document pixels. It works on alpha, so it needs transparency: on a fully opaque layer there is no edge and nothing happens. Use it on text, on a vector layer, or on a cutout.
 
-The colour of what remains is untouched; pixels that lose coverage become transparent. The footprint is round, so corners stay round. Radius can be fractional and the edge moves smoothly, so a soft-edged shape stays soft.
+The colour of what remains is untouched; pixels that lose coverage become transparent. The footprint is round, so corners stay round.
 
 Details thinner than twice the Radius disappear. Raising Radius on text first thins the strokes, then removes the narrowest ones.
 
