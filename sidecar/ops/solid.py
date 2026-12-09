@@ -37,6 +37,7 @@ _DEFAULT_COLOUR_RGB01 = hex_to_rgb01(_DEFAULT_COLOUR, (0.0, 0.0, 0.0))
             "float",
             min=0.0,
             max=1.0,
+            hard_max=True,
             default=1.0,
             step=0.01,
             widget="slider",

@@ -47,10 +47,10 @@ docs-check:
 # Example images for the op pages (docs/nodes/img/) from the sample render: a
 # colour strip, a cut-out by MobileSAM, then each op at its defaults and with
 # one recipe, and a thumbnail for the index. Rewrites each page's Examples block,
-# then the index.
+# then the index. `just examples solid` makes only the named ops' pages and leaves the rest.
 [group('docs')]
-examples:
-    cd sidecar && uv run python ../scripts/node_examples.py
+examples *ops:
+    cd sidecar && uv run python ../scripts/node_examples.py {{ops}}
     just docs
 
 [group('quality')]

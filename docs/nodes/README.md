@@ -51,7 +51,9 @@ title: Oblique nodes
 
 ## Generate
 
-- [Solid Colour](op.solid.md): A page of one colour at one opacity. A layer's source, reached from Layer, Add.
+| | Node | What it does |
+|---|---|---|
+| ![Solid Colour](img/solid-thumb.webp) | [Solid Colour](op.solid.md) | A page of one colour at one opacity. A layer's source, reached from Layer, Add. |
 
 ## Layer
 

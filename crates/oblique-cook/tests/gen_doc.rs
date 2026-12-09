@@ -141,6 +141,7 @@ fn param(name: &str, kind: &str, default: Value, scale: &str) -> OpParam {
         choices: vec![],
         choice_labels: Default::default(),
         scale: Some(scale.into()),
+        hard_max: false,
     }
 }
 

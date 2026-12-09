@@ -72,6 +72,10 @@ class ParamSpec:
     # (`polaroid_600` shown as "Instant"). A choice without a label shows as
     # itself. Validated at registration — see `_validate_choice_labels`.
     choice_labels: dict[str, str] | None = None
+    # `max` is a hard limit: the document refuses a value above it. Without this, `max` is only the
+    # slider's end and a typed value may go past it (rhizome decision 53), which is right for most
+    # ops and false for a param the op itself clamps (solid's opacity). Emitted only when true.
+    hard_max: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {
@@ -84,6 +88,8 @@ class ParamSpec:
             d["min"] = self.min
         if self.max is not None:
             d["max"] = self.max
+        if self.hard_max:
+            d["hard_max"] = True
         if self.step is not None:
             d["step"] = self.step
         if self.choices is not None:

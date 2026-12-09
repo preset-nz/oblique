@@ -346,6 +346,7 @@ fn blur_catalogue() -> Catalogue {
             choices: vec![],
             choice_labels: Default::default(),
             scale: None,
+            hard_max: false,
         }],
         backend: "python".to_string(),
     }])
@@ -582,6 +583,7 @@ fn levels_catalogue() -> Catalogue {
         choices: vec![],
         choice_labels: Default::default(),
         scale: None,
+        hard_max: false,
     };
     Catalogue(vec![
         Op {
@@ -697,6 +699,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
         choices: vec![],
         choice_labels: Default::default(),
         scale: Some(if name == "block" { "spatial" } else { "none" }.into()),
+        hard_max: false,
     };
     let choice = |name: &str, label: &str, default: &str, labels: &[(&str, &str)]| OpParam {
         name: name.into(),
@@ -712,6 +715,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
             .map(|(c, l)| (c.to_string(), l.to_string()))
             .collect(),
         scale: Some("none".into()),
+        hard_max: false,
     };
     Catalogue(vec![
         Op {
@@ -870,6 +874,7 @@ fn solid_colour_catalogue() -> Catalogue {
             choices: vec![],
             choice_labels: Default::default(),
             scale: Some("none".into()),
+            hard_max: false,
         }
     };
     Catalogue(vec![

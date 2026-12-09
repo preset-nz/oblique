@@ -29,6 +29,7 @@ fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f6
             vec![]
         },
         scale: None,
+        hard_max: false,
     }
 }
 
@@ -69,7 +70,11 @@ fn solid_op() -> Op {
         drivers: vec![],
         params: vec![
             param("colour", "color", json!("#000000"), None, None),
-            param("opacity", "float", json!(1.0), Some(0.0), Some(1.0)),
+            // the op clamps opacity at 1 itself, so the wire says the max is hard
+            OpParam {
+                hard_max: true,
+                ..param("opacity", "float", json!(1.0), Some(0.0), Some(1.0))
+            },
         ],
         backend: "python".to_string(),
     }
@@ -642,6 +647,38 @@ fn an_op_param_named_enabled_cannot_clash_with_the_modifiers_switch() {
     let t = d.tree().registry().node_type("op.odd").cloned().unwrap();
     let keys: Vec<&str> = t.values().iter().map(|s| s.key.as_str()).collect();
     assert_eq!(keys, ["enabled", "params.enabled"]);
+}
+
+#[test]
+fn a_generate_ops_kind_is_not_a_modifier_but_every_other_op_is_unchanged() {
+    let d = doc();
+    let reg = d.tree().registry();
+    let gen = reg.node_type("op.solid").unwrap();
+    let keys: Vec<&str> = gen.values().iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, ["params.colour", "params.opacity"], "no `enabled`");
+    assert!(gen.slots().is_empty(), "a generator takes no mask or driver");
+    assert_eq!(gen.group_tag(), Some("generator"));
+    assert_eq!(gen.category_tag(), Some("generate"));
+
+    let m = blur(&d);
+    assert_eq!(m.values()[0].key, "enabled");
+    assert_eq!(m.slots(), ["mask", "driver"]);
+    assert_eq!(m.group_tag(), Some("modifier"));
+}
+
+#[test]
+fn only_a_param_the_op_declares_hard_max_refuses_a_value_past_its_max() {
+    let d = doc();
+    let spec = |t: &str, k: &str| {
+        let t = d.tree().registry().node_type(t).cloned().unwrap();
+        t.values().iter().find(|s| s.key == k).cloned().unwrap()
+    };
+    let opacity = spec("op.solid", "params.opacity");
+    assert_eq!(opacity.range, Some((0.0, 1.0)));
+    assert!(!opacity.soft_max, "solid clamps at 1: a typed 1.5 is refused");
+    // blur's radius is declared the same way minus the flag: still soft
+    assert!(spec("op.blur", "params.radius").soft_max);
+    assert!(spec("op.blur", "params.steps").soft_max);
 }
 
 #[test]
@@ -5004,6 +5041,16 @@ fn a_generator_param_is_set_through_modifier_set_addressed_by_the_childs_id() {
         value(&d, "/layers/fill/gen", "params.colour"),
         Some(Value::Text("#000000".into()))
     );
+}
+
+#[test]
+fn a_generator_has_no_enabled_switch_and_no_mask_to_set() {
+    let mut d = doc();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    let gen = d.tree().at("/layers/fill/gen").unwrap();
+    assert_eq!(gen.value("enabled"), None, "no switch is stored");
+    let off = json!({"at": "/layers/fill/gen", "key": "enabled", "value": false});
+    assert!(d.run("modifier.set", &off).is_err(), "a generator can't be switched off");
 }
 
 #[test]

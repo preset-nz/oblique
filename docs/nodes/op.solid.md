@@ -1,9 +1,10 @@
 ---
 title: Solid Colour
 node: op.solid
-group: modifier
+group: generator
 category: generate
 summary: A page of one colour at one opacity. A layer's source, reached from Layer, Add.
+thumbnail: img/solid-thumb.webp
 ---
 
 # Solid Colour
@@ -13,11 +14,8 @@ A page of one colour at one opacity. A layer's source, reached from Layer, Add.
 
 | Control | Range | Default | What it does |
 |---|---|---|---|
-| Enabled | on or off | on | Turns the effect on or off without losing its settings. |
 | Colour | text | #000000 | The colour the layer is filled with. |
-| Opacity | 0 to 1, or more | 1 | How solid the fill is. 0 is transparent; 1 is fully opaque. |
-
-Slots: `mask`.
+| Opacity | 0 to 1 | 1 | How solid the fill is. 0 is transparent; 1 is fully opaque. |
 <!-- generated:end -->
 
 ## Using it
@@ -34,3 +32,11 @@ Solid Colour doesn't appear in the Add Modifier list.
 
 - **A tint over everything.** Add a Solid Colour on top, then set its blend mode to Multiply and lower its opacity.
 - **A flat background.** Add a Solid Colour, then send it to the back.
+
+## Examples
+
+<!-- examples:begin — `just examples` rewrites this block; write outside it -->
+![Solid Colour, "A tint over everything": Colour #5b8fd9, Opacity 0.7, Multiply blend](img/solid-recipe.webp)
+
+*A tint over everything: Solid Colour (Colour #5b8fd9, Opacity 0.7), Multiply blend.*
+<!-- examples:end -->

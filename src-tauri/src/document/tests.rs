@@ -35,6 +35,7 @@ fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f6
             vec![]
         },
         scale: None,
+        hard_max: false,
     }
 }
 
