@@ -349,7 +349,6 @@ function generatorRow(g: PixelGenerator, layer: Row): Row {
     role: 'node',
     parent: layer.id,
   };
-  valued(row, 'enabled', true);
   for (const [k, v] of Object.entries(g.params)) valued(row, `${PARAM_PREFIX}${k}`, v);
   return row;
 }

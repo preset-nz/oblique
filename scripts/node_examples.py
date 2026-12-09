@@ -12,6 +12,9 @@ image, halved, is the op's thumbnail in the index: the page names it under
 
 The ops are called directly, at full size, so a spatial value here is the
 value in the inspector at baked resolution.
+
+`just examples <op> ...` makes only the named ops' images and pages, and leaves the shared
+sample images alone.
 """
 
 from __future__ import annotations
@@ -33,7 +36,8 @@ from ml.session import ModelNotInstalled, run_segment, weight_paths
 PAGES = ROOT / "docs" / "nodes"
 IMG = PAGES / "img"
 SOURCE = IMG / "sample-source.png"
-ICONS = ROOT.parent  # the sibling app repos
+# The sibling app repos: beside this one, or each one's `main/` worktree under ~/rhizomatic-preset/worktrees.
+ICONS = ROOT.parent
 # app-kit's machine-wide models folder (models.md). The weights get there from Smart Select's
 # download prompt in the app; this script never fetches.
 MOBILE_SAM = Path.home() / "Library/Application Support/rhizomatic/models/mobile_sam"
@@ -50,8 +54,12 @@ OUTLINE_OPS = {"dilate", "erode", "edge_noise"}
 THUMB_BOX = (372, 168, 628, 424)
 THUMB_SIZE = 128
 
-# Ops whose defaults change nothing get no defaults image.
-NO_OP_DEFAULTS = {"film_burn", "levels"}
+# Ops whose defaults change nothing, or nothing worth looking at, get no defaults image.
+NO_OP_DEFAULTS = {"film_burn", "levels", "solid"}
+
+# A generator is a layer's source, not a modifier, so its recipe is a layer on top of the sample:
+# the generated page composited over it with this blend mode, as the Layer's Blend mode does.
+GENERATOR_BLEND = {"solid": "multiply"}
 
 Chain = list[tuple[str, dict[str, Any]]]
 
@@ -216,6 +224,10 @@ RECIPES: dict[str, tuple[str, Chain]] = {
         "Scanner stall",
         [("smear", {"direction": "h", "mode": "both", "position": 0.45})],
     ),
+    "solid": (
+        "A tint over everything",
+        [("solid", {"colour": "#5b8fd9", "opacity": 0.7})],
+    ),
     "technicolor": (
         "Heavy two-strip misprint",
         [
@@ -258,7 +270,11 @@ RECIPES: dict[str, tuple[str, Chain]] = {
 
 def icon_colours(app: str, count: int = 4) -> list[tuple[int, int, int]]:
     """The icon's `count` commonest colours, darkest first."""
-    icon = Image.open(ICONS / app / "src-tauri/icons/128x128@2x.png").convert("RGBA")
+    icon_file = "src-tauri/icons/128x128@2x.png"
+    beside = ICONS / app / icon_file
+    icon = Image.open(
+        beside if beside.exists() else ICONS.parent / app / "main" / icon_file
+    ).convert("RGBA")
     pixels = np.asarray(icon).reshape(-1, 4)
     opaque = pixels[pixels[:, 3] > 200, :3]
     strip = Image.fromarray(opaque[None, :, :])
@@ -351,6 +367,25 @@ def run(img: np.ndarray, chain: Chain) -> np.ndarray:
     return img
 
 
+def composite(base: np.ndarray, top: np.ndarray, blend: str) -> np.ndarray:
+    """`top` over `base` with a separable blend mode, in straight alpha, as the compositor does.
+
+    Only the modes a recipe uses are here; `multiply` is `base * top` where both have colour.
+    """
+    modes = {"multiply": lambda cb, cs: cb * cs}
+    b = base.astype(np.float64) / 255.0
+    t = top.astype(np.float64) / 255.0
+    ab, at = b[..., 3:], t[..., 3:]
+    mixed = modes[blend](b[..., :3], t[..., :3])
+    out_a = at + ab * (1.0 - at)
+    colour = (
+        (1.0 - at) * ab * b[..., :3] + (1.0 - ab) * at * t[..., :3] + at * ab * mixed
+    )
+    colour = np.divide(colour, out_a, out=np.zeros_like(colour), where=out_a > 0)
+    out = np.concatenate([colour, out_a], axis=-1)
+    return np.round(np.clip(out, 0.0, 1.0) * 255.0).astype(np.uint8)
+
+
 def save(img: np.ndarray, name: str) -> str:
     Image.fromarray(img, "RGBA").save(IMG / name, "WEBP", quality=85, method=6)
     return name
@@ -391,12 +426,18 @@ def settings(chain: Chain) -> str:
     return ", then ".join(step(name, o) for name, o in chain)
 
 
+def on_layer(name: str, detail: str) -> str:
+    """A generator's recipe says how the layer sits on the sample: its blend mode."""
+    blend = GENERATOR_BLEND.get(name)
+    return f"{detail}, {blend.capitalize()} blend" if blend and detail else detail
+
+
 def alt(name: str, title: str, chain: Chain) -> str:
     """The recipe image's alt: the node, the recipe and its settings."""
     node = label(ops.OPS[name])
     # The node alone needs its settings, not its name again.
     alone = len(chain) == 1 and chain[0][0] == name
-    detail = shown(*chain[0]) if alone else settings(chain)
+    detail = on_layer(name, shown(*chain[0]) if alone else settings(chain))
     return f'{node}, "{title}": {detail}' if detail else f'{node}, "{title}"'
 
 
@@ -426,14 +467,23 @@ def write_thumbnail(page: Path, file: str) -> None:
     page.write_text(f"{front}thumbnail: img/{file}\n{text[end:]}")
 
 
-def main() -> None:
+def main(only: list[str]) -> None:
+    unknown = [name for name in only if name not in RECIPES]
+    if unknown:
+        sys.exit(f"no recipe for: {', '.join(unknown)} (known: {', '.join(RECIPES)})")
+    names = only or list(RECIPES)
     sample = with_strip(Image.open(SOURCE))
-    sample.save(IMG / "sample.png")
     rgba = np.asarray(sample).copy()
-    cutout = cut_out(np.asarray(Image.open(SOURCE).convert("RGBA")).copy())
-    Image.fromarray(cutout, "RGBA").save(IMG / "sample-cutout.png")
+    cutout = None
+    if not only:
+        sample.save(IMG / "sample.png")
+    if not only or OUTLINE_OPS.intersection(only):
+        cutout = cut_out(np.asarray(Image.open(SOURCE).convert("RGBA")).copy())
+        if not only:
+            Image.fromarray(cutout, "RGBA").save(IMG / "sample-cutout.png")
 
-    for name, (title, chain) in RECIPES.items():
+    for name in names:
+        title, chain = RECIPES[name]
         page = PAGES / f"op.{name}.md"
         base = cutout if name in OUTLINE_OPS else rgba
         lines = []
@@ -446,11 +496,13 @@ def main() -> None:
                 "",
             ]
         recipe = run(base, chain)
+        if name in GENERATOR_BLEND:
+            recipe = composite(base, recipe, GENERATOR_BLEND[name])
         file = save(recipe, f"{name}-recipe.webp")
         lines += [
             f"![{alt(name, title, chain)}](img/{file})",
             "",
-            f"*{title}: {settings(chain)}.*",
+            f"*{title}: {on_layer(name, settings(chain))}.*",
         ]
         write_block(page, lines)
         write_thumbnail(page, save_thumb(recipe, f"{name}-thumb.webp"))
@@ -458,4 +510,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

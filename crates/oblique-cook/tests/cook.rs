@@ -46,6 +46,7 @@ fn blur_and_invert() -> Catalogue {
             choices: vec![],
             choice_labels: Default::default(),
             scale: Some("spatial".into()),
+            hard_max: false,
         }],
         drivers: vec![OpDriver {
             kind: "radius".into(),
@@ -623,6 +624,7 @@ fn with_solid() -> Catalogue {
                 choices: vec![],
                 choice_labels: Default::default(),
                 scale: None,
+                hard_max: false,
             },
             OpParam {
                 name: "opacity".into(),
@@ -635,6 +637,7 @@ fn with_solid() -> Catalogue {
                 choices: vec![],
                 choice_labels: Default::default(),
                 scale: None,
+                hard_max: false,
             },
         ],
         drivers: vec![],

@@ -161,6 +161,10 @@ pub struct OpParam {
     /// cook multiplies by the level's factor) or `none`. Absent on the wire means `none`.
     #[serde(default)]
     pub scale: Option<String>,
+    /// `max` is a hard limit, refused past it, not just the slider's end. Absent on the wire
+    /// means soft, which every param but one the op itself clamps (solid's opacity) wants.
+    #[serde(default)]
+    pub hard_max: bool,
 }
 
 /// The op catalogue: what modifier kinds exist (rhizome decision 52).
@@ -202,6 +206,9 @@ pub fn sidecar_catalogue() -> Result<Catalogue, String> {
 
 pub struct Oblique;
 
+/// The sidecar category of an op that is a layer's source rather than a modifier.
+const GENERATE: &str = "generate";
+
 /// A modifier's node type: `op.<name>`.
 pub fn op_type(name: &str) -> String {
     format!("op.{name}")
@@ -242,21 +249,33 @@ fn param_value(p: &OpParam) -> Option<ValueSpec> {
     let key = param_key(&p.name);
     let f = |d: &Json| d.as_f64().unwrap_or(0.0);
     Some(match p.kind.as_str() {
-        // an op's max is the slider's end; a typed value may go past it (rhizome decision 53)
+        // an op's max is the slider's end; a typed value may go past it (rhizome decision 53),
+        // unless the op says `hard_max`: it clamps there itself, so the document refuses more
         // a missing end is no limit on that side; a given min always holds
         "float" => match (p.min, p.max) {
             (None, None) => ValueSpec::float_unbounded(&*key, f(&p.default)),
-            (lo, hi) => ValueSpec::float(
-                &*key,
-                lo.unwrap_or(-f64::MAX)..=hi.unwrap_or(f64::MAX),
-                f(&p.default),
-            )
-            .soft_max(),
+            (lo, hi) => {
+                let spec = ValueSpec::float(
+                    &*key,
+                    lo.unwrap_or(-f64::MAX)..=hi.unwrap_or(f64::MAX),
+                    f(&p.default),
+                );
+                if p.hard_max && hi.is_some() {
+                    spec
+                } else {
+                    spec.soft_max()
+                }
+            }
         },
         "int" => {
             let lo = p.min.unwrap_or(i64::MIN as f64) as i64;
             let hi = p.max.unwrap_or(i64::MAX as f64) as i64;
-            ValueSpec::int(&*key, lo..=hi, p.default.as_i64().unwrap_or(0)).soft_max()
+            let spec = ValueSpec::int(&*key, lo..=hi, p.default.as_i64().unwrap_or(0));
+            if p.hard_max && p.max.is_some() {
+                spec
+            } else {
+                spec.soft_max()
+            }
         }
         "bool" => ValueSpec::bool(&*key, p.default.as_bool().unwrap_or(false)),
         "enum" => {
@@ -549,9 +568,13 @@ impl ObjectModel for Oblique {
                 .bindable(mask_values()),
         );
         for op in &ops.0 {
+            // A `generate` op is a layer's source, not a modifier: nothing switches it off or
+            // masks it, so its kind has neither an `enabled` value nor a `mask` slot (a command
+            // that tries one is refused), and it isn't in the `modifier` group.
+            let generator = op.category.as_deref() == Some(GENERATE);
             let mut t = NodeType::new(&op_type(&op.name))
                 .in_categories(&["layers"])
-                .group("modifier");
+                .group(if generator { "generator" } else { "modifier" });
             if let Some(label) = &op.label {
                 t = t.label(label);
             }
@@ -561,16 +584,18 @@ impl ObjectModel for Oblique {
             if let Some(category) = &op.category {
                 t = t.category(category);
             }
-            t = t
-                .bool("enabled", true)
-                .described(
-                    "Enabled",
-                    "Turns the effect on or off without losing its settings.",
-                )
-                .slot("mask");
-            // a driver slot only on an op that offers one: binding to any other is refused
-            if !op.drivers.is_empty() {
-                t = t.slot("driver");
+            if !generator {
+                t = t
+                    .bool("enabled", true)
+                    .described(
+                        "Enabled",
+                        "Turns the effect on or off without losing its settings.",
+                    )
+                    .slot("mask");
+                // a driver slot only on an op that offers one: binding to any other is refused
+                if !op.drivers.is_empty() {
+                    t = t.slot("driver");
+                }
             }
             for p in &op.params {
                 if let Some(spec) = param_spec(p) {
@@ -2051,7 +2076,6 @@ fn add_generator(tx: &mut Edit<'_>, layer: NodeId, g: &Json) -> rhizome_core::Re
         .filter(|s| s.key.starts_with(PARAM_PREFIX))
         .map(|s| (s.key, s.default))
         .collect();
-    tx.set_value(child, "enabled", Value::Bool(true))?;
     for (key, default) in defaults {
         tx.set_value(child, &key, default)?;
     }
