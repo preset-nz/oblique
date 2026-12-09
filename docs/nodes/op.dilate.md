@@ -26,7 +26,7 @@ Slots: `mask`.
 
 Grows the layer's shape outward by Radius, measured in document pixels. It works on alpha, the shape's coverage, so it needs transparency to act on: on a fully opaque layer there is no edge and nothing happens. Use it on text, on a vector layer, or on a cutout.
 
-The new pixels take their colour from the shape beside them, so the grown edge carries the shape's colour outward. The footprint is round, not square, so corners grow round rather than boxy. Radius can be fractional and the edge moves smoothly: a soft-edged shape stays soft.
+The new pixels take their colour from the shape beside them, so the grown edge carries the shape's colour outward. The footprint is round, not square, so corners grow round rather than boxy.
 
 Dilate is also how a mask is made bigger. On a layer set to output a mask, Dilate grows the area it reveals. The binding on a modifier's mask has Expand for the same job.
 

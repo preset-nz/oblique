@@ -56,7 +56,7 @@ Set **Show** to Colonies and drag **Progress**. White spreads through the grey a
 
 ### Settings
 
-- **Progress** Sets how much of the picture is infected. At 0 the picture is untouched; at 1 every block is infected. Blocks not yet reached keep their original pixels, so the JPEG's quality loss shows only where the infection has been. 0.35 by default.
+- **Progress** Sets how much of the picture is infected. At 0 the picture is untouched; at 1 every block is infected. Blocks not yet reached keep their original pixels, so the JPEG's quality loss shows only where the infection has been.
 - **Colonies** Sets how many places the infection starts from. Seed places them; at a given seed the first colony stays put as the count goes up.
 - **Spores** Sets the share of blocks hit at random ahead of the colonies, as isolated blocks in front of the spread.
 - **Irregularity** Sets how ragged a colony's edge is. At 0 each colony grows as a clean circle; higher reads as mould.
@@ -66,7 +66,7 @@ Set **Show** to Colonies and drag **Progress**. White spreads through the grey a
 - **Quality** Sets the JPEG quality the picture is saved at before it is damaged. Low is blocky and rough; high keeps more of the picture around the damage.
 - **Colour blocks** Chooses how coarse the colour is. **Coarse (4:2:0)** keeps colour at half the detail of the grey, so a break smears colour across a larger block. **Fine (4:4:4)** keeps colour at full detail, so the breaks are smaller and sharper.
 - **Block size** Sets the size of one damaged block in document pixels. The picture is scaled to fit the block grid before it is damaged and scaled back afterwards.
-- **Show** Chooses what the op hands on. Picture by default.
+- **Show** Chooses what the op hands on.
   - **Picture** The whole picture with the damage in it. Alpha is kept.
   - **Damage** Only the broken blocks, with everything else transparent. A block counts as broken when the damage changed it, not merely when the infection reached it. With nothing broken (Progress 0, or a file that won't open) the layer is fully transparent.
   - **Colonies** A map of the infection, with no JPEG in it: white where it has reached, grey ahead of it, lighter for the blocks it reaches next and darker for the last. At Progress 0 the map is all grey. Quality, Severity, Damage and Variant don't change it.

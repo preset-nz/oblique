@@ -34,7 +34,7 @@ A rebuild of the picture in the way old dye-transfer prints made colour. It is n
 - **Process**: three_strip keeps three records. two_strip keeps two, and the picture is rebuilt from red and cyan-green alone, so blues collapse toward cyan-green.
 - **Dye density** is how heavy the dyes are. On three_strip at 1, with Cross-talk and Fringe at 0, the picture comes out as it went in. Above 1 the colours deepen and saturate and the shadows darken, and neutrals get slightly darker too, because nothing makes the brightness up. Below 1 the dyes go thin and pale. At 0 the film is clear and the result is white.
 - **Cross-talk** is how much each dye bleeds into its neighbours. At 0 the dyes stay separate; higher gives softer, blended hues.
-- **Fringe** is the largest random shift of each colour record, in document pixels, in each direction. The records print slightly out of register, so hard edges pick up coloured halos. At 0 they line up. It is measured in document pixels, so a preview shows the same proportion as the full render.
+- **Fringe** is the largest random shift of each colour record, in document pixels, in each direction. The records print slightly out of register, so hard edges pick up coloured halos. At 0 they line up.
 - **Amount** blends the result with the original. At 1 it is the full dye-transfer picture; the default 0.8 keeps some of the original.
 - **Seed** changes the direction each record shifts without changing how far.
 

@@ -22,11 +22,11 @@ Slots: `mask`, `driver`.
 
 ## Using it
 
-A soft, even blur of the colour. Radius is in document pixels and the preview scales it, so a draft and a full-size render show the same softness. At 0 nothing happens.
+A soft, even blur of the colour. Radius is in document pixels.
 
 **Alpha is not blurred.** On a picture with transparency the colour softens while the outline stays crisp. That also means Gaussian Blur on a mask layer does not feather the mask, because a mask reads only alpha. To soften a mask's edge, use Feather on the binding where a modifier is masked by a layer.
 
-**Blur follows a layer.** The modifier's driver makes the radius follow a pixel layer: each pixel is blurred by its own radius, the full Radius where the layer is white and sharp where it is black. A depth map has near as white, so turn on Invert to blur the distance. A sharp near object keeps a crisp edge against a blurred background, and a blurred near object spreads softly over what is behind it, as a lens does. This is not a masked copy of a blurred layer: there is no sharp-plus-ghost double at middle depth.
+**Blur follows a layer.** The modifier's driver makes the radius follow a pixel layer: each pixel is blurred by its own radius, the full Radius where the layer is white and sharp where it is black. A depth map has near as white, so turn on Invert to blur the distance. A sharp near object keeps a crisp edge against a blurred background, and a blurred near object spreads softly over what is behind it, as a lens does.
 
 ## Recipes
 

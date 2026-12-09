@@ -27,7 +27,7 @@ Slots: `mask`.
 
 Roughens the boundary of a shape, as if it had been torn or had crumbled. Only the edge moves: the solid inside and the empty outside stay as they are. It acts on alpha, so it needs transparency to work with. On a fully opaque layer there is no edge and nothing happens. Use it on text, on a vector layer, or on a cutout.
 
-- **Amount** is how far the edge is pushed, as a share of Feature size: at 1 the edge can move by a whole Feature size either way. At 0 nothing happens.
+- **Amount** is how far the edge is pushed, as a share of Feature size: at 1 the edge can move by a whole Feature size either way.
 - **Feature size** is the size of the bumps along the edge, in document pixels. Small gives fine fraying; large gives broad bites.
 - **Seed** picks a different tear of the same character.
 - **Profile** is the shape of the tear:

@@ -51,7 +51,7 @@ Redraws the picture as pen marks. Light areas get few or thin marks, dark areas 
 
 **As you turn it.**
 
-- **Spacing** is the distance between marks in document pixels. The marks stay the same size relative to the picture at any preview resolution.
+- **Spacing** is the distance between marks in document pixels.
 - **Angle** turns the pattern. With lines and dashes, the other layers stay at their fixed offsets from it. With crosses and stipple it turns the grid.
 - **Weight** scales the ink down overall. At 1 the darkest tones can reach solid black; lower and they stop short.
 - **Pen width** caps how wide a stroke can get. Light tones are unaffected and dark ones stop fattening, so with Pen width below 1 the darkness comes from crossing layers instead of solid ink and black never fills in. It does nothing for stipple.
