@@ -20,13 +20,9 @@ A page of one colour at one opacity. A layer's source, reached from Layer, Add.
 
 ## Using it
 
-Solid Colour is a layer's source, not a modifier: you add it from Layer, Add, Solid Colour, and it makes a new layer the size of the page, filled with one colour, on top of the stack and selected. It is black and fully opaque to begin with. Pick a different colour or lower the opacity in the Properties panel. Dragging either one is a single undo step.
+Solid Colour is a layer, not a modifier: Layer, Add, Solid Colour puts a page of flat colour on top of the stack. Set the colour and opacity in the Properties panel. Resize the page and the layer resizes with it.
 
-The layer has no picture file behind it, so saving and reopening the document brings it back as it was, and there is never a missing-file warning. It follows the page: change the page size and the layer stays page-sized.
-
-Modifiers on the layer act on the filled pixels like any other layer's. Used as a layer mask, white shows and black hides, so a black solid hides what it masks and a white one shows it. An opacity of 0 makes the fill transparent, which hides with the alpha channel.
-
-Solid Colour doesn't appear in the Add Modifier list.
+From there it behaves like any layer. Stack modifiers on it, change its blend mode, or use it as a mask, where white shows and black hides.
 
 ## Recipes
 
