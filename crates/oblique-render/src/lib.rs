@@ -10,16 +10,19 @@
 //! - [`Renderer`]: [`Renderer::composite`] draws the plan at a level and gives back straight-alpha
 //!   RGBA8, the bytes `getImageData` gives on today's buffer.
 //!
-//! Nothing in the app uses it yet (story 6 switches the preview). Out of scope here: path, mask
-//! and text fill (story 3), image decode (story 4), cooking (story 5), export (story 7).
+//! [`render_tree`] and [`encode_png`] are the document-to-PNG path (Epic 29 story 8): `oblique-cli`
+//! renders through them, and the app's export and the Python module will. Nothing in the app uses the
+//! compositor yet (story 6 switches the preview).
 
 mod affine;
+mod document;
 mod gpu;
 mod layers;
 mod plan;
 
 use std::fmt;
 
+pub use document::{encode_png, render_tree, Failure};
 pub use gpu::Renderer;
 pub use layers::{Bitmap, Layers, Rect};
 pub use plan::{

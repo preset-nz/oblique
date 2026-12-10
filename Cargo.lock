@@ -2807,6 +2807,7 @@ name = "oblique-render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "oblique-cook",
  "oblique-model",
  "png 0.17.16",
  "pollster",

@@ -18,7 +18,6 @@ serde_json = "1"
 wgpu = { version = "26", default-features = false, features = ["metal", "wgsl"] }
 pollster = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
-# Writes the parity renders and the generated test document's pictures. Nothing ships.
+# The document to a PNG: the cook (no GPU, no Tauri) and the encoder `image` already brings.
+oblique-cook = { path = "../oblique-cook" }
 png = "0.17"

@@ -174,7 +174,11 @@ fn main() -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         let plan = oblique_render::plan_from(doc.tree()).map_err(|e| e.to_string())?;
         let got = renderer
-            .composite(&plan, &handoff::layers_of(&cooked), Level::Baked)
+            .composite(
+                &plan,
+                &oblique_render::Layers::from_cooked(&cooked),
+                Level::Baked,
+            )
             .map_err(|e| format!("{name}: {e}"))?;
         let stats = dump::diff(&got, &baked.composite).ok_or("the composites differ in size")?;
         let (w, h) = (got.width, got.height);
