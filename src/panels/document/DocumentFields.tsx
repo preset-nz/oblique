@@ -1,10 +1,9 @@
-import { useEffect, useRef } from 'react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { filenameOf } from '@/project/import';
 import { chooseBackgroundImageDialog } from '@/project/io';
 import { useBackgroundSourceStore } from '@/scene/backgroundSource';
+import { useChangeGesture } from '@/scene/gestures';
 import { useSceneStore } from '@/scene/store';
-import { beginTransaction, endTransaction } from '@/scene/transaction';
 import {
   ASPECT_PRESETS,
   BASE_PRESETS,
@@ -37,21 +36,9 @@ export function DocumentFields() {
   const { presetId, orientation } = describeDocumentSize(documentSize);
   const baseId = describeLongEdge(documentSize);
 
-  // The native colour picker fires `input` continuously while dragged; coalesce
-  // that into one undo step (same transaction pattern as the scrub inputs).
-  // Blur isn't guaranteed (the dialog or the inspector can unmount the input first), so the
-  // step also closes after a short idle and on unmount. Otherwise an open
-  // transaction would swallow unrelated later edits into this one step.
-  const colourDragging = useRef(false);
-  const colourIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const endColourStep = () => {
-    clearTimeout(colourIdle.current);
-    if (!colourDragging.current) return;
-    colourDragging.current = false;
-    endTransaction();
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount-only cleanup; endColourStep reads refs
-  useEffect(() => endColourStep, []);
+  // The native colour picker fires `input` continuously while dragged; coalesce that into one
+  // undo step. The gesture follows the changes, not the focus (`scene/gestures.ts`).
+  const colourGesture = useChangeGesture();
   const backgroundMissing = useBackgroundSourceStore((s) => s.missing);
 
   // none/colour/image choice (background-colour.md's extension point,
@@ -158,16 +145,8 @@ export function DocumentFields() {
             <input
               type="color"
               value={backgroundColor ?? DEFAULT_BACKGROUND_COLOR}
-              onChange={(e) => {
-                if (!colourDragging.current) {
-                  colourDragging.current = true;
-                  beginTransaction();
-                }
-                setBackgroundColor(e.target.value);
-                clearTimeout(colourIdle.current);
-                colourIdle.current = setTimeout(endColourStep, 600);
-              }}
-              onBlur={endColourStep}
+              onChange={(e) => colourGesture.change(() => setBackgroundColor(e.target.value))}
+              onBlur={colourGesture.end}
               className="h-6 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent"
               aria-label="Background colour"
             />

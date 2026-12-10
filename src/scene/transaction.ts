@@ -22,6 +22,9 @@ export interface TransactionBackend {
 
 let backend: TransactionBackend | null = null;
 
+/** Counts begins, so a gesture can tell whether a later one has already closed it (`beginGesture`). */
+let generation = 0;
+
 /** True while rhizome holds the document: a transaction can then be cancelled. */
 export const hasTransactionBackend = (): boolean => backend !== null;
 
@@ -37,6 +40,7 @@ export function setTransactionBackend(next: TransactionBackend | null): void {
  * wedge history shut.
  */
 export function beginTransaction(): void {
+  generation += 1;
   backend?.begin();
 }
 
@@ -48,4 +52,21 @@ export function endTransaction(): void {
 /** Takes back everything done since `beginTransaction`, leaving no undo step. */
 export function cancelTransaction(): void {
   backend?.cancel();
+}
+
+/**
+ * A begin that hands back its own end. The returned function ends the step once; calling it
+ * again does nothing, and so does calling it after a later begin (the backend closed this step
+ * then). Without that, a late end (a colour picker's idle timer, a blur) would close the step of
+ * whatever gesture started since. `gestures.ts` builds the change and pointer gestures on it.
+ */
+export function beginGesture(): () => void {
+  beginTransaction();
+  const mine = generation;
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    if (generation === mine) endTransaction();
+  };
 }

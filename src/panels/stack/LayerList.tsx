@@ -14,8 +14,8 @@ import { missingFontTooltip, useMissingFont } from '@/fonts/missingFonts';
 import * as cache from '@/scene/cache';
 import { useCacheVersionStore } from '@/scene/cache';
 import { deleteNode } from '@/scene/deleteNode';
+import { usePointerGesture } from '@/scene/gestures';
 import { useSceneStore } from '@/scene/store';
-import { beginTransaction, endTransaction } from '@/scene/transaction';
 import type { BlendMode, SceneNode, TextNode } from '@/scene/types';
 import { isTextNode, isVectorNode } from '@/scene/types';
 import { layerDrop, layerNodes } from './dragReorder';
@@ -160,6 +160,7 @@ function LayerRow({
   const lockNode = useSceneStore((s) => s.lockNode);
   const unlockNode = useSceneStore((s) => s.unlockNode);
   const bakingNodeIds = useSceneStore((s) => s.bakingNodeIds);
+  const beginOpacityGesture = usePointerGesture();
 
   // Inline rename (rename-nodes.md), shared with the Selections tab (nodeRename.tsx).
   const rename = useNodeRename(node);
@@ -378,11 +379,14 @@ function LayerRow({
           onValueChange={(value) =>
             setNodeProp(node.id, { opacity: (typeof value === 'number' ? value : value[0]) / 100 })
           }
-          // Undo/history transaction boundary (Epic 13): onValueChange
-          // fires continuously while dragged; onPointerDown/onValueCommitted
-          // are this control's start/release, coalescing one drag into one step.
-          onPointerDown={() => beginTransaction()}
-          onValueCommitted={() => endTransaction()}
+          // Undo/history transaction boundary (Epic 13): onValueChange fires continuously while
+          // dragged, so one drag is one step. It ends on the window's pointerup or pointercancel,
+          // not on Base UI's onValueCommitted: that fires only when a press changed the value,
+          // and only for a primary press on the control, so a press on the thumb that moves
+          // nothing would never end the step.
+          onPointerDown={(e) => {
+            if (e.button === 0) beginOpacityGesture();
+          }}
           onClick={(e) => e.stopPropagation()}
         />
         {/* Dropdown, not a ToggleGroup: seven inline toggles made rows wider

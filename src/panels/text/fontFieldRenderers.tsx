@@ -26,8 +26,8 @@ import {
   useFontPreferencesStore,
 } from '@/fonts/preferences';
 import { cn } from '@/lib/utils';
+import { useChangeGesture } from '@/scene/gestures';
 import { beginTextEdit, commitActiveTextEdit, useTextEditStore } from '@/scene/textEditState';
-import { beginTransaction, endTransaction } from '@/scene/transaction';
 import type { OptionalColourFieldDef, TextScopeContext } from './textScope';
 
 /**
@@ -534,6 +534,7 @@ function OptionalColour({
   /** A colour recolours, `null` disables, `true` enables (the scope restores the remembered colour). */
   onChange?: (next: string | true | null) => void;
 }) {
+  const gesture = useChangeGesture();
   const colour = typeof value === 'string' && value.length > 0 ? value : null;
   // The swatch keeps showing the last colour seen while disabled (or the fallback);
   // the scope owns the restore on re-enable.
@@ -552,11 +553,9 @@ function OptionalColour({
           aria-label={label}
           value={swatch}
           disabled={readOnly || colour === null}
-          onChange={(e) => onChange?.(e.target.value)}
-          // One picker session = one undo step (same boundary as the
-          // modifier colour renderer: focus/blur around the OS picker).
-          onFocus={() => beginTransaction()}
-          onBlur={() => endTransaction()}
+          // One picker session = one undo step (same change gesture as the modifier colour).
+          onChange={(e) => gesture.change(() => onChange?.(e.target.value))}
+          onBlur={gesture.end}
           className={cn(
             'h-6 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent disabled:cursor-not-allowed',
             colour === null && 'opacity-40',
