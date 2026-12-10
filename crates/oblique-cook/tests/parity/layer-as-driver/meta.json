@@ -5,11 +5,12 @@
     "h": 480,
     "w": 640
   },
-  "documentSha256": "7c91bf1de3d317dd0a57639a118c8db82eb9b5262253c5d97ad8600aecd42478",
+  "documentSha256": "98a8c43847c91e5a562620ada226f67822935a576076ca3c0bb178734a4539ec",
   "documentSize": [
     640,
     480
   ],
+  "export": "export.png",
   "hiddenForMissingPicture": [],
   "layers": [
     {
@@ -43,8 +44,8 @@
         "width": 640
       },
       "payloadBytes": 1536000,
-      "payloadSha256": "5363596e112253bb6362e0f7c854ac5d10b88cd80ac91ed77534ff74633e4a54",
-      "responseSha256": "7afc38fe44852388b7860a4f796a5742038bc3ae902121911c8bb37d5b5c21ee"
+      "payloadSha256": "a411a349322ec89c430b478559be7e1aca01fe223e1a1ae79fce9c23e3594e2f",
+      "responseSha256": "a89a5f82f78c7e38d93dd0ad9b7c53a928918c8229ddd1dde1703ff5c66e15cf"
     }
   ]
 }

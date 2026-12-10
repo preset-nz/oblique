@@ -99,7 +99,7 @@ fn project() -> String {
         d.run("layer.add", &json!({ "node": layer(file, *x, *y, size) }))
             .unwrap();
     }
-    d.tree().serialise()
+    d.tree().serialise_for(oblique_model::EXTENSION)
 }
 
 #[test]

@@ -17,5 +17,5 @@ moxcms = "0.8"
 # model. Nothing ships.
 png = "0.17"
 serde_json = "1"
-rhizome-core = "0.1.8"
-rhizome-pom = "0.1.8"
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"

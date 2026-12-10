@@ -15,8 +15,8 @@ oblique-model = { path = "../oblique-model" }
 oblique-raster = { path = "../oblique-raster" }
 oblique-image = { path = "../oblique-image" }
 oblique-text = { path = "../oblique-text" }
-rhizome-core = "0.1.8"
-rhizome-pom = "0.1.8"
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

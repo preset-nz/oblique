@@ -20,13 +20,23 @@ use std::path::{Path, PathBuf};
 use oblique_cook::{RasterRect, Rgba8};
 use serde_json::Value;
 
+/// `oblique-cook`'s folder, wherever the test including this file lives (`oblique-cli`'s too).
+pub fn cook_root() -> PathBuf {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if here.ends_with("oblique-cook") {
+        here.to_path_buf()
+    } else {
+        here.join("../oblique-cook")
+    }
+}
+
 pub fn parity_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/parity")
+    cook_root().join("tests/parity")
 }
 
 /// Story 2's compositor dumps, which hold today's WORKING layers.
 pub fn working_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../oblique-render/tests/parity")
+    cook_root().join("../oblique-render/tests/parity")
 }
 
 /// The BAKED dumps there are, by name.
@@ -45,7 +55,7 @@ pub fn names() -> Vec<String> {
 
 /// The original document a dump was made of, not the dump's copy: sources resolve beside it.
 pub fn document(name: &str) -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = cook_root();
     [
         "../../tests/window/fixtures",
         "../oblique-render/tests/docs",
@@ -59,16 +69,19 @@ pub fn document(name: &str) -> Option<PathBuf> {
 }
 
 pub fn read_png(path: &Path) -> Result<Rgba8, String> {
-    let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// 8-bit RGBA PNG bytes as a bitmap.
+pub fn decode_png(bytes: &[u8]) -> Result<Rgba8, String> {
+    let mut reader = png::Decoder::new(bytes)
         .read_info()
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+        .map_err(|e| e.to_string())?;
     let mut data = vec![0; reader.output_buffer_size()];
-    let info = reader
-        .next_frame(&mut data)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
     if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return Err(format!("{} isn't 8-bit RGBA", path.display()));
+        return Err("isn't 8-bit RGBA".into());
     }
     data.truncate(info.buffer_size());
     Ok(Rgba8 {
@@ -76,6 +89,23 @@ pub fn read_png(path: &Path) -> Result<Rgba8, String> {
         height: info.height,
         data,
     })
+}
+
+/// The colour chunks of a PNG, in file order: `sRGB`, `iCCP`, `gAMA` and `cHRM`, each as its type
+/// and bytes. What decides how a viewer reads the pixels, and so what a render has to carry over
+/// from the export it stands in for.
+pub fn colour_chunks(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut chunks = vec![];
+    let mut at = 8;
+    while at + 12 <= bytes.len() {
+        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let kind = String::from_utf8_lossy(&bytes[at + 4..at + 8]).into_owned();
+        if ["sRGB", "iCCP", "gAMA", "cHRM"].contains(&kind.as_str()) {
+            chunks.push((kind, bytes[at + 8..at + 8 + len].to_vec()));
+        }
+        at += 12 + len;
+    }
+    chunks
 }
 
 pub fn write_png(path: &Path, img: &Rgba8) -> Result<(), String> {
@@ -132,6 +162,8 @@ pub struct Baked {
     /// Layers the dump hid because their picture is missing: export refuses such a document.
     pub hidden_for_missing_picture: Vec<String>,
     pub composite: Rgba8,
+    /// The file today's export wrote for the document, as it is (`export.png`, story 8).
+    pub export: Vec<u8>,
     pub background: Option<Rgba8>,
     pub requests: Vec<Request>,
 }
@@ -153,6 +185,8 @@ pub fn load_baked(name: &str) -> Result<Baked, String> {
         });
     }
     let composite = read_png(&dir.join(meta["composite"]["file"].as_str().ok_or("no composite")?))?;
+    let export = std::fs::read(dir.join(meta["export"].as_str().ok_or("no export.png")?))
+        .map_err(|e| format!("export.png: {e}"))?;
     let background = match meta["background"]["file"].as_str() {
         Some(f) => Some(read_png(&dir.join(f))?),
         None => None,
@@ -181,6 +215,7 @@ pub fn load_baked(name: &str) -> Result<Baked, String> {
             })
             .unwrap_or_default(),
         composite,
+        export,
         background,
         requests,
     })

@@ -1173,7 +1173,7 @@ fn a_save_and_open_round_trip_reproduces_the_tree_exactly() {
     // the extension is added
     assert_eq!(d.path().unwrap().extension().unwrap(), "oblique");
     assert!(!d.is_unsaved());
-    let saved = d.tree().serialise();
+    let saved = d.tree().serialise_for("oblique");
     assert_eq!(
         store.get("/mem/work.oblique").as_deref(),
         Some(saved.as_str())
@@ -1187,7 +1187,7 @@ fn a_save_and_open_round_trip_reproduces_the_tree_exactly() {
     )
     .unwrap();
     assert!(report.issues.is_empty(), "{:?}", report.issues);
-    assert_eq!(back.tree().serialise(), saved);
+    assert_eq!(back.tree().serialise_for("oblique"), saved);
     assert!(!back.is_unsaved());
     assert_eq!(stack(&back), ["t", "v", "a"]);
     // order of modifiers, ref and values all survive
@@ -4489,7 +4489,7 @@ fn a_file_from_before_drivers_loads_unchanged() {
     )
     .unwrap();
     assert!(report.issues.is_empty(), "{:?}", report.issues);
-    assert_eq!(doc.tree().serialise(), text);
+    assert_eq!(doc.tree().serialise_for("oblique"), text);
 }
 
 // ---- driven parameters: driver.attach and driver.detach (Epic 27, blur-radius.md) ----

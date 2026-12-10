@@ -1,7 +1,8 @@
 //! `just cook-parity-dump` packs what the app wrote: `cargo run -p oblique-cook --example
 //! parity_pack -- <raw folder> <document.oblique> <tests/parity/<name>>`. Raw RGBA becomes PNG
 //! (lossless, straight alpha) beside `meta.json`, which gains the SHA-256 of the document the dump
-//! was made of, so a dump of a document that has since changed is caught. Says what it wrote.
+//! was made of, so a dump of a document that has since changed is caught. `export.png` is the
+//! file today's export wrote for the document, copied as it is. Says what it wrote.
 
 #[path = "../tests/common/dump.rs"]
 mod dump;
@@ -84,6 +85,14 @@ fn main() -> Result<(), String> {
         )?;
         meta["background"]["file"] = name.into();
     }
+    // today's export file as WebKit encoded it, kept as it is: its bytes, colour chunks included,
+    // are what the CLI's PNG is held to (Epic 29 story 8)
+    std::fs::copy(raw.join("cook/export.png"), dest.join("export.png"))
+        .map_err(|e| format!("cook/export.png: {e} (was the dump made after story 8?)"))?;
+    total += std::fs::metadata(dest.join("export.png"))
+        .map_err(|e| e.to_string())?
+        .len();
+    meta["export"] = "export.png".into();
     meta["documentSha256"] =
         dump::sha256_hex(&std::fs::read(document).map_err(|e| e.to_string())?).into();
     let text = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;

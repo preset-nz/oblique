@@ -9,11 +9,12 @@
     "h": 320,
     "w": 480
   },
-  "documentSha256": "f1910830789538abc5298d2fefc88d040a91c8936b1cacc9d14b55cb19ac3dc2",
+  "documentSha256": "8ab988b5f2d879b81bb2b1b6fd53b293226a2f92975e17458f8364c44d7417f9",
   "documentSize": [
     480,
     320
   ],
+  "export": "export.png",
   "hiddenForMissingPicture": [
     "gone"
   ],

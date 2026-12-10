@@ -397,7 +397,7 @@ fn project() -> String {
                 "channel": "alpha", "low": 0.1, "high": 0.9, "invert": true}),
     )
     .unwrap();
-    d.tree().serialise()
+    d.tree().serialise_for(oblique_model::EXTENSION)
 }
 
 #[test]

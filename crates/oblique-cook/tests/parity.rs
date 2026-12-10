@@ -700,6 +700,38 @@ fn the_cooked_layers_composite_to_todays_picture() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+// ---------------------------------------------------------------- today's export file
+
+/// `export.png` is what `convertToBlob` made of the export's canvas, the file the render command is
+/// held to. It should be the canvas's own pixels: if WebKit's encoder changed colour, the window
+/// and the export would differ today.
+#[test]
+fn todays_export_file_holds_the_pixels_of_the_canvas_it_was_made_from() {
+    let mut rows = vec![];
+    for name in dump::names() {
+        let baked = dump::load_baked(&name).unwrap();
+        let export = dump::decode_png(&baked.export).unwrap();
+        let d = dump::diff(&export, &baked.composite)
+            .unwrap_or_else(|| panic!("{name}: export.png and composite.png differ in size"));
+        eprintln!(
+            "{name:<16} export.png against composite.png: mean {:.3}, {:.3}% over 16, max {}  {}",
+            d.mean,
+            d.over16 * 100.0,
+            d.max,
+            if d.max == 0 { "exactly" } else { "" }
+        );
+        rows.push((name, d));
+    }
+    assert!(!rows.is_empty(), "no dumps");
+    for (name, d) in rows {
+        assert!(
+            d.max <= 1,
+            "{name}: export.png moved a channel by {}",
+            d.max
+        );
+    }
+}
+
 // ---------------------------------------------------------------- the failures
 
 #[test]

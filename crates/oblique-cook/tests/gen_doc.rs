@@ -351,7 +351,7 @@ fn project() -> String {
     for (command, args) in &commands {
         d.run(command, args).unwrap();
     }
-    d.tree().serialise()
+    d.tree().serialise_for(oblique_model::EXTENSION)
 }
 
 #[test]

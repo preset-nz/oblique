@@ -1,4 +1,6 @@
 {
+ "rasterCalls": 2,
+ "imageResizes": 4,
  "level": "working",
  "documentSize": [
   640,

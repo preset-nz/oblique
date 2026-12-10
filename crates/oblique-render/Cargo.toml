@@ -10,8 +10,8 @@ publish = false
 [dependencies]
 # The object model, without Tauri: the plan is built from its tree.
 oblique-model = { path = "../oblique-model" }
-rhizome-core = "0.1.8"
-rhizome-pom = "0.1.8"
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Metal and WGSL only, as the bench measured (native-compositor.md).
