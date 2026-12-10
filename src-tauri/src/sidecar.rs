@@ -1,25 +1,25 @@
 //! Supervises the Python ops sidecar as a long-lived child process.
 //!
-//! Rust is a **dumb relay**: it never parses the framed-stdio protocol.
-//! `sidecar_send` writes the raw invoke body verbatim to the child's
-//! stdin; the stdout reader thread pushes raw byte chunks through the
-//! IPC channel registered by `sidecar_subscribe`. Both directions use
-//! Tauri 2 raw-bytes IPC — never JSON number arrays; that path cost
-//! ~120 ms per 0.1 MP cook (measured 2026-07-04). Frame reassembly (the
-//! length-prefixed header format) happens entirely in the TypeScript
-//! client — Rust just moves bytes. (The headless cook, `oblique-cook`, is the Rust code that
-//! does speak frames; this supervisor spawns the child through its `sidecar` module.)
+//! Oblique keeps exactly one sidecar, and `oblique_cook::shared::Shared` is the handle to it.
+//! Rust **reads the frames** (the length-prefixed header format, with `oblique-cook`'s codec) and
+//! finds each reply's owner by its request `id`: a Rust caller's (`rs-<n>`), or the webview's.
+//! What the webview gets is still **raw bytes**, one whole frame per `Channel` message
+//! (`InvokeResponseBody::Raw`), and what it sends is still a raw invoke body written verbatim to
+//! the child's stdin: JSON number arrays over Tauri's IPC cost ~120 ms per 0.1 MP cook (measured
+//! 2026-07-04), and that is what raw bytes avoid. The decision to read the frames in Rust is
+//! Georg's of 2026-12-11; the webview's own client (`src/sidecar/client.ts`) is unchanged.
+//!
+//! This module spawns and respawns the child and tells `Shared` when one is up (`attach`) and
+//! when it is gone (`detach`, which fails the Rust requests in flight).
 //!
 //! See guidance/projects/oblique/design/architecture.md
-//! Section "Python sidecar protocol" for the frame format Rust
-//! deliberately does not look inside.
+//! Section "Python sidecar protocol" for the frame format.
 
-use std::io::{Read, Write};
-use std::process::ChildStdin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use oblique_cook::shared::Shared;
 use oblique_cook::sidecar::{spawn_child, spawn_stderr_reader, Launch, SharedTail};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request as IpcRequest};
@@ -29,16 +29,12 @@ use tauri::{AppHandle, Emitter, Manager};
 const CRASH_WINDOW: Duration = Duration::from_secs(30);
 const CRASH_GIVEUP_COUNT: usize = 5;
 const RESPAWN_DELAY: Duration = Duration::from_secs(1);
-const STDOUT_CHUNK_SIZE: usize = 64 * 1024;
 
-/// Shared handle to the running child's stdin (`None` while the sidecar is
-/// down) and the webview's raw frame channel (`None` until the webview
-/// calls `sidecar_subscribe`; chunks read before that are dropped, which
-/// is safe because requests only originate from a subscribed webview).
-#[derive(Default)]
+/// The app's one sidecar, shared by the two commands below, the supervisor and (clone it out of
+/// the managed state) any Rust code that needs the sidecar.
+#[derive(Clone, Default)]
 pub struct SidecarState {
-    stdin: Mutex<Option<ChildStdin>>,
-    frame_channel: Arc<Mutex<Option<Channel<InvokeResponseBody>>>>,
+    pub shared: Shared,
 }
 
 #[derive(Clone, Serialize)]
@@ -75,6 +71,7 @@ pub fn start(app: AppHandle) {
 fn supervise(app: AppHandle) {
     preset_app_kit::splash::status(&app, "Starting the image engine…");
     let launch = launch_for(&app);
+    let shared = app.state::<SidecarState>().shared.clone();
     let mut crash_times: Vec<Instant> = Vec::new();
 
     loop {
@@ -101,30 +98,24 @@ fn supervise(app: AppHandle) {
             .take()
             .expect("child spawned with piped stderr");
 
-        if let Some(state) = app.try_state::<SidecarState>() {
-            *state.stdin.lock().expect("sidecar stdin mutex poisoned") = Some(stdin);
-        }
-
         let stderr_tail = SharedTail::default();
         spawn_stderr_reader(stderr, Arc::clone(&stderr_tail));
-        let frame_channel = app
-            .try_state::<SidecarState>()
-            .map(|state| Arc::clone(&state.frame_channel))
-            .unwrap_or_default();
-        spawn_stdout_reader(frame_channel, stdout);
+        shared.attach(stdin, stdout, Arc::clone(&stderr_tail));
 
         emit_status(&app, true, None);
 
         // Blocks until the child exits (killed externally, crashed, or quit).
         let exit_status = child.wait();
 
-        if let Some(state) = app.try_state::<SidecarState>() {
-            *state.stdin.lock().expect("sidecar stdin mutex poisoned") = None;
-        }
-
         let error = match exit_status {
-            Ok(status) => Some(format!("sidecar exited: {status}")),
-            Err(err) => Some(format!("sidecar wait() failed: {err}")),
+            Ok(status) => {
+                shared.detach(status.to_string());
+                Some(format!("sidecar exited: {status}"))
+            }
+            Err(err) => {
+                shared.detach(format!("wait() failed: {err}"));
+                Some(format!("sidecar wait() failed: {err}"))
+            }
         };
         let stderr_tail = stderr_tail
             .lock()
@@ -157,42 +148,22 @@ fn record_crash_and_check_giveup(crash_times: &mut Vec<Instant>) -> bool {
     crash_times.len() >= CRASH_GIVEUP_COUNT
 }
 
-fn spawn_stdout_reader(
-    frame_channel: Arc<Mutex<Option<Channel<InvokeResponseBody>>>>,
-    mut stdout: impl Read + Send + 'static,
-) {
-    thread::spawn(move || {
-        let mut buf = vec![0u8; STDOUT_CHUNK_SIZE];
-        loop {
-            match stdout.read(&mut buf) {
-                Ok(0) => break, // EOF: child closed stdout
-                Ok(n) => {
-                    let guard = frame_channel.lock().expect("frame channel mutex poisoned");
-                    if let Some(channel) = guard.as_ref() {
-                        let _ = channel.send(InvokeResponseBody::Raw(buf[..n].to_vec()));
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-    });
-}
-
-/// Register the webview's frame channel. Chunks from the sidecar's stdout
-/// are pushed through it as raw bytes (`InvokeResponseBody::Raw`) — no
-/// JSON serialisation on the hot path.
+/// Register the webview's frame channel. Each whole frame the sidecar sends that isn't a Rust
+/// caller's reply is pushed through it as raw bytes (`InvokeResponseBody::Raw`), one frame per
+/// message, with no JSON serialisation on the hot path. A second call (the webview reloaded)
+/// replaces the first.
 #[tauri::command]
 pub fn sidecar_subscribe(
     state: tauri::State<SidecarState>,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), String> {
-    *state
-        .frame_channel
-        .lock()
-        .map_err(|_| "frame channel mutex poisoned".to_string())? = Some(channel);
+    state.shared.set_webview_sink(move |bytes| {
+        let _ = channel.send(InvokeResponseBody::Raw(bytes));
+    });
     Ok(())
 }
 
+/// The webview's request: one whole frame as a raw body, written verbatim to the child's stdin.
 #[tauri::command]
 pub fn sidecar_send(
     state: tauri::State<SidecarState>,
@@ -201,15 +172,5 @@ pub fn sidecar_send(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("sidecar_send expects a raw byte body".to_string());
     };
-    let mut guard = state
-        .stdin
-        .lock()
-        .map_err(|_| "sidecar stdin mutex poisoned".to_string())?;
-    match guard.as_mut() {
-        Some(stdin) => stdin
-            .write_all(bytes)
-            .and_then(|_| stdin.flush())
-            .map_err(|err| format!("failed to write to sidecar stdin: {err}")),
-        None => Err("sidecar is not running".to_string()),
-    }
+    state.shared.write_raw(bytes)
 }

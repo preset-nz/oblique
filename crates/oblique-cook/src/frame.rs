@@ -7,9 +7,11 @@
 //! ```
 //!
 //! The header carries `payload_bytes` on every frame (0 when there is no payload). The app's
-//! own relay in `src-tauri` never looks inside a frame; this is the first Rust codec.
+//! supervisor in `src-tauri` reads frames with [`read_frame`] (through `crate::shared`) to route
+//! each reply by its request id; the one-shot [`crate::sidecar::Sidecar`] uses the reassembler.
 
 use std::fmt;
+use std::io::{ErrorKind, Read};
 
 use serde_json::{json, Map, Value};
 
@@ -43,6 +45,90 @@ pub fn encode_frame(header: &Value, payload: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&header_bytes);
     out.extend_from_slice(payload);
     out
+}
+
+/// One frame as it crossed the pipe: the whole bytes, and where the payload starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RawFrame {
+    pub header: Value,
+    /// The prefix, the header and the payload, as they were read.
+    pub bytes: Vec<u8>,
+    /// Where the payload starts in `bytes`.
+    pub payload_at: usize,
+}
+
+impl RawFrame {
+    /// The header's `id`, when it has one and it is a string.
+    pub fn id(&self) -> Option<&str> {
+        self.header.get("id").and_then(Value::as_str)
+    }
+
+    pub fn payload(&self) -> &[u8] {
+        &self.bytes[self.payload_at..]
+    }
+
+    /// The header and the payload. The payload stays in its allocation, shifted down over the
+    /// prefix and header in place: no second buffer.
+    pub fn into_frame(mut self) -> Frame {
+        self.bytes.drain(..self.payload_at);
+        Frame {
+            header: self.header,
+            payload: self.bytes,
+        }
+    }
+}
+
+/// Blocks for the next frame. `Ok(None)` at a clean end of stream (EOF before the first byte of a
+/// frame); a stream that ends inside a frame, a read that fails, or a header that isn't JSON is
+/// an error. One buffer per frame, with the payload read straight into it and the header parsed
+/// once, which is what makes this the app's hot path (the reassembler re-parses a partial
+/// frame's header on every chunk).
+pub fn read_frame(r: &mut impl Read) -> Result<Option<RawFrame>, FrameError> {
+    let mut prefix = [0u8; 4];
+    let mut got = 0;
+    while got < prefix.len() {
+        match r.read(&mut prefix[got..]) {
+            Ok(0) if got == 0 => return Ok(None),
+            Ok(0) => {
+                return Err(FrameError(
+                    "the stream ended inside the length prefix".into(),
+                ))
+            }
+            Ok(n) => got += n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(FrameError(format!("reading the length prefix: {e}"))),
+        }
+    }
+    let header_len = u32::from_le_bytes(prefix) as usize;
+    let header_end = 4 + header_len;
+    let mut bytes = Vec::with_capacity(header_end);
+    bytes.extend_from_slice(&prefix);
+    fill(r, &mut bytes, header_len, "the header")?;
+    let header: Value =
+        serde_json::from_slice(&bytes[4..]).map_err(|e| FrameError(e.to_string()))?;
+    let payload_bytes = header
+        .get("payload_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    // the buffer is the header's size until now, so growing it copies only the header
+    bytes.reserve_exact(payload_bytes);
+    fill(r, &mut bytes, payload_bytes, "the payload")?;
+    Ok(Some(RawFrame {
+        header,
+        bytes,
+        payload_at: header_end,
+    }))
+}
+
+/// Appends exactly `n` bytes from `r` to `buf`, reading into its spare capacity (no zero-fill of
+/// a payload that is about to be overwritten).
+fn fill(r: &mut impl Read, buf: &mut Vec<u8>, n: usize, what: &str) -> Result<(), FrameError> {
+    let want = buf.len() + n;
+    match r.by_ref().take(n as u64).read_to_end(buf) {
+        Ok(_) if buf.len() == want => Ok(()),
+        Ok(_) => Err(FrameError(format!("the stream ended inside {what}"))),
+        Err(e) => Err(FrameError(format!("reading {what}: {e}"))),
+    }
 }
 
 /// What the start of a buffer says about its first frame, once the header is whole.
@@ -250,5 +336,100 @@ mod tests {
         let second = r.push(&combined[cut..]).unwrap();
         assert_eq!(second.len(), 1);
         assert_eq!(second[0].header["id"], "incomplete");
+    }
+
+    /// A reader that gives one byte per `read`, as a pipe may.
+    struct Trickle<'a>(&'a [u8]);
+
+    impl Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match (self.0.split_first(), buf.first_mut()) {
+                (Some((byte, rest)), Some(slot)) => {
+                    *slot = *byte;
+                    self.0 = rest;
+                    Ok(1)
+                }
+                _ => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn read_frame_reads_a_header_with_no_payload() {
+        let encoded = encode_frame(&json!({"id": "abc", "op": "ping"}), &[]);
+        let frame = read_frame(&mut encoded.as_slice()).unwrap().unwrap();
+        assert_eq!(frame.id(), Some("abc"));
+        assert_eq!(frame.header["op"], "ping");
+        assert_eq!(frame.bytes, encoded);
+        assert_eq!(frame.payload_at, encoded.len());
+        assert!(frame.payload().is_empty());
+        let plain = frame.into_frame();
+        assert!(plain.payload.is_empty());
+    }
+
+    #[test]
+    fn read_frame_reads_a_payload_into_the_same_buffer() {
+        let encoded = encode_frame(&json!({"id": "xyz", "ok": true}), &[1, 2, 3, 4, 5]);
+        let frame = read_frame(&mut encoded.as_slice()).unwrap().unwrap();
+        assert_eq!(frame.payload(), [1, 2, 3, 4, 5]);
+        assert_eq!(frame.bytes, encoded, "the whole frame, verbatim");
+        let same = try_decode_frame(&encoded).unwrap().unwrap().0;
+        assert_eq!(frame.into_frame(), same);
+    }
+
+    #[test]
+    fn read_frame_gives_none_at_a_clean_end_between_frames() {
+        let mut two = encode_frame(&json!({"id": "one"}), &[7]);
+        two.extend(encode_frame(&json!({"id": "two"}), &[]));
+        let mut r = two.as_slice();
+        assert_eq!(read_frame(&mut r).unwrap().unwrap().id(), Some("one"));
+        assert_eq!(read_frame(&mut r).unwrap().unwrap().id(), Some("two"));
+        assert_eq!(read_frame(&mut r).unwrap(), None);
+        assert_eq!(read_frame(&mut [].as_slice()).unwrap(), None);
+    }
+
+    #[test]
+    fn read_frame_errors_at_an_end_inside_a_frame() {
+        let encoded = encode_frame(&json!({"id": "cut"}), &[1, 2, 3, 4]);
+        let header_end = 4 + u32::from_le_bytes(encoded[..4].try_into().unwrap()) as usize;
+        // in the prefix, in the header, in the payload
+        for cut in [2, 6, header_end + 2] {
+            let err = read_frame(&mut &encoded[..cut]).unwrap_err();
+            assert!(err.0.contains("ended inside"), "{cut}: {err}");
+        }
+    }
+
+    #[test]
+    fn read_frame_errors_on_a_header_that_is_not_json() {
+        let mut bytes = 3u32.to_le_bytes().to_vec();
+        bytes.extend_from_slice(b"{no");
+        let err = read_frame(&mut bytes.as_slice()).unwrap_err();
+        assert!(err.to_string().starts_with("bad frame header: "), "{err}");
+    }
+
+    #[test]
+    fn read_frame_reads_a_stream_that_gives_one_byte_per_read() {
+        let mut two = encode_frame(&json!({"id": "trickle"}), &[1, 2, 3]);
+        two.extend(encode_frame(&json!({"id": "after"}), &[]));
+        let mut r = Trickle(&two);
+        let first = read_frame(&mut r).unwrap().unwrap();
+        assert_eq!(first.id(), Some("trickle"));
+        assert_eq!(first.payload(), [1, 2, 3]);
+        assert_eq!(read_frame(&mut r).unwrap().unwrap().id(), Some("after"));
+        assert_eq!(read_frame(&mut r).unwrap(), None);
+    }
+
+    #[test]
+    fn a_frame_without_a_string_id_has_none() {
+        let encoded = encode_frame(&json!({"id": 7}), &[]);
+        assert_eq!(
+            read_frame(&mut encoded.as_slice()).unwrap().unwrap().id(),
+            None
+        );
+        let encoded = encode_frame(&json!({"ok": true}), &[]);
+        assert_eq!(
+            read_frame(&mut encoded.as_slice()).unwrap().unwrap().id(),
+            None
+        );
     }
 }
