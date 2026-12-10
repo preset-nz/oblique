@@ -116,7 +116,7 @@ fn in_process(
     sets: &[Override],
 ) -> oblique_cook::Rgba8 {
     let opened = cooker.open(doc, sets).expect("the document opens");
-    render_tree(cooker, renderer, opened.tree(), doc, Level::Baked).expect("the render works")
+    render_tree(cooker, renderer, opened.tree(), Some(doc), Level::Baked).expect("the render works")
 }
 
 // ---------------------------------------------------------------- 1 to 3, and 7

@@ -68,9 +68,11 @@ module.exports = {
         '2026-10-21, Epic 17 story 2c: `ai/sidecarSegment.ts` is the fourth (one `invoke` of ' +
         'app-kit\'s `app_kit_models_path`, for the model folder it hands the sidecar); not frame IPC. ' +
         '2026-11-29, Epic 29 story 2: `dev/renderDump.ts` is the fifth (the dev-only parity dump); ' +
-        'not frame IPC, and never in a release build.',
+        'not frame IPC, and never in a release build. ' +
+        '2026-12-11, Epic 29 story 7: `project/exportIpc.ts` is the sixth (`export_run` and ' +
+        '`export_cancel`, the export that runs in Rust); not frame IPC.',
       from: {
-        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|dev/renderDump)\\.ts$',
+        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|dev/renderDump|project/exportIpc)\\.ts$',
       },
       to: { path: 'node_modules/@tauri-apps/api/(core|event)' },
     },

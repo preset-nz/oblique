@@ -36,6 +36,14 @@
  * parity test. The requests are recorded from this module's load, so a locked layer whose bake is
  * gone, which the scheduler cooks once on its own (the rehydrate), is among them. A layer whose
  * picture is missing is hidden for this run: export refuses a document with one.
+ *
+ * Epic 29 story 7 moved export to Rust; `renderFullRes` and its deps live on in `exportReference.ts`
+ * (dev only, until story 6) so this dump still has today's composite and `export.png` to hold the
+ * Rust path to. The same story recorded today's proof sheets once, for `levels-curve`,
+ * `text-overflow` and `render-parity` (`cook/proof-<set>.png` and `.layout.json`, seven sets of
+ * options, listed in each dump's `meta.json` under `proofs`), from the TypeScript `paintProof` and
+ * `proofLayout` it then deleted: this dump can't write them again, `parity_pack` keeps the
+ * committed ones, and they are the pinned baseline `oblique-render`'s proof tests are held to.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { computeBufferSize, ensureBuffer, recompositeBuffer } from '@/canvas/paintScene';
@@ -47,7 +55,6 @@ import {
   productionCookDeps,
   productionFullResCookDeps,
 } from '@/cook/cook';
-import { type ExportDeps, renderFullRes, tauriExportDeps } from '@/project/export';
 import * as backgroundSource from '@/scene/backgroundSource';
 import * as cache from '@/scene/cache';
 import * as sources from '@/scene/sources';
@@ -59,6 +66,7 @@ import {
   type Resolution,
   type Scene,
 } from '@/scene/types';
+import { type ExportDeps, renderFullRes, tauriExportDeps } from './exportReference';
 
 interface DumpPlan {
   document: string;

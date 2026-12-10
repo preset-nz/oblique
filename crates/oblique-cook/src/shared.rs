@@ -32,8 +32,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::frame::{encode_frame, read_frame, Frame, RawFrame};
-use crate::sidecar::{check_reply, describe_request, SharedTail, SidecarLink, POLL_SLICE};
-use crate::CookError;
+use crate::sidecar::{
+    check_reply, describe_request, is_cancelled, SharedTail, SidecarLink, POLL_SLICE,
+};
+use crate::{Cancel, CookError};
 
 /// What a Rust caller's reply is, or the reason there won't be one.
 type Reply = Result<Frame, CookError>;
@@ -183,7 +185,12 @@ impl SidecarLink for Shared {
         header: Value,
         payload: &[u8],
         timeout: Duration,
+        cancel: Option<&Cancel>,
     ) -> Result<(Value, Vec<u8>), CookError> {
+        // before anything is sent
+        if is_cancelled(cancel) {
+            return Err(CookError::Cancelled);
+        }
         let Value::Object(mut fields) = header else {
             return Err(CookError::Protocol(
                 "a request header is a JSON object".into(),
@@ -219,6 +226,11 @@ impl SidecarLink for Shared {
 
         let deadline = Instant::now() + timeout;
         loop {
+            // Abandoned, not killed: the entry goes (`Entry`'s drop), the late reply is dropped by
+            // the `rs-` rule, and the sidecar finishes the op it is on.
+            if is_cancelled(cancel) {
+                return Err(CookError::Cancelled);
+            }
             let now = Instant::now();
             if now >= deadline {
                 return Err(CookError::TimedOut {

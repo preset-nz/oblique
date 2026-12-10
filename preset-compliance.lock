@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "45f190751af26d7f4c2dc3611ada5593db6e801f77b5447d9cc92507fd4d5895"
+sha256 = "6633ab266a5c20a80c58a520d4ae85de77b6c8744a17d3ba89fa30a0f0b2d7b3"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -34,7 +34,7 @@ sha256 = "843b39169ac5241d5fdeac99d024ed6b6c249f7a82388b1c7f8d98d895843785"
 
 [[inputs]]
 path = "crates/oblique-render/Cargo.toml"
-sha256 = "09a7e88fc958bdd1e3d3b98c981074b5aaa9ecf122262a9649e4bc3de8ee9c0e"
+sha256 = "1c24691cc279a68f88ea6156fbeb46de9b5c8bf1dbe92dd935b5f4e65f073075"
 
 [[inputs]]
 path = "crates/oblique-text/Cargo.toml"
@@ -70,7 +70,7 @@ sha256 = "6cc674ee3be7d66abc7f67d5dc5374f3943bfd424cfd14c49a5fec00bb0f8f32"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "dba86e2639402701e4c91819d2d95e5ea11f5136dc3e9e3a3dd23036901aadb9"
+sha256 = "57efe2bf5eeb2b1927201290cdf4572d721880ad07997bdb0f65fc2fc4347e00"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1410,6 +1410,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "gpu-allocator"
+version = "0.27.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "gtk"
 version = "0.19.0"
 source = "registry"
@@ -2474,6 +2482,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "ordered-float"
+version = "5.0.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "ordered-stream"
 version = "0.2.0"
 source = "registry"
@@ -2714,6 +2730,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "presser"
+version = "0.3.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry"
@@ -2860,6 +2884,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "rand_core"
 version = "0.10.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "range-alloc"
+version = "0.1.5"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4291,6 +4323,14 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "windows"
+version = "0.58.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows"
 version = "0.62.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -4300,6 +4340,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "windows-collections"
 version = "0.3.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows-core"
+version = "0.58.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4323,7 +4371,23 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "windows-implement"
+version = "0.58.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows-implement"
 version = "0.60.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows-interface"
+version = "0.58.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
@@ -4363,7 +4427,23 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "windows-result"
+version = "0.2.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows-result"
 version = "0.4.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows-strings"
+version = "0.1.0"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4410,6 +4490,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "windows-targets"
+version = "0.52.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "windows-threading"
 version = "0.2.1"
 source = "registry"
@@ -4434,8 +4522,24 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "windows_aarch64_gnullvm"
+version = "0.52.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "windows_aarch64_msvc"
 version = "0.42.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows_aarch64_msvc"
+version = "0.52.6"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4450,8 +4554,32 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "windows_i686_gnu"
+version = "0.52.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows_i686_gnullvm"
+version = "0.52.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "windows_i686_msvc"
 version = "0.42.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows_i686_msvc"
+version = "0.52.6"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -4466,6 +4594,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "windows_x86_64_gnu"
+version = "0.52.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "windows_x86_64_gnullvm"
 version = "0.42.2"
 source = "registry"
@@ -4474,8 +4610,24 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "windows_x86_64_gnullvm"
+version = "0.52.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "windows_x86_64_msvc"
 version = "0.42.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "windows_x86_64_msvc"
+version = "0.52.6"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"

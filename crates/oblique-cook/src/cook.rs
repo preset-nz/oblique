@@ -30,8 +30,8 @@ use rhizome_pom::{Document, FileStore};
 use serde_json::{json, Map, Value as Json};
 
 use crate::scene::{read_scene, Background, Driver, Kind, Layer, Mask, Modifier, Scene, TextLayer};
-use crate::sidecar::{Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
-use crate::{CookError, SourceFailure};
+use crate::sidecar::{is_cancelled, Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
+use crate::{Cancel, CookError, Progress, SourceFailure};
 
 /// How long a request may take at [`Level::Baked`], where a full-size Hatch can take a while.
 /// Below it a request has `REQUEST_TIMEOUT`, as the app gives one.
@@ -87,6 +87,9 @@ pub struct Cooker {
     ops: Arc<Catalogue>,
     tap: Option<Tap>,
     calls: usize,
+    cancel: Option<Cancel>,
+    /// Whether a locked layer's bake on disk is read (the default) or the layer is cooked.
+    use_bakes: bool,
 }
 
 impl Cooker {
@@ -105,6 +108,8 @@ impl Cooker {
             ops: Arc::new(ops),
             tap: None,
             calls: 0,
+            cancel: None,
+            use_bakes: true,
         })
     }
 
@@ -124,6 +129,20 @@ impl Cooker {
     /// Sees every sidecar `cook` request from now on.
     pub fn set_tap(&mut self, tap: Option<Tap>) {
         self.tap = tap;
+    }
+
+    /// The flag that stops a cook: looked at before each layer and while a sidecar request is
+    /// waited on (`CookError::Cancelled`). A request in flight on a shared sidecar is abandoned,
+    /// not killed.
+    pub fn set_cancel(&mut self, cancel: Option<Cancel>) {
+        self.cancel = cancel;
+    }
+
+    /// Whether a locked layer reads its bake from `<project>.baked/` (the default). With `false`
+    /// every locked layer is cooked fresh at BAKED: what an export of a document with unsaved
+    /// changes wants, since a bake on disk may be older than the lock.
+    pub fn use_bakes(&mut self, yes: bool) {
+        self.use_bakes = yes;
     }
 
     /// How many `cook` requests the sidecar has been sent.
@@ -156,13 +175,26 @@ impl Cooker {
     }
 
     /// Every layer the composite at `level` draws, cooked. `project_path` is the document's file:
-    /// pictures resolve beside it, and locked layers read `<project>.baked/<id>.png`. The first
+    /// pictures resolve beside it, and locked layers read `<project>.baked/<id>.png`; `None` is a
+    /// document with no file yet (Untitled), whose relative sources can't be resolved. The first
     /// failure stops the cook, naming the layer; there is no partial result.
     pub fn cook(
         &mut self,
         tree: &Tree,
-        project_path: &Path,
+        project_path: Option<&Path>,
         level: Level,
+    ) -> Result<Cooked, CookError> {
+        self.cook_with(tree, project_path, level, &mut |_| {})
+    }
+
+    /// [`cook`](Cooker::cook), told before each visible layer's cook: `done` of `total` (the
+    /// plan's layers, not the drivers cooked on their behalf) and its label.
+    pub fn cook_with(
+        &mut self,
+        tree: &Tree,
+        project_path: Option<&Path>,
+        level: Level,
+        on_layer: &mut dyn FnMut(Progress<'_>),
     ) -> Result<Cooked, CookError> {
         let scene = read_scene(tree)?;
         let mut run = Run {
@@ -175,7 +207,14 @@ impl Cooker {
             cooked: HashMap::new(),
         };
         let mut placed: Vec<(String, Level, Arc<Placed>)> = vec![];
-        for layer in scene.layers.iter().filter(|l| l.visible) {
+        let total = scene.layers.iter().filter(|l| l.visible).count();
+        for (done, layer) in scene.layers.iter().filter(|l| l.visible).enumerate() {
+            run.check_cancel()?;
+            on_layer(Progress {
+                done,
+                total,
+                label: &layer.label,
+            });
             // a locked layer is frozen: its bake, whatever level was asked
             if layer.locked {
                 if let Some(bake) = run.read_bake(layer) {
@@ -235,7 +274,7 @@ struct Run<'a> {
     cooker: &'a mut Cooker,
     tree: &'a Tree,
     scene: &'a Scene,
-    project: &'a Path,
+    project: Option<&'a Path>,
     /// Decoded pictures by resolved path: a picture used twice is read once.
     pictures: HashMap<PathBuf, Arc<Rgba8>>,
     /// Shaped text by layer id.
@@ -297,8 +336,9 @@ pub fn js_json(value: &Json) -> Json {
 
 /// `resolveSourcePath` (`src/project/resolvePath.ts`): an absolute path as it is, a
 /// `scheme://` link refused, anything else relative to the folder of the project file, with `.`
-/// and `..` collapsed (`..` above the root stays at the root).
-pub fn resolve_source_path(stored: &str, project: &Path) -> Result<PathBuf, SourceFailure> {
+/// and `..` collapsed (`..` above the root stays at the root). With no project file (`None`, an
+/// Untitled document) a relative path has no folder to be relative to: `Unsaved`.
+pub fn resolve_source_path(stored: &str, project: Option<&Path>) -> Result<PathBuf, SourceFailure> {
     if stored.starts_with('/') {
         return Ok(PathBuf::from(stored));
     }
@@ -310,7 +350,7 @@ pub fn resolve_source_path(stored: &str, project: &Path) -> Result<PathBuf, Sour
     if scheme {
         return Err(SourceFailure::Scheme);
     }
-    let project = project.to_string_lossy();
+    let project = project.ok_or(SourceFailure::Unsaved)?.to_string_lossy();
     let dir = match project.rfind('/') {
         Some(cut) if cut > 0 => &project[..cut],
         _ => "/",
@@ -343,6 +383,7 @@ impl CookError {
     fn in_layer(self, label: &str) -> CookError {
         match self {
             CookError::Layer { .. }
+            | CookError::Cancelled
             | CookError::Source { .. }
             | CookError::RustOp { .. }
             | CookError::Unsupported { .. } => self,
@@ -355,6 +396,15 @@ impl CookError {
 }
 
 impl Run<'_> {
+    /// `Cancelled` if the cooker's flag is set: looked at between layers and before each request.
+    fn check_cancel(&self) -> Result<(), CookError> {
+        if is_cancelled(self.cooker.cancel.as_ref()) {
+            Err(CookError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
     fn op(&self, name: &str) -> Option<&Op> {
         self.cooker.ops.0.iter().find(|o| o.name == name)
     }
@@ -391,7 +441,9 @@ impl Run<'_> {
     /// logical frame). `None` when it is missing or unreadable: the layer is cooked, as the app
     /// rehydrates one.
     fn read_bake(&self, layer: &Layer) -> Option<Placed> {
-        let dir = PathBuf::from(format!("{}.baked", self.project.display()));
+        // with no file (Untitled) there is no folder of bakes, and `use_bakes(false)` skips them
+        let project = self.project.filter(|_| self.cooker.use_bakes)?;
+        let dir = PathBuf::from(format!("{}.baked", project.display()));
         let bitmap = decode(&std::fs::read(dir.join(format!("{}.png", layer.id))).ok()?).ok()?;
         let rect = match &layer.kind {
             Kind::Pixel { .. } => None,
@@ -468,6 +520,7 @@ impl Run<'_> {
         if let Some(p) = self.cooked.get(&key) {
             return Ok(Arc::clone(p));
         }
+        self.check_cancel()?;
         let placed = self
             .cook_fresh(layer, level, visiting)
             .map_err(|e| e.in_layer(&layer.label))?;
@@ -722,11 +775,13 @@ impl Run<'_> {
         if !drivers.is_empty() {
             header["drivers"] = Json::Array(drivers);
         }
+        self.check_cancel()?;
         let started = Instant::now();
-        let (_reply, out) = self
-            .cooker
-            .link
-            .request(header.clone(), &payload, timeout)?;
+        let cancel = self.cooker.cancel.clone();
+        let (_reply, out) =
+            self.cooker
+                .link
+                .request(header.clone(), &payload, timeout, cancel.as_ref())?;
         self.cooker.calls += 1;
         if let Some(tap) = self.cooker.tap.as_mut() {
             tap(&Tapped {

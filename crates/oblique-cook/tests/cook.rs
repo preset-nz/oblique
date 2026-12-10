@@ -16,6 +16,8 @@ use oblique_cook::{
 };
 use oblique_model::{Catalogue, Op, OpDriver, OpParam};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// Every request a cooker sends from now on, headers as sent (less `id`).
 fn record(cooker: &mut Cooker) -> Rc<RefCell<Vec<Value>>> {
@@ -71,7 +73,7 @@ fn open_and_cook(
     level: Level,
 ) -> Result<oblique_cook::Cooked, CookError> {
     let doc = cooker.open(path, overrides)?;
-    cooker.cook(doc.tree(), path, level)
+    cooker.cook(doc.tree(), Some(path), level)
 }
 
 /// A page with one 16 x 16 picture and a stack on it.
@@ -113,6 +115,7 @@ fn a_blurred_picture_is_what_the_sidecar_makes_of_it_and_its_radius_scales_with_
                    "modifiers": [{"type": "gaussian_blur", "params": {"radius": 2}}]}),
             &picture(16, 16).data,
             Duration::from_secs(30),
+            None,
         )
         .unwrap();
     assert_eq!(layer.bitmap.data, expected);
@@ -445,18 +448,18 @@ fn a_locked_layer_is_its_bake_at_baked_whatever_level_was_asked() {
 #[test]
 fn source_paths_resolve_as_the_app_resolves_them() {
     let project = Path::new("/art/work/piece.oblique");
-    let ok = |s: &str| resolve_source_path(s, project).unwrap();
+    let ok = |s: &str| resolve_source_path(s, Some(project)).unwrap();
     assert_eq!(ok("/abs/pic.png"), Path::new("/abs/pic.png"));
     assert_eq!(ok("pic.png"), Path::new("/art/work/pic.png"));
     assert_eq!(ok("./sub/../pic.png"), Path::new("/art/work/pic.png"));
     assert_eq!(ok("../shared/pic.png"), Path::new("/art/shared/pic.png"));
     assert_eq!(ok("../../../../x.png"), Path::new("/x.png"));
     assert_eq!(
-        resolve_source_path("strata://asset/12", project),
+        resolve_source_path("strata://asset/12", Some(project)),
         Err(SourceFailure::Scheme)
     );
     assert_eq!(
-        resolve_source_path("https://example.com/a.png", project),
+        resolve_source_path("https://example.com/a.png", Some(project)),
         Err(SourceFailure::Scheme)
     );
 }
@@ -712,4 +715,228 @@ fn a_generator_layer_with_no_modifiers_is_the_generated_page_alone() {
         .data
         .chunks(4)
         .all(|p| p == [0x33, 0x66, 0x99, 255]));
+}
+
+// ---------------------------------------------------------------- story 7: progress, cancel, bakes
+
+/// Three pictures with an invert on each, labelled `bottom`, `middle` and `top`, one of them hidden.
+fn three_pictures(name: &str) -> std::path::PathBuf {
+    let dir = scratch(name);
+    write_png(&dir.join("pic.png"), &picture(16, 16));
+    let layer = |id: &str, visible: bool| {
+        let l = with(
+            pixel_layer(id, "pic.png", [16.0, 16.0]),
+            "modifiers",
+            json!([modifier(&format!("{id}-m"), "invert", true, json!({}))]),
+        );
+        with(l, "visible", json!(visible))
+    };
+    let text = document(
+        blur_and_invert(),
+        [16.0, 16.0],
+        &[
+            layer("bottom", true),
+            layer("hidden", false),
+            layer("middle", true),
+            layer("top", true),
+        ],
+        &[],
+    );
+    let path = dir.join(format!("{name}.oblique"));
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+#[test]
+fn the_progress_callback_sees_each_visible_layer_in_plan_order() {
+    let path = three_pictures("progress");
+    let mut cooker = cooker();
+    let doc = cooker.open(&path, &[]).unwrap();
+    let mut seen: Vec<(usize, usize, String)> = vec![];
+    let cooked = cooker
+        .cook_with(doc.tree(), Some(&path), Level::Draft, &mut |p| {
+            seen.push((p.done, p.total, p.label.to_string()))
+        })
+        .unwrap();
+    // `done` runs 0 to total - 1, the hidden layer isn't counted, and the order is the plan's
+    assert_eq!(
+        seen,
+        vec![
+            (0, 3, "bottom".to_string()),
+            (1, 3, "middle".to_string()),
+            (2, 3, "top".to_string())
+        ]
+    );
+    let ids: Vec<_> = cooked.layers.iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(ids, ["bottom", "middle", "top"]);
+}
+
+#[test]
+fn a_flag_set_before_the_cook_cancels_it_with_no_request_sent() {
+    let path = three_pictures("cancel-before");
+    let mut cooker = cooker();
+    let doc = cooker.open(&path, &[]).unwrap();
+    let sent = record(&mut cooker);
+    let flag = Arc::new(AtomicBool::new(true));
+    cooker.set_cancel(Some(Arc::clone(&flag)));
+    let mut told = 0;
+    let err = cooker
+        .cook_with(doc.tree(), Some(&path), Level::Baked, &mut |_| told += 1)
+        .unwrap_err();
+    assert!(matches!(err, CookError::Cancelled), "{err:?}");
+    assert!(err.is_cancelled());
+    assert_eq!(err.to_string(), "cancelled");
+    assert_eq!(
+        (cooker.sidecar_calls(), sent.borrow().len(), told),
+        (0, 0, 0)
+    );
+
+    // and clearing the flag lets the same cooker cook
+    flag.store(false, Ordering::Relaxed);
+    let cooked = cooker.cook(doc.tree(), Some(&path), Level::Draft).unwrap();
+    assert_eq!(cooked.layers.len(), 3);
+}
+
+#[test]
+fn a_flag_set_between_layers_stops_at_the_next_one_and_is_not_named_after_a_layer() {
+    let path = three_pictures("cancel-between");
+    let mut cooker = cooker();
+    let doc = cooker.open(&path, &[]).unwrap();
+    let flag = Arc::new(AtomicBool::new(false));
+    cooker.set_cancel(Some(Arc::clone(&flag)));
+    let mut told = vec![];
+    let err = cooker
+        .cook_with(doc.tree(), Some(&path), Level::Draft, &mut |p| {
+            told.push(p.label.to_string());
+            if p.done == 1 {
+                flag.store(true, Ordering::Relaxed);
+            }
+        })
+        .unwrap_err();
+    // the layer being cooked when the flag was set is the one that stops, and the error is the
+    // bare cancel, not `"middle": cancelled`
+    assert!(matches!(err, CookError::Cancelled), "{err:?}");
+    assert_eq!(told, ["bottom", "middle"]);
+}
+
+#[test]
+fn use_bakes_false_cooks_a_locked_layer_that_has_a_bake_on_disk() {
+    let dir = scratch("use-bakes");
+    write_png(&dir.join("pic.png"), &picture(16, 16));
+    let layer = with(
+        with(
+            pixel_layer("pic", "pic.png", [16.0, 16.0]),
+            "state",
+            json!("locked"),
+        ),
+        "modifiers",
+        json!([modifier("m", "invert", true, json!({}))]),
+    );
+    let path = dir.join("locked.oblique");
+    std::fs::write(
+        &path,
+        document(blur_and_invert(), [16.0, 16.0], &[layer], &[]),
+    )
+    .unwrap();
+    let mut bake = picture(16, 16);
+    bake.data[0] = 99; // not what a cook gives, so it is the bake that is read
+    write_png(&dir.join("locked.oblique.baked/pic.png"), &bake);
+
+    let mut cooker = cooker();
+    let sent = record(&mut cooker);
+    let doc = cooker.open(&path, &[]).unwrap();
+
+    // by default the bake is read: nothing is sent
+    let read = cooker.cook(doc.tree(), Some(&path), Level::Baked).unwrap();
+    assert_eq!(read.layers[0].bitmap, bake);
+    assert!(sent.borrow().is_empty());
+
+    // with bakes off the layer is cooked: the invert is requested, at full size
+    cooker.use_bakes(false);
+    let fresh = cooker.cook(doc.tree(), Some(&path), Level::Baked).unwrap();
+    assert_eq!(sent.borrow().len(), 1);
+    assert_eq!(sent.borrow()[0]["modifiers"][0]["type"], "invert");
+    assert_eq!(fresh.layers[0].level, Level::Baked);
+    let want: Vec<u8> = picture(16, 16)
+        .data
+        .chunks(4)
+        .flat_map(|p| [255 - p[0], 255 - p[1], 255 - p[2], p[3]])
+        .collect();
+    assert_eq!(fresh.layers[0].bitmap.data, want);
+}
+
+#[test]
+fn an_untitled_document_resolves_what_needs_no_folder_and_says_why_for_the_rest() {
+    let dir = scratch("untitled");
+    write_png(&dir.join("pic.png"), &picture(16, 16));
+    let absolute = dir.join("pic.png").to_string_lossy().into_owned();
+    let page = |layer: Value| document(blur_and_invert(), [16.0, 16.0], &[layer], &[]);
+    let cook_none = |cooker: &mut Cooker, text: String| {
+        let path = dir.join("scratch.oblique");
+        std::fs::write(&path, text).unwrap();
+        let doc = cooker.open(&path, &[]).unwrap();
+        cooker.cook(doc.tree(), None, Level::Draft)
+    };
+    let mut cooker = cooker();
+
+    // an absolute source needs no folder
+    let cooked = cook_none(
+        &mut cooker,
+        page(pixel_layer("pic", &absolute, [16.0, 16.0])),
+    )
+    .unwrap();
+    assert_eq!(cooked.layers.len(), 1);
+
+    // a relative one has none to be relative to
+    let err = cook_none(
+        &mut cooker,
+        page(pixel_layer("pic", "pic.png", [16.0, 16.0])),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            CookError::Source { reason: SourceFailure::Unsaved, label, .. } if label == "pic"
+        ),
+        "{err:?}"
+    );
+    assert_eq!(
+        err.to_string(),
+        "\"pic\": pic.png is relative to the document's folder, and the document isn't saved yet: save it first"
+    );
+
+    // a depth map made before the first Save is only in memory
+    let err = cook_none(
+        &mut cooker,
+        page(pixel_layer("depth", "pending://depth/a.png", [16.0, 16.0])),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "\"depth\": this layer's file is only in memory until the document is saved: save it first"
+    );
+
+    // every other scheme keeps its message
+    let err = cook_none(
+        &mut cooker,
+        page(pixel_layer("pic", "strata://asset/12", [16.0, 16.0])),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("a link the app resolves"), "{err}");
+}
+
+#[test]
+fn source_paths_with_no_project_file_are_unsaved_unless_absolute() {
+    assert_eq!(
+        resolve_source_path("/abs/pic.png", None),
+        Ok(std::path::PathBuf::from("/abs/pic.png"))
+    );
+    assert_eq!(
+        resolve_source_path("pic.png", None),
+        Err(SourceFailure::Unsaved)
+    );
+    assert_eq!(
+        resolve_source_path("pending://depth/a.png", None),
+        Err(SourceFailure::Scheme)
+    );
 }

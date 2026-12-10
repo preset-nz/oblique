@@ -11,19 +11,29 @@
 //!   RGBA8, the bytes `getImageData` gives on today's buffer.
 //!
 //! [`render_tree`] and [`encode_png`] are the document-to-PNG path (Epic 29 story 8): `oblique-cli`
-//! renders through them, and the app's export and the Python module will. Nothing in the app uses the
-//! compositor yet (story 6 switches the preview).
+//! renders through them, and so does the app's File > Export PNG (story 7), through
+//! [`export_document`], which also writes the file. The window's preview doesn't use the
+//! compositor yet (story 6 switches it).
 
 mod affine;
 mod document;
+pub mod export;
 mod gpu;
 mod layers;
 mod plan;
+pub mod proof;
 
 use std::fmt;
 
-pub use document::{encode_png, render_tree, Failure};
+pub use document::{encode_png, render_tree, render_tree_with, Failure};
+pub use export::{
+    export_document, write_atomically, ExportError, Exported, Output as ExportOutput,
+};
 pub use gpu::Renderer;
+pub use proof::{
+    default_proof_margin, paint_proof, proof_layout, ProofBarEdge, ProofError, ProofLayout,
+    ProofOptions, ProofPaper, ProofSteps,
+};
 pub use layers::{Bitmap, Layers, Rect};
 pub use plan::{
     plan_from, plan_from_file, Background, Blend, NodeKind, Output, Plan, PlanNode, Span, Transform,

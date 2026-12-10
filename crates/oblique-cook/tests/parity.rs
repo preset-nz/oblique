@@ -135,7 +135,7 @@ fn cook(
         .map_err(|e| e.to_string())?;
     let t = Instant::now();
     let cooked = cooker
-        .cook(doc.tree(), path, level)
+        .cook(doc.tree(), Some(path), level)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     cooker.set_tap(None);
@@ -352,7 +352,7 @@ fn exact_cases(
         {
             continue;
         }
-        let Ok(file) = resolve_source_path(source, path) else {
+        let Ok(file) = resolve_source_path(source, Some(path)) else {
             continue;
         };
         let Ok(bytes) = std::fs::read(file) else {
