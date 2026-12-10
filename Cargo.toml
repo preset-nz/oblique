@@ -4,5 +4,13 @@
 # sidecar/kernels (PyO3, built by uv) are their own crates and sit in `exclude`.
 [workspace]
 resolver = "2"
-members = ["crates/oblique-cook", "crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "crates/oblique-text", "src-tauri"]
+members = ["crates/oblique-cli", "crates/oblique-cook", "crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "crates/oblique-text", "src-tauri"]
 exclude = ["docs/gen", "sidecar/kernels"]
+
+# `just render`: the CLI at full speed. A plain `--release` build has no debug assertions, and
+# `Launch::locate` picks the frozen sidecar over uv on `cfg!(debug_assertions)`, so it would need a
+# PyInstaller build to find its sidecar. An unoptimised build fills paths, decodes and resizes at
+# full size many times slower.
+[profile.render]
+inherits = "dev"
+opt-level = 3
