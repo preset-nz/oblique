@@ -66,8 +66,9 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {
 
 /**
  * Reassembles complete frames out of an arbitrarily-chunked byte stream.
- * Rust relays raw stdout chunks (it never parses headers), so this is
- * where the frame boundaries actually get found, TS-side.
+ * Rust reads the frames off the sidecar's stdout and sends each one whole,
+ * as raw bytes, in one message. A whole frame per push is the best case;
+ * a frame split across pushes is what this is here for.
  */
 export class FrameReassembler {
   private buffer: Uint8Array<ArrayBuffer> = new Uint8Array(0);
