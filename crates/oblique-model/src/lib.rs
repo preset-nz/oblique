@@ -39,10 +39,6 @@ pub use rgba::Rgba8;
 
 pub const EXTENSION: &str = "oblique";
 
-/// How far a duplicate sits from its original in x and y, in document pixels
-/// (src/scene/store.ts `DUPLICATE_OFFSET_PX`).
-pub const DUPLICATE_OFFSET_PX: f64 = 16.0;
-
 const BLEND: &[&str] = &[
     "normal",
     "multiply",
@@ -1780,8 +1776,8 @@ struct ModifierCopy {
 }
 
 /// `layer.duplicate`: `copyNode` (src/scene/store.ts) in the tree. Label `"<label> copy"`,
-/// active and never locked, the transform offset by `DUPLICATE_OFFSET_PX` (an unmoved original
-/// reads as the identity), modifiers copied under fresh ids, each mask binding copied onto the
+/// active and never locked, the transform the original's exactly (an unmoved original reads as
+/// the identity; the copy sits in place, triage 14), modifiers copied under fresh ids, each mask binding copied onto the
 /// copy's modifier with the same source and values under a fresh `refId`, and the copy
 /// inserted directly above the original.
 fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result<()> {
@@ -1915,12 +1911,7 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
     }
     tx.set_value(copy, "label", Value::Text(format!("{label} copy")))?;
     tx.set_value(copy, "state", Value::Choice("active".into()))?;
-    let offset = DUPLICATE_OFFSET_PX;
-    tx.set_value(
-        copy,
-        "transform2d.position",
-        Value::Vec2([x + offset, y + offset]),
-    )?;
+    tx.set_value(copy, "transform2d.position", Value::Vec2([x, y]))?;
     tx.set_value(copy, "transform2d.scale", Value::Vec2(scale))?;
     tx.set_value(copy, "transform2d.rotation", Value::Float(rotation))?;
 

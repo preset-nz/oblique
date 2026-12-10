@@ -36,9 +36,6 @@ import {
   type VectorPath,
 } from './types';
 
-/** Document px a duplicate is offset from its original (x and y), so it doesn't hide exactly underneath it. */
-export const DUPLICATE_OFFSET_PX = 16;
-
 function makeEmptyScene(): Scene {
   return {
     id: crypto.randomUUID(),
@@ -584,11 +581,8 @@ function copyNode(
     label: `${original.label} copy`,
     state: 'active', // never 'locked': the bake belongs to the original's id
     modifiers,
-    transform2d: {
-      ...base,
-      x: base.x + DUPLICATE_OFFSET_PX,
-      y: base.y + DUPLICATE_OFFSET_PX,
-    },
+    // in place, on top of the original (triage 14): the original's own placement, as a fresh object
+    transform2d: { ...base },
     dirty: dirtyBoth(),
   };
   if (isVectorNode(original)) {
