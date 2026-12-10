@@ -653,26 +653,29 @@ fn a_cooker_and_a_webview_request_share_one_sidecar_process() {
 
 // ------------------------------------------------------------------ relay cost
 
-/// Today's relay: read the pipe in 64 KiB pieces and hand each on as its own `Vec`. Returns the
-/// bytes seen and when the last arrived.
-fn todays_loop(launch: &Launch) -> Duration {
+/// Today's relay: read the pipe in 64 KiB pieces and hand each on as its own `Vec`, then put
+/// them back into one frame, as the webview's reassembler does. Without that last step the
+/// baseline never pays for the frame-sized buffer every frame ends in (on Linux, 16 MP of page
+/// faults: CI read 2.2 times today's loop when the baseline skipped it, 2026-12-11). Returns
+/// when the last byte arrived.
+fn todays_loop(launch: &Launch, whole: usize) -> Duration {
     let started = Instant::now();
     let mut child = spawn_child(launch).unwrap();
     let mut stdout = child.stdout.take().unwrap();
     let mut buf = vec![0u8; 64 * 1024];
-    let mut total = 0usize;
+    let mut frame = Vec::with_capacity(whole);
     loop {
         match std::io::Read::read(&mut stdout, &mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
-                let chunk = buf[..n].to_vec();
-                total += std::hint::black_box(chunk).len();
+                let chunk = std::hint::black_box(buf[..n].to_vec());
+                frame.extend_from_slice(&chunk);
             }
         }
     }
     let took = started.elapsed();
     child.wait().unwrap();
-    assert!(total > 0);
+    assert_eq!(std::hint::black_box(frame).len(), whole);
     took
 }
 
@@ -709,10 +712,10 @@ fn the_shared_reader_costs_no_more_than_the_chunk_loop_it_replaces() {
         );
         let (mut old, mut new) = (Duration::MAX, Duration::MAX);
         // one run of each first, so the file is in the page cache and the script is warm
-        todays_loop(&launch);
+        todays_loop(&launch, frame.len());
         shared_reader(&launch, frame.len());
         for _ in 0..runs {
-            old = old.min(todays_loop(&launch));
+            old = old.min(todays_loop(&launch, frame.len()));
             new = new.min(shared_reader(&launch, frame.len()));
         }
         println!(
