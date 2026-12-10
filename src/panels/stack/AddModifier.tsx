@@ -98,6 +98,12 @@ export function AddModifier({
           autoFocus
           placeholder="Search ops…"
           aria-label="Search ops"
+          // A search box, not prose: macOS would otherwise correct or complete the word when the
+          // field loses focus, and the list re-filters under the pointer (triage 26).
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -128,6 +134,10 @@ export function AddModifier({
                   key={op.name}
                   type="button"
                   className="flex flex-col rounded px-2 py-1 text-left hover:bg-neutral-800"
+                  // The search field keeps the focus while a result is pressed: nothing blurs, so
+                  // nothing re-renders or moves between the press and the release, and one click
+                  // adds the modifier (triage 26).
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(op)}
                 >
                   <span className="text-xs">{opLabel(op)}</span>
