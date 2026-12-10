@@ -21,5 +21,5 @@ zeno = "0.3"
 serde_json = "1"
 # Parity dumps and renders are PNG files, and the generated test document's pictures. Nothing ships.
 png = "0.17"
-rhizome-core = "0.1.8"
-rhizome-pom = "0.1.8"
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"

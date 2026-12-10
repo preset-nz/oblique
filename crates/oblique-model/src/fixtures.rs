@@ -34,7 +34,7 @@ use rhizome_core::IdSource;
 use rhizome_pom::{Document, MemoryStore};
 use serde_json::{json, Value as Json};
 
-use super::{Catalogue, Oblique, Op, OpDriver, OpParam};
+use super::{Catalogue, Oblique, Op, OpDriver, OpParam, EXTENSION};
 
 const SIZE: (u32, u32) = (640, 480);
 
@@ -278,7 +278,7 @@ fn depth_map_project() -> String {
     ] {
         d.run("layer.add", &json!({ "node": node })).unwrap();
     }
-    d.tree().serialise()
+    d.tree().serialise_for(EXTENSION)
 }
 
 /// The pictures `depth-map.oblique` names, next to it: the photo and the cut-out in
@@ -380,7 +380,7 @@ fn layer_as_driver_project() -> String {
                 "channel": "luminance", "low": 0.0, "high": 1.0, "invert": true}),
     )
     .unwrap();
-    d.tree().serialise()
+    d.tree().serialise_for(EXTENSION)
 }
 
 fn write_layer_as_driver_pictures() {
@@ -472,9 +472,7 @@ fn blur_radius_project() -> String {
         .unwrap();
     let photo_path = "blur-radius.assets/photo.png";
     let depth_path = "blur-radius.assets/depth.png";
-    let blur = |id: &str| {
-        json!([{"id": id, "type": "gaussian_blur", "enabled": true, "params": {"radius": 24.0}}])
-    };
+    let blur = |id: &str| json!([{"id": id, "type": "gaussian_blur", "enabled": true, "params": {"radius": 24.0}}]);
     let mut masked = layer_at("photo-masked", "Photo (masked)", photo_path, true, 0.0);
     masked["modifiers"] = blur("blur-masked");
     let mut driven = layer_at(
@@ -513,7 +511,7 @@ fn blur_radius_project() -> String {
                 "channel": "luminance", "low": 0.0, "high": 1.0, "invert": true}),
     )
     .unwrap();
-    d.tree().serialise()
+    d.tree().serialise_for(EXTENSION)
 }
 
 fn write_blur_radius_pictures() {
@@ -541,7 +539,10 @@ fn blur_radius_fixture() {
     if wanted("blur-radius") {
         write_blur_radius_pictures();
     }
-    for file in ["blur-radius.assets/photo.png", "blur-radius.assets/depth.png"] {
+    for file in [
+        "blur-radius.assets/photo.png",
+        "blur-radius.assets/depth.png",
+    ] {
         assert!(
             fixtures_dir().join(file).is_file(),
             "tests/window/fixtures/{file} is missing: write it with `just fixtures blur-radius`"
@@ -636,7 +637,7 @@ fn levels_curve_project() -> String {
                     "out_black": 40.0, "out_white": 255.0}}
     ]);
     d.run("layer.add", &json!({ "node": photo })).unwrap();
-    d.tree().serialise()
+    d.tree().serialise_for(EXTENSION)
 }
 
 fn write_levels_curve_pictures() {
@@ -1027,7 +1028,12 @@ fn text_overflow_project() -> String {
     let mut turned = vector_layer(
         "turned",
         "Turned",
-        &[(820.0, 520.0), (1060.0, 520.0), (1060.0, 760.0), (820.0, 760.0)],
+        &[
+            (820.0, 520.0),
+            (1060.0, 520.0),
+            (1060.0, 760.0),
+            (820.0, 760.0),
+        ],
     );
     turned["transform2d"] =
         json!({"x": 0.0, "y": 0.0, "scaleX": 1.0, "scaleY": 1.0, "rotation": 0.52});
@@ -1039,12 +1045,26 @@ fn text_overflow_project() -> String {
             "Drop",
             &[(180.0, 700.0), (460.0, 700.0), (320.0, 1180.0)],
         ),
-        text_layer("left", "Left", "Starts off the page", "#7fb7ff", -420.0, 640.0),
-        text_layer("right", "Right", "Runs off the right edge", "#f4d35e", 520.0, 260.0),
+        text_layer(
+            "left",
+            "Left",
+            "Starts off the page",
+            "#7fb7ff",
+            -420.0,
+            640.0,
+        ),
+        text_layer(
+            "right",
+            "Right",
+            "Runs off the right edge",
+            "#f4d35e",
+            520.0,
+            260.0,
+        ),
     ] {
         d.run("layer.add", &json!({ "node": node })).unwrap();
     }
-    d.tree().serialise()
+    d.tree().serialise_for(EXTENSION)
 }
 
 #[test]
@@ -1096,7 +1116,12 @@ fn layers_left_project() -> String {
             vector_layer(
                 &id,
                 &label,
-                &[(x, y), (x + 150.0, y), (x + 150.0, y + 120.0), (x, y + 120.0)],
+                &[
+                    (x, y),
+                    (x + 150.0, y),
+                    (x + 150.0, y + 120.0),
+                    (x, y + 120.0),
+                ],
             )
         };
         if let Some(size) = node.get_mut("fontSize") {
@@ -1113,17 +1138,25 @@ fn layers_left_project() -> String {
         }
         d.run("layer.add", &json!({ "node": node })).unwrap();
     }
-    for (id, label, x) in [("sel-a", "Selection A", 100.0), ("sel-b", "Selection B", 600.0)] {
+    for (id, label, x) in [
+        ("sel-a", "Selection A", 100.0),
+        ("sel-b", "Selection B", 600.0),
+    ] {
         let mut node = vector_layer(
             id,
             label,
-            &[(x, 820.0), (x + 300.0, 820.0), (x + 300.0, 920.0), (x, 920.0)],
+            &[
+                (x, 820.0),
+                (x + 300.0, 820.0),
+                (x + 300.0, 920.0),
+                (x, 920.0),
+            ],
         );
         node["role"] = json!("selection");
         node["visible"] = json!(false);
         d.run("layer.add", &json!({ "node": node })).unwrap();
     }
-    d.tree().serialise()
+    d.tree().serialise_for(EXTENSION)
 }
 
 #[test]

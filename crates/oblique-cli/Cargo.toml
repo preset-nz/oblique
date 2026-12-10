@@ -1,0 +1,32 @@
+[package]
+name = "oblique-cli"
+version = "0.1.0"
+description = "oblique render: a saved piece to a PNG from the terminal, on rhizome's per-app command line"
+authors = ["preset.nz"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+# The dev binary is `oblique-cli`: `oblique` is the app's own binary in the same target folder
+# (src-tauri's package). Help and the plugin bundle say `oblique`, the name it gets when it ships.
+[[bin]]
+name = "oblique-cli"
+path = "src/main.rs"
+
+[dependencies]
+# No Tauri anywhere in here: the object model, the cook (the sidecar) and the compositor.
+oblique-model = { path = "../oblique-model" }
+oblique-cook = { path = "../oblique-cook" }
+oblique-render = { path = "../oblique-render" }
+rhizome-pom = { version = "0.2.0", features = ["cli"] }
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+# The tests decode PNGs and hold documents by their bytes; the sheet example writes pictures.
+# Nothing ships.
+png = "0.17"
+sha2 = "0.10"
+serde_json = "1"
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"
+oblique-text = { path = "../oblique-text" }

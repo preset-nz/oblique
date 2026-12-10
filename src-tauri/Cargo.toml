@@ -32,9 +32,9 @@ oblique-cook = { path = "../crates/oblique-cook" }
 # The text engine, font catalogue and closest-font matcher, without Tauri (Epic 20).
 oblique-text = { path = "../crates/oblique-text" }
 # The document lives in rhizome (Epic 21), taken from crates.io.
-rhizome-core = "0.1.8"
-rhizome-pom = "0.1.8"
-rhizome-pom-tauri = "0.1.8"
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"
+rhizome-pom-tauri = "0.2.0"
 # The family's app behaviour (Epic 22): Undo/Redo titles, File commands, the close guard, and
 # (feature `models`) the machine-wide models folder with its downloads (Epic 17 story 2c).
 preset-app-kit = { version = "0.1.9", features = ["models"] }

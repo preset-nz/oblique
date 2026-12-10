@@ -349,24 +349,136 @@ fn values_set_writes_transform_and_layer_props_in_one_step() {
 }
 
 #[test]
-fn values_set_refuses_keys_that_arent_moved_yet() {
+fn values_set_refuses_what_a_node_does_not_take_naming_it() {
     let mut d = doc();
     add(&mut d, node("a", "pixel")).unwrap();
     add(&mut d, node("t", "text")).unwrap();
     let before = d.tree().serialise();
-    for (at, key, v) in [
-        ("/layers/a", "state", json!("locked")),
-        ("/layers/a", "sourceSize", json!([1.0, 1.0])),
-        ("/layers/a", "transform", json!(vec![0.0; 16])),
-        ("/layers/t", "content", json!("sneaky")),
-        ("/document/document", "documentSize", json!([10.0, 10.0])),
-        ("/document/document", "note", json!("hi")),
+    for (at, key, v, message) in [
+        (
+            "/layers/a",
+            "state",
+            json!("locked"),
+            "can't be set with values.set",
+        ),
+        (
+            "/layers/a",
+            "sourceSize",
+            json!([1.0, 1.0]),
+            "can't be set with values.set",
+        ),
+        (
+            "/layers/a",
+            "transform",
+            json!(vec![0.0; 16]),
+            "can't be set with values.set",
+        ),
+        (
+            "/layers/t",
+            "content",
+            json!("sneaky"),
+            "`content` is a text prop: use text.set",
+        ),
+        (
+            "/layers/a",
+            "fontSize",
+            json!(12.0),
+            "`fontSize` is a text prop: use text.set",
+        ),
+        (
+            "/document/document",
+            "documentSize",
+            json!([10.0, 10.0]),
+            "/document/document: `documentSize` can't be set with values.set",
+        ),
+        (
+            "/document/document",
+            "note",
+            json!("hi"),
+            "/document/document: `note` can't be set with values.set",
+        ),
     ] {
         let e = set(&mut d, at, key, v).unwrap_err();
-        assert!(e.to_string().contains("isn't on rhizome yet"), "{key}: {e}");
+        assert!(e.to_string().contains(message), "{key}: {e}");
     }
     assert_eq!(d.tree().serialise(), before);
     assert_eq!(d.tree().history_len(), 2);
+}
+
+#[test]
+fn values_set_takes_modifier_values_and_a_layer_prop_in_one_undo_step() {
+    let mut d = doc();
+    with_modifiers(&mut d, &["m"]);
+    is_one_undo_step(&mut d, "Set Values", |d| {
+        run(
+            d,
+            "values.set",
+            json!({"changes": [
+                {"at": "/layers/a/m", "key": "params.radius", "value": 12.0},
+                {"at": "/layers/a/m", "key": "enabled", "value": false},
+                {"at": "/layers/a", "key": "opacity", "value": 0.5},
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(
+            value(d, "/layers/a/m", "params.radius"),
+            Some(Value::Float(12.0))
+        );
+        assert_eq!(value(d, "/layers/a/m", "enabled"), Some(Value::Bool(false)));
+        assert_eq!(value(d, "/layers/a", "opacity"), Some(Value::Float(0.5)));
+    });
+    // a single modifier change names itself as a layer's does
+    is_one_undo_step(&mut d, "Set params.steps", |d| {
+        set(d, "/layers/a/m", "params.steps", json!(3)).unwrap();
+    });
+}
+
+#[test]
+fn values_set_on_a_modifier_follows_modifier_sets_rules() {
+    let mut d = doc();
+    with_modifiers(&mut d, &["m"]);
+    let m = "/layers/a/m";
+    // past the soft max is kept (decision 53)
+    set(&mut d, m, "params.radius", json!(250.0)).unwrap();
+    assert_eq!(value(&d, m, "params.radius"), Some(Value::Float(250.0)));
+    // under the hard min, the wrong type, an unknown param and a key that isn't the modifier's
+    let before = d.tree().serialise();
+    for (key, v) in [
+        ("params.radius", json!(-1.0)),
+        ("params.radius", json!("wide")),
+        ("params.nothing", json!(1)),
+        ("opacity", json!(0.5)),
+    ] {
+        assert!(set(&mut d, m, key, v.clone()).is_err(), "{key} = {v}");
+    }
+    assert_eq!(d.tree().serialise(), before);
+}
+
+#[test]
+fn values_set_refuses_a_locked_layers_modifier_and_changes_nothing() {
+    let mut d = doc();
+    with_modifiers(&mut d, &["m"]);
+    run(
+        &mut d,
+        "layer.set_state",
+        json!({"at": "/layers/a", "state": "locked"}),
+    )
+    .unwrap();
+    let before = d.tree().serialise();
+    let steps = d.tree().history_len();
+    // the layer's opacity beside it is fine on its own, but the batch is all or nothing
+    let e = run(
+        &mut d,
+        "values.set",
+        json!({"changes": [
+            {"at": "/layers/a", "key": "opacity", "value": 0.5},
+            {"at": "/layers/a/m", "key": "params.radius", "value": 9.0},
+        ]}),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("/layers/a is locked"), "{e}");
+    assert_eq!(d.tree().serialise(), before);
+    assert_eq!(d.tree().history_len(), steps);
 }
 
 #[test]
@@ -1173,7 +1285,7 @@ fn a_save_and_open_round_trip_reproduces_the_tree_exactly() {
     // the extension is added
     assert_eq!(d.path().unwrap().extension().unwrap(), "oblique");
     assert!(!d.is_unsaved());
-    let saved = d.tree().serialise();
+    let saved = d.tree().serialise_for("oblique");
     assert_eq!(
         store.get("/mem/work.oblique").as_deref(),
         Some(saved.as_str())
@@ -1187,7 +1299,7 @@ fn a_save_and_open_round_trip_reproduces_the_tree_exactly() {
     )
     .unwrap();
     assert!(report.issues.is_empty(), "{:?}", report.issues);
-    assert_eq!(back.tree().serialise(), saved);
+    assert_eq!(back.tree().serialise_for("oblique"), saved);
     assert!(!back.is_unsaved());
     assert_eq!(stack(&back), ["t", "v", "a"]);
     // order of modifiers, ref and values all survive
@@ -4489,7 +4601,7 @@ fn a_file_from_before_drivers_loads_unchanged() {
     )
     .unwrap();
     assert!(report.issues.is_empty(), "{:?}", report.issues);
-    assert_eq!(doc.tree().serialise(), text);
+    assert_eq!(doc.tree().serialise_for("oblique"), text);
 }
 
 // ---- driven parameters: driver.attach and driver.detach (Epic 27, blur-radius.md) ----

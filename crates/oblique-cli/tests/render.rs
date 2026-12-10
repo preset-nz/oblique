@@ -1,0 +1,567 @@
+//! `oblique render` (Epic 29 story 8), run as the built binary on every document that has a cook
+//! dump (the six window fixtures, `render-parity`, `raster-parity`, `image-parity` and
+//! `cook-parity`). Held to:
+//!
+//! 1. **The CLI adds nothing.** Its PNG, decoded, equals `render_tree` run in this process on the
+//!    same document with the same overrides, byte for byte.
+//! 2. **Today's export, by tolerance.** The decoded PNG against `export.png` (what `convertToBlob`
+//!    made of the export's canvas) by the cook parity test's composite limits at BAKED.
+//! 3. **The colour chunks** of the PNG equal the export's.
+//! 4. **`--set` changes the picture,** and equals the same `values.set` run in memory.
+//! 5. **Refusals,** each with its exit code, a message naming the node or layer, the `.oblique`
+//!    byte for byte unchanged and no output file.
+//! 6. **The harness's write verbs keep the modifiers.**
+//! 7. **Timing**, a line per document: a sanity check, not a gate.
+//!
+//! No GPU on CI (Ubuntu): 1 to 4 and the one refusal that cooks skip with the reason printed, unless
+//! `OBLIQUE_REQUIRE_GPU=1`. Documents whose fonts are missing skip unless `OBLIQUE_REQUIRE_FONTS=1`.
+//! The other refusals fail before the handler asks for a GPU, so they run everywhere. The sidecar
+//! needs uv, which CI has.
+#![allow(dead_code)]
+
+#[path = "../../oblique-cook/tests/common/dump.rs"]
+mod dump;
+#[path = "../../oblique-cook/tests/common/handoff.rs"]
+mod handoff;
+#[path = "../../oblique-cook/tests/common/limits.rs"]
+mod limits;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Instant;
+
+use oblique_cook::sidecar::Launch;
+use oblique_cook::{Cooker, Level, Override};
+use oblique_render::render_tree;
+use serde_json::{json, Value};
+
+const BIN: &str = env!("CARGO_BIN_EXE_oblique-cli");
+
+struct Run {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn run(args: &[&str]) -> Run {
+    run_env(args, &[])
+}
+
+fn run_env(args: &[&str], env: &[(&str, &Path)]) -> Run {
+    let mut command = Command::new(BIN);
+    command.args(args);
+    for (k, v) in env {
+        command.env(k, v);
+    }
+    let out = command.output().expect("the binary runs");
+    Run {
+        code: out.status.code().expect("exited, not killed"),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cli")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn cooker() -> Cooker {
+    let launch = Launch::locate().expect("a debug build finds the repo's sidecar folder");
+    Cooker::start(&launch).expect("the sidecar starts")
+}
+
+fn fixture(name: &str) -> PathBuf {
+    dump::document(name).unwrap_or_else(|| panic!("no document {name}"))
+}
+
+fn visible_false(ids: &[String]) -> Vec<Override> {
+    ids.iter()
+        .map(|id| Override {
+            at: format!("/layers/{id}"),
+            key: "visible".into(),
+            value: json!(false),
+        })
+        .collect()
+}
+
+fn set_args(overrides: &[Override]) -> Vec<String> {
+    overrides
+        .iter()
+        .flat_map(|o| {
+            let value = o.value.to_string();
+            ["--set".to_string(), format!("{}/{}={value}", o.at, o.key)]
+        })
+        .collect()
+}
+
+/// Runs the binary on `doc`, with `sets` as `--set`s, into `out`.
+fn render(doc: &Path, out: &Path, sets: &[Override]) -> Run {
+    let sets = set_args(sets);
+    let mut args: Vec<&str> = vec!["render", doc.to_str().unwrap(), "-o", out.to_str().unwrap()];
+    args.extend(sets.iter().map(String::as_str));
+    run(&args)
+}
+
+/// The in-process render the CLI is held to: the same open (`Cooker::open` runs `values.set`) and
+/// the same `render_tree`.
+fn in_process(
+    cooker: &mut Cooker,
+    renderer: &mut oblique_render::Renderer,
+    doc: &Path,
+    sets: &[Override],
+) -> oblique_cook::Rgba8 {
+    let opened = cooker.open(doc, sets).expect("the document opens");
+    render_tree(cooker, renderer, opened.tree(), doc, Level::Baked).expect("the render works")
+}
+
+// ---------------------------------------------------------------- 1 to 3, and 7
+
+#[test]
+fn every_document_renders_as_the_in_process_render_and_within_todays_export() {
+    let Some(mut renderer) = handoff::renderer() else {
+        return;
+    };
+    let mut cooker = cooker();
+    let dir = scratch("every");
+    let (mut failures, mut ran) = (vec![], 0);
+    eprintln!(
+        "{:<16} {:>10} {:>9} {:>8} {:>9} {:>4}  {}",
+        "document", "size", "mean", ">16 (%)", "max", "", "export.png / chunks"
+    );
+    for name in dump::names() {
+        let path = fixture(&name);
+        let missing_fonts = handoff::missing_fonts(&path);
+        if !missing_fonts.is_empty() {
+            eprintln!(
+                "SKIPPED {name}: {} isn't installed",
+                missing_fonts.join(", ")
+            );
+            continue;
+        }
+        let baked = dump::load_baked(&name).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let sets = visible_false(&baked.hidden_for_missing_picture);
+        let out = dir.join(format!("{name}.png"));
+
+        let wall = Instant::now();
+        let r = render(&path, &out, &sets);
+        let wall = wall.elapsed();
+        if r.code != 0 {
+            failures.push(format!("{name}: exit {}: {}", r.code, r.stderr));
+            continue;
+        }
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "{name}: the file changed"
+        );
+        let bytes = std::fs::read(&out).unwrap();
+        let got = dump::decode_png(&bytes).unwrap();
+        assert!(
+            r.stdout.trim()
+                == format!(
+                    "wrote {} ({} \u{d7} {})",
+                    out.display(),
+                    got.width,
+                    got.height
+                ),
+            "{name}: {}",
+            r.stdout
+        );
+
+        // 1. the CLI adds nothing
+        let calls = cooker.sidecar_calls();
+        let cook = Instant::now();
+        let again = in_process(&mut cooker, &mut renderer, &path, &sets);
+        let cook = cook.elapsed();
+        if (again.width, again.height, &again.data) != (got.width, got.height, &got.data) {
+            failures.push(format!("{name}: the CLI's PNG isn't the in-process render"));
+        }
+
+        // 2. today's export, by the cook parity test's limits
+        let export = dump::decode_png(&baked.export).unwrap();
+        let Some(d) = dump::diff(&got, &export) else {
+            failures.push(format!(
+                "{name}: {}x{}, export.png {}x{}",
+                got.width, got.height, export.width, export.height
+            ));
+            continue;
+        };
+        let l = limits::composite_limit(&name, Level::Baked);
+        if d.mean > l.mean || d.over16 > l.over16 {
+            failures.push(format!(
+                "{name}: mean {:.3} (limit {}), {:.3}% over 16 (limit {}%)",
+                d.mean,
+                l.mean,
+                d.over16 * 100.0,
+                l.over16 * 100.0
+            ));
+        }
+
+        // 3. the colour chunks
+        let (mine, theirs) = (
+            dump::colour_chunks(&bytes),
+            dump::colour_chunks(&baked.export),
+        );
+        if mine != theirs {
+            failures.push(format!(
+                "{name}: colour chunks {mine:?}, the export's {theirs:?}"
+            ));
+        }
+        eprintln!(
+            "{name:<16} {:>10} {:>9.3} {:>8.3} {:>9} {:>4}  {} chunk(s) {}",
+            format!("{}x{}", got.width, got.height),
+            d.mean,
+            d.over16 * 100.0,
+            d.max,
+            "",
+            mine.len(),
+            if mine == theirs { "same" } else { "DIFFERENT" }
+        );
+        // 7. timing
+        eprintln!(
+            "{name:<16} timing: CLI {:.0} ms wall (sidecar start included); in-process cook and composite {:.0} ms, {} sidecar calls",
+            wall.as_secs_f64() * 1000.0,
+            cook.as_secs_f64() * 1000.0,
+            cooker.sidecar_calls() - calls
+        );
+        ran += 1;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(ran > 0, "nothing was rendered");
+}
+
+// ---------------------------------------------------------------- 4
+
+#[test]
+fn a_set_on_a_modifier_param_changes_the_picture_as_the_same_set_in_memory_does() {
+    let Some(mut renderer) = handoff::renderer() else {
+        return;
+    };
+    let mut cooker = cooker();
+    let dir = scratch("set");
+    let path = fixture("blur-radius");
+    let baked = dump::load_baked("blur-radius").unwrap();
+    let hide = visible_false(&baked.hidden_for_missing_picture);
+    let plain = dir.join("plain.png");
+    let blurred = dir.join("blurred.png");
+    let radius = Override {
+        at: "/layers/photo-masked/blur-masked".into(),
+        key: "params.radius".into(),
+        value: json!(6),
+    };
+    assert_eq!(render(&path, &plain, &hide).code, 0);
+    let mut sets = hide.clone();
+    sets.push(radius);
+    let r = render(&path, &blurred, &sets);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    let plain = dump::read_png(&plain).unwrap();
+    let blurred = dump::read_png(&blurred).unwrap();
+    let d = dump::diff(&plain, &blurred).unwrap();
+    assert!(d.mean > 0.05, "a different radius changed nothing: {d:?}");
+    let want = in_process(&mut cooker, &mut renderer, &path, &sets);
+    assert_eq!(
+        blurred.data, want.data,
+        "not the same as values.set in memory"
+    );
+}
+
+// ---------------------------------------------------------------- 5
+
+/// A refusal: its code, a stderr line naming `names`, the file untouched, no output.
+fn refused(args: &[&str], doc: &Path, out: &Path, code: i32, names: &[&str]) -> Run {
+    let before = std::fs::read(doc).unwrap();
+    let r = run(args);
+    assert_eq!(r.code, code, "{args:?}: {}{}", r.stdout, r.stderr);
+    for n in names {
+        assert!(r.stderr.contains(n), "{args:?}: no `{n}` in: {}", r.stderr);
+    }
+    assert_eq!(
+        std::fs::read(doc).unwrap(),
+        before,
+        "{args:?}: the file changed"
+    );
+    assert!(!out.exists(), "{args:?}: wrote {}", out.display());
+    assert!(r.stdout.is_empty(), "{args:?}: {}", r.stdout);
+    r
+}
+
+#[test]
+fn a_set_the_document_refuses_exits_1_naming_the_node_and_changes_nothing() {
+    let dir = scratch("refused");
+    let doc = fixture("levels-curve");
+    let (doc_s, out) = (doc.to_str().unwrap(), dir.join("out.png"));
+    let out_s = out.to_str().unwrap();
+    let case = |set: &str, names: &[&str]| {
+        refused(
+            &["render", doc_s, "-o", out_s, "--set", set],
+            &doc,
+            &out,
+            1,
+            names,
+        );
+    };
+    // an unknown key
+    case(
+        "/layers/photo/levels/params.nothing=1",
+        &[
+            "/layers/photo/levels/params.nothing",
+            "no value `params.nothing`",
+        ],
+    );
+    // a value of the wrong kind
+    case(
+        "/layers/photo/levels/params.gamma=abc",
+        &["/layers/photo/levels/params.gamma", "`abc` isn't a number"],
+    );
+    // a name instead of a path
+    case(
+        "Photo/levels/params.gamma=2",
+        &["no node named Photo/levels; use a path like /"],
+    );
+    // a locked layer's modifier
+    let locked = fixture("cook-parity");
+    refused(
+        &[
+            "render",
+            locked.to_str().unwrap(),
+            "-o",
+            out_s,
+            "--set",
+            "/layers/frozen/frozen-flip/enabled=false",
+        ],
+        &locked,
+        &out,
+        1,
+        &[
+            "/layers/frozen is locked",
+            "nothing ran: a --set was refused",
+        ],
+    );
+}
+
+#[test]
+fn a_command_line_that_cant_be_read_exits_2_without_starting_anything() {
+    let dir = scratch("usage");
+    let doc = fixture("levels-curve");
+    let (doc_s, out) = (doc.to_str().unwrap(), dir.join("out.png"));
+    let out_s = out.to_str().unwrap();
+    // a malformed --set
+    refused(
+        &["render", doc_s, "-o", out_s, "--set", "nonsense"],
+        &doc,
+        &out,
+        2,
+        &["nonsense"],
+    );
+    // not a PNG
+    let jpg = dir.join("x.jpg");
+    refused(
+        &["render", doc_s, "-o", jpg.to_str().unwrap()],
+        &doc,
+        &jpg,
+        2,
+        &["only PNG for now"],
+    );
+    // a folder that isn't there
+    let lost = dir.join("nowhere").join("x.png");
+    refused(
+        &["render", doc_s, "-o", lost.to_str().unwrap()],
+        &doc,
+        &lost,
+        2,
+        &["the folder", "doesn't exist"],
+    );
+    // a file that won't open
+    let gone = dir.join("not-there.oblique");
+    refused(
+        &["render", gone.to_str().unwrap(), "-o", out_s],
+        &doc,
+        &out,
+        2,
+        &["not-there.oblique"],
+    );
+    // missing -o is clap's
+    let r = run(&["render", doc_s]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(r.stderr.contains("--output"), "{}", r.stderr);
+}
+
+#[test]
+fn a_sidecar_that_isnt_there_exits_3() {
+    let dir = scratch("nosidecar");
+    let empty = dir.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let doc = fixture("levels-curve");
+    let out = dir.join("out.png");
+    let r = run_env(
+        &["render", doc.to_str().unwrap(), "-o", out.to_str().unwrap()],
+        &[("OBLIQUE_SIDECAR_DIR", &empty)],
+    );
+    assert_eq!(r.code, 3, "{}", r.stderr);
+    assert!(r.stderr.contains("the sidecar"), "{}", r.stderr);
+    assert!(!out.exists());
+    // a malformed --set is still 2 with no sidecar: it is read first
+    let r = run_env(
+        &[
+            "render",
+            doc.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+            "--set",
+            "nonsense",
+        ],
+        &[("OBLIQUE_SIDECAR_DIR", &empty)],
+    );
+    assert_eq!(r.code, 2, "{}", r.stderr);
+}
+
+#[test]
+fn a_document_whose_picture_is_gone_exits_1_naming_the_layer() {
+    if handoff::renderer().is_none() {
+        return;
+    }
+    let dir = scratch("gone");
+    let src = fixture("levels-curve");
+    let doc = dir.join("levels-curve.oblique");
+    std::fs::copy(&src, &doc).unwrap();
+    // its picture isn't copied: the layer is `photo`, "Photo" in the panel
+    let out = dir.join("out.png");
+    let r = refused(
+        &["render", doc.to_str().unwrap(), "-o", out.to_str().unwrap()],
+        &doc,
+        &out,
+        1,
+        &["\"Photo\"", "not found"],
+    );
+    assert!(!r.stderr.contains("panicked"));
+}
+
+// ---------------------------------------------------------------- 6
+
+/// `read`'s row of the node at `path`, or the JSON file's node.
+fn nodes_of(file: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+#[test]
+fn the_harnesss_write_verbs_keep_every_modifier() {
+    let dir = scratch("write");
+    let src = fixture("levels-curve");
+    let copy = dir.join("levels-curve.oblique");
+    std::fs::copy(&src, &copy).unwrap();
+    let r = run(&["set", copy.to_str().unwrap(), "/layers/photo/opacity=0.5"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+
+    let (mut before, mut after) = (nodes_of(&src), nodes_of(&copy));
+    // the one change: the layer's opacity
+    let strip = |doc: &mut Value, expect_it: bool| {
+        let mut found = false;
+        for n in doc["nodes"].as_array_mut().unwrap() {
+            if n["path"] == "/layers/photo" {
+                found = n["values"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("opacity")
+                    .is_some();
+            }
+        }
+        assert_eq!(found, expect_it);
+    };
+    strip(&mut before, true);
+    strip(&mut after, true);
+    // the original has a modifier under the layer, with values, and the copy still has them
+    let modifiers = |doc: &Value| {
+        doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["path"].as_str().unwrap().starts_with("/layers/photo/"))
+            .count()
+    };
+    assert!(modifiers(&before) >= 2);
+    assert_eq!(
+        before, after,
+        "a modifier, its values or its bindings changed"
+    );
+}
+
+// ---------------------------------------------------------------- where it is run from
+
+/// A copy of `levels-curve` and its pictures in a folder whose name has a space in it.
+fn spaced_copy(name: &str) -> PathBuf {
+    let dir = scratch(name).join("a folder with spaces");
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = fixture("levels-curve");
+    std::fs::copy(&src, dir.join("levels-curve.oblique")).unwrap();
+    let assets = dir.join("levels-curve.assets");
+    std::fs::create_dir_all(&assets).unwrap();
+    for e in std::fs::read_dir(src.with_extension("assets"))
+        .unwrap()
+        .flatten()
+    {
+        std::fs::copy(e.path(), assets.join(e.file_name())).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn a_relative_path_resolves_its_pictures_beside_the_document() {
+    let Some(mut renderer) = handoff::renderer() else {
+        return;
+    };
+    let dir = spaced_copy("relative");
+    let out = Command::new(BIN)
+        .current_dir(&dir)
+        .args(["render", "levels-curve.oblique", "-o", "out.png"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got = dump::read_png(&dir.join("out.png")).unwrap();
+    let want = in_process(
+        &mut cooker(),
+        &mut renderer,
+        &dir.join("levels-curve.oblique"),
+        &[],
+    );
+    assert_eq!(got.data, want.data);
+}
+
+#[test]
+fn just_render_passes_each_argument_as_given_from_another_folder() {
+    if handoff::renderer().is_none() {
+        return;
+    }
+    if Command::new("just").arg("--version").output().is_err() {
+        eprintln!("SKIPPED: no `just` on the PATH");
+        return;
+    }
+    let dir = spaced_copy("just");
+    let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../justfile");
+    let out = Command::new("just")
+        .current_dir(&dir)
+        .arg("--justfile")
+        .arg(&justfile)
+        .args(["render", "levels-curve.oblique", "-o", "an output.png"])
+        .args(["--set", "/layers/photo/levels/params.gamma=1.2"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("wrote an output.png (640 \u{d7} 480)"));
+    // written beside where it was run, and the document untouched
+    assert!(dir.join("an output.png").is_file());
+}

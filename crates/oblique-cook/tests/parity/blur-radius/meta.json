@@ -5,11 +5,12 @@
     "h": 480,
     "w": 1280
   },
-  "documentSha256": "70bbef25e8ec870ea470a224ab2c7ce03482df8dc92b6b5b132e5e8e2480d23c",
+  "documentSha256": "705c5e4fda7f78ced38e48208b5d6a96f08f99f1cb18f1b216cde25a24ef38e7",
   "documentSize": [
     1280,
     480
   ],
+  "export": "export.png",
   "hiddenForMissingPicture": [],
   "layers": [
     {
@@ -52,8 +53,8 @@
         "width": 640
       },
       "payloadBytes": 1536000,
-      "payloadSha256": "5363596e112253bb6362e0f7c854ac5d10b88cd80ac91ed77534ff74633e4a54",
-      "responseSha256": "93e8ef1f8ceeda5258fbea9007791befed6b41aa5b34a236f1d7afeb4b3864ba"
+      "payloadSha256": "a411a349322ec89c430b478559be7e1aca01fe223e1a1ae79fce9c23e3594e2f",
+      "responseSha256": "2784ece51e250a88c487327370cf424e7ac67277e7867384697fa02d59e7df2f"
     },
     {
       "header": {

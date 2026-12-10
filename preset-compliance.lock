@@ -6,31 +6,35 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "9133394c7d2697060e28590acdd81a127cc08342c51320633121da2800f18e9b"
+sha256 = "45f190751af26d7f4c2dc3611ada5593db6e801f77b5447d9cc92507fd4d5895"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "affbf5f3734b9469c3661c749f71583acadadd1481cd8c9ff471efb5ce6871fd"
+sha256 = "5e97f0c7d78d10abf23f4ce9b9916d1b5a4dc6638b3bb1dfc48194ac0551b771"
+
+[[inputs]]
+path = "crates/oblique-cli/Cargo.toml"
+sha256 = "41d59e9af561136f7a4038e4f21c189ec6b67e0c3125d8a08bb6cff2aed128ee"
 
 [[inputs]]
 path = "crates/oblique-cook/Cargo.toml"
-sha256 = "96eda553e54fa5959c2518b3f8efb2bad673468268c7eba0e22f27306d3369b4"
+sha256 = "e74971e2b60a91f51c60564bc4914e18a473562cbce013607d04e0028ab1b0cd"
 
 [[inputs]]
 path = "crates/oblique-image/Cargo.toml"
-sha256 = "82e5d2d22d42f306800560327f75f2664b56c69f514c3df494082b3082453ad2"
+sha256 = "f887c1fbb3832d59b8e0ff162bda22bb88f7e56b96a3bd628073bd996b0d6c79"
 
 [[inputs]]
 path = "crates/oblique-model/Cargo.toml"
-sha256 = "32254e7833aa2fd1eb24334e203860af50a8888ffb186e6b4c028f8ec3a884cd"
+sha256 = "86b99c735e96713d851c11edb3d45c21e5491a30b3fe6b716fe399f82c085153"
 
 [[inputs]]
 path = "crates/oblique-raster/Cargo.toml"
-sha256 = "55e772e21ca39b23937a38b0802c9988050cd2e8612515d30df8ced1b5488ea1"
+sha256 = "843b39169ac5241d5fdeac99d024ed6b6c249f7a82388b1c7f8d98d895843785"
 
 [[inputs]]
 path = "crates/oblique-render/Cargo.toml"
-sha256 = "f8e4cbcdc02d0b54dabd33afc807782e0f407a041e2cdbca9bc78921bf5ed395"
+sha256 = "09a7e88fc958bdd1e3d3b98c981074b5aaa9ecf122262a9649e4bc3de8ee9c0e"
 
 [[inputs]]
 path = "crates/oblique-text/Cargo.toml"
@@ -39,11 +43,11 @@ sha256 = "8b0bedd20bcf278ac1796828899a601a4365d689d13571bedd735c65686168b9"
 [[inputs]]
 path = "docs/gen/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "c19e231a1cf401832d7d4b342a564c65c86e8885f54ad4a0dd2e86ae7dd0b759"
+sha256 = "f377fbab17177ac5d50e53ad53106e14a4d9eb3177152d4d0e771d8f0ac67d74"
 
 [[inputs]]
 path = "docs/gen/Cargo.toml"
-sha256 = "2cda024490061ddeb2cc5cf37c7df6c61c1ba9a1c24bc7f4458fe36a482eb940"
+sha256 = "34840b98b8d187c490992865e78daf8f000993719857f57037f21058e57d8ff5"
 
 [[inputs]]
 path = "pnpm-lock.yaml"
@@ -66,7 +70,7 @@ sha256 = "6cc674ee3be7d66abc7f67d5dc5374f3943bfd424cfd14c49a5fec00bb0f8f32"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "1c8dc31dbb971ec1f2bb9d06839bb4358ad0a524e1a5820ea5340cce56a97687"
+sha256 = "dba86e2639402701e4c91819d2d95e5ea11f5136dc3e9e3a3dd23036901aadb9"
 
 [[packages]]
 ecosystem = "cargo"
@@ -104,6 +108,46 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "android_system_properties"
 version = "0.1.7"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "anstream"
+version = "1.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "anstyle"
+version = "1.0.14"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "anstyle-parse"
+version = "1.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "anstyle-query"
+version = "1.1.5"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "anstyle-wincon"
+version = "3.0.11"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -298,7 +342,7 @@ name = "bitflags"
 version = "1.3.2"
 source = "registry"
 declared = "MIT/Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -518,8 +562,48 @@ scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
+name = "chacha20"
+version = "0.10.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "chrono"
 version = "0.4.45"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "clap"
+version = "4.6.10"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "clap_builder"
+version = "4.6.10"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "clap_derive"
+version = "4.6.9"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "clap_lex"
+version = "1.1.2"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -530,6 +614,14 @@ name = "codespan-reporting"
 version = "0.12.0"
 source = "registry"
 declared = "Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "colorchoice"
+version = "1.0.5"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -1247,6 +1339,14 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "getrandom"
+version = "0.4.3"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "getrandom"
 version = "0.4.4"
 source = "registry"
 declared = "MIT OR Apache-2.0"
@@ -1634,6 +1734,14 @@ name = "is-wsl"
 version = "0.4.0"
 source = "registry"
 declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "is_terminal_polyfill"
+version = "1.70.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -2310,6 +2418,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "once_cell_polyfill"
+version = "1.70.2"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "open"
 version = "5.4.5"
 source = "registry"
@@ -2506,7 +2622,7 @@ name = "png"
 version = "0.17.16"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2566,14 +2682,6 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "ppv-lite86"
-version = "0.2.21"
-source = "registry"
-declared = "MIT OR Apache-2.0"
-scope = "shipped"
-
-[[packages]]
-ecosystem = "cargo"
 name = "precomputed-hash"
 version = "0.1.1"
 source = "registry"
@@ -2591,7 +2699,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "preset-docs"
-version = "0.1.1"
+version = "0.2.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2719,6 +2827,14 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "r-efi"
+version = "6.0.0"
+source = "registry"
+declared = "MIT OR Apache-2.0 OR LGPL-2.1-or-later"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "r-efi"
 version = "7.2.0"
 source = "registry"
 declared = "MIT OR Apache-2.0 OR LGPL-2.1-or-later"
@@ -2727,15 +2843,15 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rand"
-version = "0.9.5"
+version = "0.10.4"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
-name = "rand_chacha"
-version = "0.9.0"
+name = "rand"
+version = "0.10.5"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2743,7 +2859,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rand_core"
-version = "0.9.5"
+version = "0.10.1"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "shipped"
@@ -2863,7 +2979,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rhizome-core"
-version = "0.1.8"
+version = "0.2.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2871,7 +2987,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rhizome-pom"
-version = "0.1.8"
+version = "0.2.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -2879,7 +2995,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "rhizome-pom-tauri"
-version = "0.1.8"
+version = "0.2.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -3306,7 +3422,7 @@ name = "strsim"
 version = "0.11.1"
 source = "registry"
 declared = "MIT"
-scope = "build"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -3783,7 +3899,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "ulid"
-version = "1.2.1"
+version = "3.0.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -3872,6 +3988,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "utf8_iter"
 version = "1.1.0"
+source = "registry"
+declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "utf8parse"
+version = "0.2.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"

@@ -335,7 +335,7 @@ fn project() -> String {
     for n in stack {
         d.run("layer.add", &json!({ "node": n })).unwrap();
     }
-    d.tree().serialise()
+    d.tree().serialise_for(oblique_model::EXTENSION)
 }
 
 #[test]

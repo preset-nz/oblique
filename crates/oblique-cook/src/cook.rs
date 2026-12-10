@@ -126,8 +126,7 @@ impl Cooker {
     }
 
     /// Opens `path` with the live catalogue, applies `overrides` to the copy in memory as one
-    /// batch (the schema checks each value, and the whole batch applies or none of it does), and
-    /// never writes the file.
+    /// `values.set` (the whole batch applies or none of it does), and never writes the file.
     pub fn open(
         &self,
         path: &Path,
@@ -137,32 +136,15 @@ impl Cooker {
             Document::<Oblique>::open_in(self.catalogue(), FileStore, path, IdSource::sequential())
                 .map_err(|e| CookError::Document(format!("{}: {e}", path.display())))?;
         if !overrides.is_empty() {
-            // One edit: the schema checks each value (its kind, range and choices) and a
-            // refusal anywhere leaves the document as it was. Not Oblique's `values.set`, which
-            // takes layer props and transforms only, nor `modifier.set`, one change at a time.
-            doc.edit("Overrides", |tx| {
-                for o in overrides {
-                    let kind = tx
-                        .at(o.at.as_str())
-                        .ok_or_else(|| rhizome_core::Error::NotFound(o.at.clone()))?
-                        .node_type()
-                        .and_then(|t| t.spec(&o.key).map(|s| s.kind))
-                        .ok_or_else(|| rhizome_core::Error::UnknownKey {
-                            path: o.at.clone(),
-                            key: o.key.clone(),
-                        })?;
-                    let value =
-                        rhizome_core::Value::from_json(kind, &o.value).ok_or_else(|| {
-                            rhizome_core::Error::Structural(format!(
-                                "{} doesn't fit `{}` at {} (a {kind:?})",
-                                o.value, o.key, o.at
-                            ))
-                        })?;
-                    tx.set_value(o.at.as_str(), &o.key, value)?;
-                }
-                Ok(())
-            })
-            .map_err(|e| CookError::Override(e.to_string()))?;
+            // Oblique's own `values.set`: one edit, so a refusal anywhere leaves the document as it
+            // was, under the app's rules (a locked layer refuses its transform and its modifiers,
+            // a value is checked against its schema). Nothing writes around the object model.
+            let changes: Vec<Json> = overrides
+                .iter()
+                .map(|o| json!({"at": o.at, "key": o.key, "value": o.value}))
+                .collect();
+            doc.run("values.set", &json!({ "changes": changes }))
+                .map_err(|e| CookError::Override(e.to_string()))?;
         }
         Ok(doc)
     }

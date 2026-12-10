@@ -86,6 +86,13 @@ check:
     # OBLIQUE_REQUIRE_FONTS=1, which a developer's Mac sets (as it does OBLIQUE_REQUIRE_GPU) so
     # nothing skips silently there. Only the last step, compositing what was cooked, needs the GPU.
     OBLIQUE_REQUIRE_FONTS="${OBLIQUE_REQUIRE_FONTS:-$([ -z "${CI:-}" ] && echo 1)}" OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-cook --tests -- --nocapture
+    # The render command, run as the built binary on every document with a cook dump (story 8): its PNG
+    # equals the in-process render and today's export within the cook's composite limits, its colour
+    # chunks match, and every refusal exits with its code and writes nothing. The tests that cook need
+    # the GPU and the fonts like the ones above; the refusals that fail before the handler asks for a
+    # GPU (a bad --set, -o not a PNG, no sidecar) run everywhere. `just render` runs the same binary
+    # in the `render` profile, so its test builds that too.
+    OBLIQUE_REQUIRE_FONTS="${OBLIQUE_REQUIRE_FONTS:-$([ -z "${CI:-}" ] && echo 1)}" OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-cli --tests -- --nocapture
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
@@ -281,6 +288,32 @@ image-parity-doc:
 [group('dev')]
 image-parity-pictures:
     uv run crates/oblique-image/tests/make_pictures.py
+
+# Epic 29 story 8: render a document to a PNG from the terminal. Paths are the caller's, so a
+# relative one means the folder the command was typed in. `--set` changes the copy in memory only.
+# `just render piece.oblique -o frame.png --set /layers/<id>/<modifier>/params.progress=0.4`
+# Runs the `render` profile (optimised, with debug assertions, so the dev sidecar through uv is
+# found; see Cargo.toml). Find a path with `cargo run -q -p oblique-cli -- read <file>`.
+[group('dev')]
+[no-cd]
+[positional-arguments]
+render file *args:
+    cargo run -q --manifest-path "{{justfile_directory()}}/Cargo.toml" --profile render -p oblique-cli -- render "$@"
+
+# Epic 29 story 8: the render command's renders to judge by eye. For each window fixture, today's
+# export, `oblique render`'s PNG and their amplified difference side by side, and a strip of five
+# frames from a loop over --set on blur-radius's radius, written to ~/Desktop/Claude/oblique-render-cli/
+# with a README saying what to look for. Needs the sidecar (uv) and a GPU.
+# `just render-cli-parity` or `just render-cli-parity text-overflow`
+[group('eval')]
+render-cli-parity *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$HOME/Desktop/Claude/oblique-render-cli"
+    mkdir -p "$out"
+    cargo build -q -p oblique-cli --profile render
+    cargo run -q -p oblique-cli --profile render --example cli_sheet -- "$out" {{names}}
+    open "$out"
 
 # Epic 29 story 5a: the headless cook's parity renders to judge by eye. For each parity dump, today's
 # export, the crate's (cooked, then composited by the render crate) and their amplified difference

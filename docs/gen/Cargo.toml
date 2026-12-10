@@ -11,6 +11,6 @@ publish = false
 [dependencies]
 # The registry and the sidecar catalogue, without a window: the Tauri-free model crate.
 oblique-model = { path = "../../crates/oblique-model" }
-rhizome-core = "0.1.8"
-rhizome-pom = "0.1.8"
-preset-docs = { version = "0.1", features = ["rhizome"] }
+rhizome-core = "0.2.0"
+rhizome-pom = "0.2.0"
+preset-docs = { version = "0.2", features = ["rhizome"] }

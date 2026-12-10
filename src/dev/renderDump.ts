@@ -620,6 +620,10 @@ async function captureBaked(): Promise<Captured> {
     'cook/composite.rgba',
     new Uint8Array(composite.buffer, composite.byteOffset, composite.byteLength),
   );
+  // the export's own file: the call `exportPng` makes on this canvas, so the CLI's PNG can be held
+  // to it, colour chunks included (Epic 29 story 8)
+  const blob = await canvas.convertToBlob({ type: 'image/png' });
+  files.set('cook/export.png', await tauriExportDeps.blobToBytes(blob));
   let background: { w: number; h: number; file: string } | null = null;
   if (scene.background?.type === 'image') {
     const bitmap = backgroundSource.get(scene.background.sourcePath);

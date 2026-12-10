@@ -1,6 +1,6 @@
 //! Handing a cook to the render crate, and the two things a test of the cook against today's needs
 //! of this machine: a GPU and the documents' fonts. Included by the parity test and the sheet
-//! example (`#[path]`), so nothing here may use `super`. Story 8 lifts `layers_of`.
+//! example (`#[path]`), so nothing here may use `super`.
 #![allow(dead_code)]
 
 use std::path::Path;
@@ -9,28 +9,7 @@ use std::sync::Arc;
 use oblique_model::{Catalogue, Oblique};
 use rhizome_core::IdSource;
 
-use oblique_cook::Cooked;
-use oblique_render::{Bitmap, Layers, Rect, Renderer};
-
-/// The cooked layers as the compositor takes them: the ten lines story 8 lifts.
-pub fn layers_of(cooked: &Cooked) -> Layers {
-    let mut layers = Layers::new();
-    for l in &cooked.layers {
-        let bitmap = Bitmap::new(l.bitmap.width, l.bitmap.height, l.bitmap.data.clone())
-            .expect("a cooked layer is a whole bitmap");
-        let rect = l.rect.map(|r| Rect {
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
-        });
-        layers.put(&l.id, l.level, bitmap, rect);
-    }
-    layers.set_background(cooked.background.as_ref().map(|b| {
-        Bitmap::new(b.width, b.height, b.data.clone()).expect("a decoded background is whole")
-    }));
-    layers
-}
+use oblique_render::Renderer;
 
 /// A headless renderer, or `None` with the reason printed when this machine has no adapter (CI on
 /// Ubuntu). `OBLIQUE_REQUIRE_GPU=1` turns that into a failure, so the local `just check` never

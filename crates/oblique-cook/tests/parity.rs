@@ -18,6 +18,8 @@
 //! deterministic only on the same Mac (architecture.md, "Ops"), so the exact cases run on macOS only.
 
 mod common;
+#[path = "common/limits.rs"]
+mod limits;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -26,27 +28,13 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use common::dump::{self, Baked, Diff};
-use common::{cooker, layers_of, missing_fonts, renderer};
+use common::{cooker, missing_fonts, renderer};
+use limits::{composite_limit, lim, Limit};
 use oblique_cook::scene::{read_scene, Kind};
 use oblique_cook::{js_json, resolve_source_path, Cooked, Cooker, Level, Override};
 use oblique_model::{enabled_drivers_in, Oblique};
 use rhizome_pom::Document;
 use serde_json::Value;
-
-/// What a layer or a composite may differ by from today's: the mean channel difference (out of
-/// 255) and the share of pixels with a channel off by more than 16. Both on premultiplied channels:
-/// the webview's canvas holds no colour where a pixel has no alpha (`getImageData` gives 0, 0, 0)
-/// and the sidecar does (an inverted transparent pixel is white), which is not a difference anyone
-/// can see.
-#[derive(Clone, Copy)]
-struct Limit {
-    mean: f64,
-    over16: f64,
-}
-
-const fn lim(mean: f64, over16: f64) -> Limit {
-    Limit { mean, over16 }
-}
 
 /// The JPEGs of `image-parity`; every other picture there is a PNG.
 const JPEGS: &[&str] = &[
@@ -100,22 +88,6 @@ fn limit(name: &str, level: Level, layer: &str) -> Limit {
         ("text-overflow", Level::Baked) => lim(0.05, 0.0005),
         (_, Level::Baked) => lim(0.01, 0.0001),
         ("layers-left" | "text-overflow", _) => lim(0.05, 0.0005),
-        (_, _) => lim(0.5, 0.001),
-    }
-}
-
-/// The composite's limits: the layers' residue, then the render crate's own against today's
-/// compositor (`oblique-render`'s parity test: by the byte on the window fixtures, mean 0.5 and 1%
-/// on `render-parity`'s striped placeholder and rotated edges).
-fn composite_limit(name: &str, level: Level) -> Limit {
-    match (name, level) {
-        ("image-parity", _) => lim(0.5, 0.008),
-        ("raster-parity", Level::Baked) => lim(0.3, 0.005),
-        ("render-parity", Level::Baked) => lim(0.3, 0.003),
-        ("render-parity", _) => lim(0.8, 0.012),
-        ("layers-left", Level::Working) => lim(0.1, 0.002),
-        (_, Level::Baked) => lim(0.05, 0.0005),
-        ("text-overflow", _) => lim(0.05, 0.0005),
         (_, _) => lim(0.5, 0.001),
     }
 }
@@ -644,7 +616,7 @@ fn the_cooked_layers_composite_to_todays_picture() {
                     oblique_render::plan_from_file(&path)
                 }
                 .unwrap();
-                let mut layers = layers_of(&got.cooked);
+                let mut layers = oblique_render::Layers::from_cooked(&got.cooked);
                 for id in missing {
                     layers.set_source_missing(id, true);
                 }
@@ -698,6 +670,38 @@ fn the_cooked_layers_composite_to_todays_picture() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// ---------------------------------------------------------------- today's export file
+
+/// `export.png` is what `convertToBlob` made of the export's canvas, the file the render command is
+/// held to. It should be the canvas's own pixels: if WebKit's encoder changed colour, the window
+/// and the export would differ today.
+#[test]
+fn todays_export_file_holds_the_pixels_of_the_canvas_it_was_made_from() {
+    let mut rows = vec![];
+    for name in dump::names() {
+        let baked = dump::load_baked(&name).unwrap();
+        let export = dump::decode_png(&baked.export).unwrap();
+        let d = dump::diff(&export, &baked.composite)
+            .unwrap_or_else(|| panic!("{name}: export.png and composite.png differ in size"));
+        eprintln!(
+            "{name:<16} export.png against composite.png: mean {:.3}, {:.3}% over 16, max {}  {}",
+            d.mean,
+            d.over16 * 100.0,
+            d.max,
+            if d.max == 0 { "exactly" } else { "" }
+        );
+        rows.push((name, d));
+    }
+    assert!(!rows.is_empty(), "no dumps");
+    for (name, d) in rows {
+        assert!(
+            d.max <= 1,
+            "{name}: export.png moved a channel by {}",
+            d.max
+        );
+    }
 }
 
 // ---------------------------------------------------------------- the failures

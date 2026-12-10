@@ -6,7 +6,7 @@ pub mod dump;
 pub mod handoff;
 
 #[allow(unused_imports)]
-pub use handoff::{layers_of, missing_fonts, renderer};
+pub use handoff::{missing_fonts, renderer};
 
 use std::fs::File;
 use std::io::BufWriter;
