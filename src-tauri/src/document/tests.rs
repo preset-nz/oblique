@@ -436,6 +436,38 @@ fn new_replaces_the_document_and_takes_app_kits_number() {
 }
 
 #[test]
+fn a_snapshot_is_none_before_init_and_a_copy_that_later_edits_do_not_reach() {
+    assert!(DocumentHost::new().snapshot().is_none());
+
+    let (app, _heard) = app_hearing();
+    let (host, transport) = ready(&MemoryStore::default());
+    add_layer(&transport, "a");
+
+    // an Untitled document with changes: no file, unsaved
+    let untitled = host.snapshot().expect("ready");
+    assert_eq!(untitled.path, None);
+    assert!(untitled.unsaved);
+    assert_eq!(
+        untitled.tree.serialise(),
+        host.snapshot().unwrap().tree.serialise()
+    );
+
+    // saved: the file, and nothing unsaved
+    host.save(app.handle(), Path::new("/doc.oblique")).unwrap();
+    let saved = host.snapshot().unwrap();
+    assert_eq!(saved.path, Some(PathBuf::from("/doc.oblique")));
+    assert!(!saved.unsaved);
+
+    // an edit after the snapshot isn't in it, and the live document keeps it
+    add_layer(&transport, "b");
+    assert!(has_layer(&transport, "b"));
+    assert_ne!(
+        saved.tree.serialise(),
+        host.snapshot().unwrap().tree.serialise()
+    );
+}
+
+#[test]
 fn a_save_says_where_it_came_from_and_where_it_went() {
     let (app, heard) = app_hearing();
     let (host, transport) = ready(&MemoryStore::default());

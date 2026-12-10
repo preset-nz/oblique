@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -19,7 +20,7 @@ use oblique_model::{Catalogue, Op};
 use serde_json::{json, Value};
 
 use crate::frame::{encode_frame, Frame, FrameReassembler};
-use crate::CookError;
+use crate::{Cancel, CookError};
 
 /// The per-request timeout `client.ts` has (`REQUEST_TIMEOUT_MS`).
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -146,21 +147,39 @@ pub fn spawn_stderr_reader(stderr: impl Read + Send + 'static, tail: SharedTail)
     })
 }
 
+/// Whether `cancel` is set. A request looks at it before it sends anything and on every poll.
+pub(crate) fn is_cancelled(cancel: Option<&Cancel>) -> bool {
+    cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+}
+
+/// Gives the stderr drain of an exited child a moment to finish, so the tail an error carries has
+/// the last lines. Bounded ([`STDERR_SETTLE`]), never a `join`: a grandchild (`uv` runs Python) can
+/// keep the pipe open past the child's death.
+pub fn settle_stderr(drain: &JoinHandle<()>) {
+    let settle = Instant::now() + STDERR_SETTLE;
+    while !drain.is_finished() && Instant::now() < settle {
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Something that answers sidecar requests: a child of its own ([`Sidecar`]), or the app's shared
 /// one ([`crate::shared::Shared`]).
 pub trait SidecarLink {
     /// `header` is an object (`id` is set by the link). Returns the answer's header and payload;
-    /// `ok: false` is `CookError::Sidecar`, a dead child `CookError::Exited`.
+    /// `ok: false` is `CookError::Sidecar`, a dead child `CookError::Exited`. `cancel`, when set
+    /// (before the request or while it is waited on), gives `CookError::Cancelled`: nothing is
+    /// sent if it was set already, and a request in flight is abandoned.
     fn request(
         &mut self,
         header: Value,
         payload: &[u8],
         timeout: Duration,
+        cancel: Option<&Cancel>,
     ) -> Result<(Value, Vec<u8>), CookError>;
 
     /// `list_ops`: the catalogue, typed, and the whole answer header as the sidecar sent it.
     fn list_ops(&mut self) -> Result<(Catalogue, Value), CookError> {
-        let (header, _) = self.request(json!({"op": "list_ops"}), &[], REQUEST_TIMEOUT)?;
+        let (header, _) = self.request(json!({"op": "list_ops"}), &[], REQUEST_TIMEOUT, None)?;
         let ops = header.get("ops").cloned().unwrap_or(Value::Null);
         let ops: Vec<Op> = serde_json::from_value(ops)
             .map_err(|e| CookError::Protocol(format!("the op catalogue from list_ops: {e}")))?;
@@ -269,13 +288,19 @@ impl Sidecar {
 
     /// Sends `header` (an object; `id` is set here) and `payload`, and waits up to `timeout` for
     /// the answer with the same id. A frame with another id (a late answer to a request that
-    /// timed out) is dropped. `ok: false` is the sidecar's `error`, verbatim.
+    /// timed out) is dropped. `ok: false` is the sidecar's `error`, verbatim. A set `cancel` is
+    /// `CookError::Cancelled`: with the child of its own, the caller drops this client, which
+    /// kills it.
     pub fn request(
         &mut self,
         header: Value,
         payload: &[u8],
         timeout: Duration,
+        cancel: Option<&Cancel>,
     ) -> Result<(Value, Vec<u8>), CookError> {
+        if is_cancelled(cancel) {
+            return Err(CookError::Cancelled);
+        }
         let Value::Object(mut fields) = header else {
             return Err(CookError::Protocol(
                 "a request header is a JSON object".into(),
@@ -303,6 +328,9 @@ impl Sidecar {
         let deadline = Instant::now() + timeout;
         loop {
             let now = Instant::now();
+            if is_cancelled(cancel) {
+                return Err(CookError::Cancelled);
+            }
             if now >= deadline {
                 return Err(CookError::TimedOut {
                     request: what,
@@ -349,9 +377,8 @@ impl Sidecar {
             }
         };
         // The drain finishes when the pipe closes; give it a moment, not forever.
-        let settle = Instant::now() + STDERR_SETTLE;
-        while self.drain.as_ref().is_some_and(|d| !d.is_finished()) && Instant::now() < settle {
-            thread::sleep(Duration::from_millis(5));
+        if let Some(drain) = &self.drain {
+            settle_stderr(drain);
         }
         let stderr = self
             .tail
@@ -371,8 +398,9 @@ impl SidecarLink for Sidecar {
         header: Value,
         payload: &[u8],
         timeout: Duration,
+        cancel: Option<&Cancel>,
     ) -> Result<(Value, Vec<u8>), CookError> {
-        Sidecar::request(self, header, payload, timeout)
+        Sidecar::request(self, header, payload, timeout, cancel)
     }
 }
 
@@ -443,6 +471,52 @@ mod tests {
         let text = tail.text();
         assert!(text.starts_with("line 5\n"), "{text}");
         assert_eq!(text.lines().count(), STDERR_TAIL_LINES);
+    }
+
+    /// A stderr that gives `text` after `delay`, then ends.
+    struct SlowStderr {
+        delay: Duration,
+        text: Option<&'static str>,
+    }
+
+    impl Read for SlowStderr {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            thread::sleep(self.delay);
+            let Some(text) = self.text.take() else {
+                return Ok(0);
+            };
+            buf[..text.len()].copy_from_slice(text.as_bytes());
+            Ok(text.len())
+        }
+    }
+
+    #[test]
+    fn settling_lets_the_stderr_drain_finish_but_never_waits_for_ever() {
+        // a drain that is a moment behind the exit: its last line is in the tail once settled
+        let tail = SharedTail::default();
+        let drain = spawn_stderr_reader(
+            SlowStderr {
+                delay: Duration::from_millis(100),
+                text: Some("Traceback: the last words\n"),
+            },
+            Arc::clone(&tail),
+        );
+        settle_stderr(&drain);
+        assert!(drain.is_finished());
+        assert!(tail.lock().unwrap().text().contains("the last words"));
+
+        // one a grandchild holds open: bounded by STDERR_SETTLE
+        let held = spawn_stderr_reader(
+            SlowStderr {
+                delay: Duration::from_secs(3),
+                text: None,
+            },
+            SharedTail::default(),
+        );
+        let started = Instant::now();
+        settle_stderr(&held);
+        assert!(!held.is_finished());
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

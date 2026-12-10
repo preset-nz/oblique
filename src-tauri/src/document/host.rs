@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use preset_app_kit::{Document, History, NOTE_EVENT};
+use rhizome_core::Tree;
 use rhizome_pom::{Error, Host, Issue, Pom, Ran};
 use rhizome_pom_tauri::{emit, PomHost};
 use serde::Serialize;
@@ -84,6 +85,17 @@ pub struct Saved {
 
 type Hook = Box<dyn Fn() + Send + Sync>;
 
+/// The open document as it was at one moment, for work that takes longer than a lock should be
+/// held (an export's cook, which can take minutes): an owned copy of the tree, its file, and
+/// whether it had unsaved changes. All three are read in one call, so they describe the same
+/// moment; edits made after don't reach it.
+pub struct Snapshot {
+    pub tree: Tree,
+    /// The document's file; `None` for an Untitled document.
+    pub path: Option<PathBuf>,
+    pub unsaved: bool,
+}
+
 pub struct DocumentHost {
     /// Set once, when the op catalogue is in.
     pom: OnceLock<Arc<Pom<Oblique>>>,
@@ -117,6 +129,34 @@ impl DocumentHost {
     /// Whether the document exists (the op catalogue has arrived).
     pub fn is_ready(&self) -> bool {
         self.pom.get().is_some()
+    }
+
+    /// A copy of the document to work on while it stays editable: `None` until the op catalogue
+    /// has arrived. The tree is serialised under the document's lock and loaded again after it is
+    /// released (`Tree` isn't `Clone`), which costs milliseconds for a document that is a few
+    /// hundred KB of JSON, and means a long cook never holds up an edit or a drag.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        let pom = self.pom.get()?;
+        let (text, registry, path, unsaved) = pom.read(|d| {
+            (
+                d.tree().serialise(),
+                Arc::clone(d.tree().registry()),
+                d.path().map(Path::to_path_buf),
+                d.tree().is_unsaved(),
+            )
+        });
+        match Tree::load(&text, registry) {
+            Ok((tree, _report)) => Some(Snapshot {
+                tree,
+                path,
+                unsaved,
+            }),
+            Err(e) => {
+                // a tree that was just serialised should load; say so rather than hide it
+                eprintln!("[document] the snapshot didn't load: {e}");
+                None
+            }
+        }
     }
 
     /// Takes the document, attaches the change hook (`Pom::on_change` is a builder, so it must

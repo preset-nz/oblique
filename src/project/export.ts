@@ -12,6 +12,7 @@ import { cookNodeFullRes } from '@/cook/cook';
 import * as cache from '@/scene/cache';
 import { useSceneStore } from '@/scene/store';
 import type { Scene } from '@/scene/types';
+import { cancelExport, type ExportEvent, runExport } from './exportIpc';
 import { filenameOf } from './import';
 import { useProjectMetaStore } from './io';
 import {
@@ -29,8 +30,26 @@ export interface ExportCanvas {
 }
 
 /**
- * File-system + browser edges injected for tests (same pattern as
- * `ImportDeps`/`ProjectIoDeps`).
+ * What Export PNG needs from outside: the document's size, the save dialog, and the export that
+ * runs in Rust (`exportIpc.ts`). Injected for tests (same pattern as `ImportDeps`/`ProjectIoDeps`).
+ */
+export interface NativeExportDeps {
+  getScene: () => Scene;
+  pickSavePath: (suggestedName: string) => Promise<string | null>;
+  run: (path: string, onEvent: (e: ExportEvent) => void) => Promise<void>;
+  cancel: () => Promise<void>;
+}
+
+export const tauriNativeExportDeps: NativeExportDeps = {
+  getScene: () => useSceneStore.getState().scene,
+  pickSavePath: (suggestedName) => realPickSavePath(suggestedName),
+  run: (path, onEvent) => runExport({ kind: 'png', path }, onEvent),
+  cancel: cancelExport,
+};
+
+/**
+ * The webview-side render, deps for Export Proof… until the proof moves to Rust (Epic 29 story 7b):
+ * file-system + browser edges injected for tests.
  */
 export interface ExportDeps {
   getScene: () => Scene;
@@ -216,7 +235,7 @@ export interface ProgressToast {
   dismiss(): void;
 }
 
-function startProgressToast(count: number, cancelled: { current: boolean }): ProgressToast {
+function startProgressToast(count: number, onCancel: () => void): ProgressToast {
   let id: string | null = null;
   const progressToast: ProgressToast = {
     show(message) {
@@ -226,9 +245,7 @@ function startProgressToast(count: number, cancelled: { current: boolean }): Pro
         persistent: true,
         action: {
           label: 'Cancel',
-          onClick: () => {
-            cancelled.current = true;
-          },
+          onClick: onCancel,
         },
       });
     },
@@ -242,34 +259,46 @@ function startProgressToast(count: number, cancelled: { current: boolean }): Pro
   return progressToast;
 }
 
+/** One export at a time: a second ask while one runs is ignored (Rust refuses it too). */
+let exporting = false;
+
 /**
- * Full-res PNG export: `renderFullRes`, then encode and write. A failed cook
- * aborts the whole export with an error toast.
+ * File > Export PNG. Asks for the destination first (committing to a long cook before the user has
+ * confirmed reads as "nothing happened"), then the Rust side does the rest: cook through the app's
+ * sidecar, composite, encode, write. A failed cook aborts the whole export with an error toast;
+ * nothing is ever substituted at a lower resolution.
  */
 export async function exportPng(
-  deps: ExportDeps = tauriExportDeps,
+  deps: NativeExportDeps = tauriNativeExportDeps,
   onProgress?: (progress: ExportProgress) => void,
 ): Promise<void> {
+  if (exporting) return;
   const scene = deps.getScene();
   if (!hasExportableSize(scene)) return;
 
-  // Ask for the destination up front — committing to a long cook before the
-  // user has even confirmed the export reads as "nothing happened".
   const path = await deps.pickSavePath(suggestedExportName(useProjectMetaStore.getState().path));
   if (!path) return;
 
-  const cancelled = { current: false };
-  const progressToast = startProgressToast(exportableNodes(scene).length, cancelled);
+  exporting = true;
+  const progressToast = startProgressToast(exportableNodes(scene).length, () => {
+    void deps.cancel();
+  });
+  const heard = { cancelled: false };
   try {
-    const canvas = await renderFullRes(deps, onProgress, cancelled, progressToast, scene);
-    if (!canvas) return;
-
-    const blob = await canvas.convertToBlob({ type: 'image/png' });
-    const bytes = await deps.blobToBytes(blob);
-
-    await deps.writeFile(path, bytes);
+    await deps.run(path, (e) => {
+      if (e.event === 'progress') {
+        progressToast.show(`Exporting ${e.done + 1} / ${e.total} — ${e.label}`);
+        onProgress?.({ done: e.done, total: e.total });
+      } else if (e.event === 'cancelled') {
+        heard.cancelled = true;
+      }
+    });
     progressToast.dismiss();
-    notify({ message: `Exported ${filenameOf(path)}`, kind: 'success' });
+    if (heard.cancelled) {
+      notify({ message: 'Export cancelled' });
+    } else {
+      notify({ message: `Exported ${filenameOf(path)}`, kind: 'success' });
+    }
   } catch (err) {
     progressToast.dismiss();
     notify({
@@ -277,6 +306,8 @@ export async function exportPng(
       kind: 'error',
       description: err instanceof Error ? err.message : String(err),
     });
+  } finally {
+    exporting = false;
   }
 }
 
@@ -309,7 +340,9 @@ export async function exportProof(
   if (!path) return;
 
   const cancelled = { current: false };
-  const progressToast = startProgressToast(exportableNodes(scene).length, cancelled);
+  const progressToast = startProgressToast(exportableNodes(scene).length, () => {
+    cancelled.current = true;
+  });
   try {
     const work = await renderFullRes(deps, onProgress, cancelled, progressToast, scene);
     if (!work) return;

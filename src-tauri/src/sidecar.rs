@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use oblique_cook::shared::Shared;
-use oblique_cook::sidecar::{spawn_child, spawn_stderr_reader, Launch, SharedTail};
+use oblique_cook::sidecar::{settle_stderr, spawn_child, spawn_stderr_reader, Launch, SharedTail};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request as IpcRequest};
 use tauri::path::BaseDirectory;
@@ -99,13 +99,16 @@ fn supervise(app: AppHandle) {
             .expect("child spawned with piped stderr");
 
         let stderr_tail = SharedTail::default();
-        spawn_stderr_reader(stderr, Arc::clone(&stderr_tail));
+        let drain = spawn_stderr_reader(stderr, Arc::clone(&stderr_tail));
         shared.attach(stdin, stdout, Arc::clone(&stderr_tail));
 
         emit_status(&app, true, None);
 
         // Blocks until the child exits (killed externally, crashed, or quit).
         let exit_status = child.wait();
+        // Let the stderr drain take the child's last lines before `detach` hands the tail to a
+        // Rust caller's `Exited` (bounded: under uv a grandchild can hold the pipe open).
+        settle_stderr(&drain);
 
         let error = match exit_status {
             Ok(status) => {

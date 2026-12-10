@@ -1,6 +1,7 @@
 mod document;
 // For the docs crate (docs/gen, `just docs`), which builds the registry without a window.
 pub use document::{sidecar_catalogue, Catalogue, Oblique};
+mod export;
 mod fonts;
 mod menu;
 mod models;
@@ -29,6 +30,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .manage(sidecar::SidecarState::default())
+        .manage(export::ExportState::default())
         // The close guard: an unsaved document asks before the window goes (app-kit's).
         .on_window_event(preset_app_kit::on_window_event)
         .invoke_handler(tauri::generate_handler![
@@ -40,6 +42,8 @@ pub fn run() {
             text_cmd::text_outlines,
             sidecar::sidecar_send,
             sidecar::sidecar_subscribe,
+            export::export_run,
+            export::export_cancel,
             document::document_init,
             document::document_resave,
             document::document_log,

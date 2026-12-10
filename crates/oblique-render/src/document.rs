@@ -9,7 +9,7 @@
 use std::fmt;
 use std::path::Path;
 
-use oblique_cook::{CookError, Cooked, Cooker};
+use oblique_cook::{CookError, Cooked, Cooker, Progress};
 use rhizome_core::Tree;
 
 use crate::{plan_from, Bitmap, Layers, Level, Rect, RenderError, Renderer, Rgba8};
@@ -45,6 +45,13 @@ pub enum Failure {
     Render(RenderError),
 }
 
+impl Failure {
+    /// Whether the cook's cancel flag stopped it: a cancel is not a failure to report.
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Failure::Cook(e) if e.is_cancelled())
+    }
+}
+
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -70,16 +77,30 @@ impl From<RenderError> for Failure {
 
 /// Cooks `tree` at `level` and composites it: straight-alpha RGBA8 at
 /// `buffer_size(documentSize, level)`. `project` is the document's file: pictures resolve beside
-/// it, and a locked layer reads `<project>.baked/`.
+/// it, and a locked layer reads `<project>.baked/`. `None` is a document with no file yet
+/// (Untitled): a relative source is then a `SourceFailure::Unsaved`.
 pub fn render_tree(
     cooker: &mut Cooker,
     renderer: &mut Renderer,
     tree: &Tree,
-    project: &Path,
+    project: Option<&Path>,
     level: Level,
 ) -> Result<Rgba8, Failure> {
+    render_tree_with(cooker, renderer, tree, project, level, &mut |_| {})
+}
+
+/// [`render_tree`], with `on_layer` told before each visible layer's cook ([`Cooker::cook_with`]).
+/// A set cancel flag on the cooker arrives as [`Failure::is_cancelled`].
+pub fn render_tree_with(
+    cooker: &mut Cooker,
+    renderer: &mut Renderer,
+    tree: &Tree,
+    project: Option<&Path>,
+    level: Level,
+    on_layer: &mut dyn FnMut(Progress<'_>),
+) -> Result<Rgba8, Failure> {
     let plan = plan_from(tree)?;
-    let cooked = cooker.cook(tree, project, level)?;
+    let cooked = cooker.cook_with(tree, project, level, on_layer)?;
     let layers = Layers::from_cooked(&cooked);
     Ok(renderer.composite(&plan, &layers, level)?)
 }

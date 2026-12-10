@@ -14,10 +14,23 @@ rhizome-core = "0.2.0"
 rhizome-pom = "0.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Metal and WGSL only, as the bench measured (native-compositor.md).
+# Metal and WGSL, as the bench measured (native-compositor.md). Windows adds DirectX 12 below.
 wgpu = { version = "26", default-features = false, features = ["metal", "wgsl"] }
 pollster = "0.4"
 bytemuck = { version = "1", features = ["derive"] }
 # The document to a PNG: the cook (no GPU, no Tauri) and the encoder `image` already brings.
 oblique-cook = { path = "../oblique-cook" }
 png = "0.17"
+
+[target.'cfg(windows)'.dependencies]
+# Windows has no Metal: without a backend of its own `Renderer::new()` is `NoAdapter` there and
+# Export PNG fails on every install (Epic 29 story 7, decided 2026-12-11). WGSL goes through naga, so
+# the shaders are unchanged. Cargo adds this to the `metal` and `wgsl` above, which `metal` leaves
+# inert off Apple targets.
+wgpu = { version = "26", default-features = false, features = ["dx12"] }
+
+[dev-dependencies]
+# The export tests share the cook's dump readers (`#[path]`): they decode PNGs, hash the sidecar's
+# payloads, and ask the font catalogue which documents can be held to today's. Nothing ships.
+sha2 = "0.10"
+oblique-text = { path = "../oblique-text" }

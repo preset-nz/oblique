@@ -20,7 +20,9 @@ use clap::{Parser, Subcommand};
 use oblique_cook::sidecar::Launch;
 use oblique_cook::{CookError, Cooker};
 use oblique_model::{Catalogue, Oblique};
-use oblique_render::{encode_png, render_tree, Failure, Level, RenderError, Renderer};
+use oblique_render::{
+    encode_png, render_tree, write_atomically, Failure, Level, RenderError, Renderer,
+};
 use rhizome_pom::cli::{parse_sets, run_with, Doc, Io};
 use rhizome_pom::Pom;
 
@@ -173,7 +175,15 @@ fn render(
     let project = std::path::absolute(&doc.file)
         .map_err(|e| say(io, 2, &format!("{}: {e}", doc.file.display())))?;
     let image = pom
-        .read(|d| render_tree(&mut cooker, &mut renderer, d.tree(), &project, Level::Baked))
+        .read(|d| {
+            render_tree(
+                &mut cooker,
+                &mut renderer,
+                d.tree(),
+                Some(&project),
+                Level::Baked,
+            )
+        })
         .map_err(|e| {
             let machine = matches!(
                 e,
@@ -181,7 +191,8 @@ fn render(
             );
             say(io, if machine { 3 } else { 1 }, &e.to_string())
         })?;
-    write_png(output, &encode_png(&image)).map_err(|why| say(io, 2, &why))?;
+    write_atomically(output, &encode_png(&image))
+        .map_err(|e| say(io, 2, &format!("{}: {e}", output.display())))?;
     let _ = writeln!(
         io.stdout,
         "wrote {} ({} \u{d7} {})",
@@ -189,20 +200,6 @@ fn render(
         image.width,
         image.height
     );
-    Ok(())
-}
-
-/// Written beside `output` and renamed over it, so a failed or interrupted render never leaves a
-/// partial PNG.
-fn write_png(output: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut tmp = output.as_os_str().to_owned();
-    tmp.push(format!(".{}.tmp", std::process::id()));
-    let tmp = PathBuf::from(tmp);
-    let outcome = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, output));
-    if let Err(e) = outcome {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("{}: {e}", output.display()));
-    }
     Ok(())
 }
 

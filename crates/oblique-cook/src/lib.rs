@@ -10,6 +10,8 @@
 //! Not `oblique-render`, and no `wgpu`: the cook's tests run on a machine with no GPU.
 
 use std::fmt;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 
 mod cook;
@@ -23,6 +25,19 @@ pub use cook::{
 };
 pub use oblique_model::{Level, Rgba8};
 pub use oblique_raster::RasterRect;
+
+/// Where a cook is in its layers: `done` layers have been started of `total` (the plan's visible
+/// layers, not the drivers cooked on their behalf), and `label` is the one about to be cooked.
+/// `done` counts from 0.
+pub struct Progress<'a> {
+    pub done: usize,
+    pub total: usize,
+    pub label: &'a str,
+}
+
+/// A flag another thread sets to stop a cook: looked at between layers and while a sidecar
+/// request is waited on.
+pub type Cancel = Arc<AtomicBool>;
 
 /// Why a cook, or a request to the sidecar, failed. The first failure stops a run: there's no
 /// partial result and no respawn.
@@ -68,6 +83,8 @@ pub enum CookError {
     Text(String),
     /// A rasteriser refused its input.
     Raster(String),
+    /// The cook's cancel flag was set. The sidecar request in flight, if any, was abandoned.
+    Cancelled,
 }
 
 /// Why a source picture couldn't be had.
@@ -76,9 +93,19 @@ pub enum SourceFailure {
     NotFound,
     /// A `scheme://` path, which only the app reads.
     Scheme,
+    /// A relative path in a document with no file yet (Untitled), so there is no folder to be
+    /// relative to.
+    Unsaved,
     Unreadable(String),
     /// The decoder's own words.
     Decode(String),
+}
+
+impl CookError {
+    /// Whether this is the cancel flag's doing, and so not a failure to report.
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, CookError::Cancelled)
+    }
 }
 
 impl fmt::Display for CookError {
@@ -112,9 +139,18 @@ impl fmt::Display for CookError {
                 reason,
             } => match reason {
                 SourceFailure::NotFound => write!(f, "\"{label}\": {path} not found"),
+                // Create Depth Map in an Untitled document: its file is held in memory until Save
+                SourceFailure::Scheme if path.starts_with("pending://") => write!(
+                    f,
+                    "\"{label}\": this layer's file is only in memory until the document is saved: save it first"
+                ),
                 SourceFailure::Scheme => write!(
                     f,
                     "\"{label}\": {path} is a link the app resolves, which can't be read without it"
+                ),
+                SourceFailure::Unsaved => write!(
+                    f,
+                    "\"{label}\": {path} is relative to the document's folder, and the document isn't saved yet: save it first"
                 ),
                 SourceFailure::Unreadable(why) => write!(f, "\"{label}\": {path}: {why}"),
                 SourceFailure::Decode(why) => write!(f, "\"{label}\": {path}: {why}"),
@@ -125,6 +161,7 @@ impl fmt::Display for CookError {
             CookError::Layer { label, cause } => write!(f, "\"{label}\": {cause}"),
             CookError::Text(why) => f.write_str(why),
             CookError::Raster(why) => f.write_str(why),
+            CookError::Cancelled => f.write_str("cancelled"),
         }
     }
 }

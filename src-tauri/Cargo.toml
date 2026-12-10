@@ -29,6 +29,9 @@ tauri-plugin-fs = "2.5.1"
 oblique-model = { path = "../crates/oblique-model" }
 # The sidecar's process side, shared with the headless cook (Epic 29): no Tauri in it.
 oblique-cook = { path = "../crates/oblique-cook" }
+# The export's cook, compositor and PNG (Epic 29 story 7). Tauri-free; wgpu and the render crate
+# are not in the webview's path.
+oblique-render = { path = "../crates/oblique-render" }
 # The text engine, font catalogue and closest-font matcher, without Tauri (Epic 20).
 oblique-text = { path = "../crates/oblique-text" }
 # The document lives in rhizome (Epic 21), taken from crates.io.

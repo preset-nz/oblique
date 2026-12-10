@@ -163,7 +163,7 @@ fn each_reply_goes_to_whoever_asked() {
     // a Rust request gets its own answer, under an rs- id
     let (header, payload) = shared
         .clone()
-        .request(json!({"op": "echo", "ok": true}), &[1, 2, 3], SOON)
+        .request(json!({"op": "echo", "ok": true}), &[1, 2, 3], SOON, None)
         .unwrap();
     assert_eq!(header["op"], "echo");
     assert!(
@@ -189,7 +189,7 @@ fn each_reply_goes_to_whoever_asked() {
             thread::spawn(move || {
                 let payload = noise(300_000, 10 + i);
                 let (_, back) = link
-                    .request(json!({"op": "echo", "ok": true}), &payload, SOON)
+                    .request(json!({"op": "echo", "ok": true}), &payload, SOON, None)
                     .unwrap();
                 back == payload
             })
@@ -281,7 +281,7 @@ fn a_request_in_flight_when_the_child_dies_fails_with_its_exit_and_stderr() {
         ),
     );
     let mut link = shared.clone();
-    let asking = thread::spawn(move || link.request(json!({"op": "ping"}), &[], SOON));
+    let asking = thread::spawn(move || link.request(json!({"op": "ping"}), &[], SOON, None));
     let waited = Instant::now();
     while shared.pending_len() == 0 {
         assert!(waited.elapsed() < SOON, "the request never registered");
@@ -307,7 +307,7 @@ fn a_request_in_flight_when_the_child_dies_fails_with_its_exit_and_stderr() {
     let started = Instant::now();
     let err = shared
         .clone()
-        .request(json!({"op": "ping"}), &[], SOON)
+        .request(json!({"op": "ping"}), &[], SOON, None)
         .unwrap_err();
     assert!(started.elapsed() < Duration::from_secs(2));
     assert!(
@@ -323,7 +323,7 @@ fn a_request_in_flight_when_the_child_dies_fails_with_its_exit_and_stderr() {
     let _next = Running::start(&shared, &script("alive.sh", "exec cat"));
     let (header, _) = shared
         .clone()
-        .request(json!({"op": "ping", "ok": true}), &[], SOON)
+        .request(json!({"op": "ping", "ok": true}), &[], SOON, None)
         .unwrap();
     assert_eq!(header["op"], "ping");
 }
@@ -348,7 +348,7 @@ fn a_request_that_times_out_leaves_nothing_pending_and_its_late_answer_is_droppe
     let started = Instant::now();
     let err = shared
         .clone()
-        .request(json!({"op": "ping"}), &[], Duration::from_millis(300))
+        .request(json!({"op": "ping"}), &[], Duration::from_millis(300), None)
         .unwrap_err();
     assert!(started.elapsed() < Duration::from_millis(900));
     assert!(matches!(err, CookError::TimedOut { .. }), "{err:?}");
@@ -357,6 +357,79 @@ fn a_request_that_times_out_leaves_nothing_pending_and_its_late_answer_is_droppe
     // the late answer is dropped; only the webview's frame after it arrives
     assert!(webview.recv_timeout(SOON).unwrap() == after);
     assert!(webview.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+/// Story 7: Cancel on a request in flight abandons it. The entry goes, the child is left alone
+/// to finish, and its late answer is dropped by the `rs-` rule.
+#[test]
+fn a_cancel_set_mid_request_abandons_it_and_the_late_answer_is_dropped() {
+    let _g = with_children();
+    // answers the first request ("rs-1") after a second, then a webview frame
+    let late = encode_frame(&json!({"id": "rs-1", "ok": true}), &[9]);
+    let after = webview_frame(A_UUID, &[8]);
+    let path = file("late-cancel.bin", &[late, after.clone()].concat());
+    let shared = Shared::new();
+    let webview = sink(&shared);
+    let _child = Running::start(
+        &shared,
+        &script(
+            "slow-cancel.sh",
+            &format!("head -c 4 > /dev/null\nsleep 1\ncat '{path}'\nexec cat > /dev/null"),
+        ),
+    );
+    let cancel: oblique_cook::Cancel = Default::default();
+    let flag = Arc::clone(&cancel);
+    let setter = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(200));
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    let started = Instant::now();
+    let err = shared
+        .clone()
+        .request(
+            json!({"op": "ping"}),
+            &[],
+            Duration::from_secs(30),
+            Some(&cancel),
+        )
+        .unwrap_err();
+    setter.join().unwrap();
+    assert!(matches!(err, CookError::Cancelled), "{err:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(shared.pending_len(), 0);
+    // the child finishes its op; the late answer is dropped and only the webview's frame arrives
+    assert!(webview.recv_timeout(SOON).unwrap() == after);
+    assert!(webview.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+/// Story 7: a flag already set sends nothing at all, and the entry is never made.
+#[test]
+fn a_cancel_set_before_the_request_sends_nothing_over_the_shared_handle() {
+    let _g = with_children();
+    let sent = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shared-cancel-before.bin");
+    let _ = std::fs::remove_file(&sent);
+    let shared = Shared::new();
+    let child = Running::start(
+        &shared,
+        &script(
+            "cancel-before-shared.sh",
+            &format!("exec cat > '{}'", sent.display()),
+        ),
+    );
+    let cancel: oblique_cook::Cancel = Arc::new(true.into());
+    let err = shared
+        .clone()
+        .request(json!({"op": "ping"}), &[], SOON, Some(&cancel))
+        .unwrap_err();
+    assert!(matches!(err, CookError::Cancelled), "{err:?}");
+    assert_eq!(shared.pending_len(), 0);
+    drop(child);
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(std::fs::metadata(&sent).map(|m| m.len()).unwrap_or(0), 0);
 }
 
 /// Story test 6: two writers, 1 MB frames, a second: every frame the stand-in saw was whole.
@@ -400,7 +473,7 @@ fn two_writers_never_interleave_their_frames() {
     let mut asked = 0;
     while Instant::now() < until {
         let (_, back) = link
-            .request(json!({"op": "echo", "ok": true}), &big, SOON)
+            .request(json!({"op": "echo", "ok": true}), &big, SOON, None)
             .unwrap();
         assert!(back == big, "a Rust answer came back changed");
         asked += 1;
@@ -426,7 +499,7 @@ fn a_rust_request_round_trips_against_the_real_sidecar() {
     let mut link = shared.clone();
 
     let (header, payload) = link
-        .request(json!({"op": "ping"}), &[], REQUEST_TIMEOUT)
+        .request(json!({"op": "ping"}), &[], REQUEST_TIMEOUT, None)
         .unwrap();
     assert_eq!(header["ok"], true);
     assert!(header["version"].is_string(), "{header}");
@@ -449,13 +522,13 @@ fn a_rust_request_round_trips_against_the_real_sidecar() {
 
     let payload = noise(1 << 20, 7);
     let (header, back) = link
-        .request(json!({"op": "debug_echo"}), &payload, REQUEST_TIMEOUT)
+        .request(json!({"op": "debug_echo"}), &payload, REQUEST_TIMEOUT, None)
         .unwrap();
     assert_eq!(header["ok"], true);
     assert!(back == payload, "the echoed payload came back changed");
 
     let err = link
-        .request(json!({"op": "no_such_op"}), &[], REQUEST_TIMEOUT)
+        .request(json!({"op": "no_such_op"}), &[], REQUEST_TIMEOUT, None)
         .unwrap_err();
     match &err {
         CookError::Sidecar { error, .. } => assert_eq!(error, "unknown op 'no_such_op'"),
@@ -506,7 +579,7 @@ fn a_cook_over_the_shared_handle_equals_one_that_owns_its_child() {
     for (name, path, hidden) in &documents {
         let cook = |cooker: &mut Cooker| {
             let doc = cooker.open(path, &hide(hidden)).unwrap();
-            cooker.cook(doc.tree(), path, Level::Draft).unwrap()
+            cooker.cook(doc.tree(), Some(path), Level::Draft).unwrap()
         };
         let (a, b) = (cook(&mut over), cook(&mut owning));
         assert_eq!(a.layers.len(), b.layers.len(), "{name}");
@@ -606,7 +679,7 @@ fn a_cooker_and_a_webview_request_share_one_sidecar_process() {
             let doc = cooker.open(&path, &[]).unwrap();
             let mut cooks = 0;
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                cooker.cook(doc.tree(), &path, Level::Baked).unwrap();
+                cooker.cook(doc.tree(), Some(&path), Level::Baked).unwrap();
                 cooks += 1;
                 let _ = started_tx.send(());
             }

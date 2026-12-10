@@ -170,7 +170,7 @@ fn main() -> Result<(), String> {
             .collect();
         let doc = cooker.open(&path, &hide).map_err(|e| e.to_string())?;
         let cooked = cooker
-            .cook(doc.tree(), &path, Level::Baked)
+            .cook(doc.tree(), Some(&path), Level::Baked)
             .map_err(|e| e.to_string())?;
         let plan = oblique_render::plan_from(doc.tree()).map_err(|e| e.to_string())?;
         let got = renderer
