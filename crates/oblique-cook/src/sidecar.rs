@@ -3,7 +3,8 @@
 //! The process side (`Launch`, `spawn_child`, the stderr drain) is what `src-tauri`'s supervisor
 //! runs the long-lived child on, and what [`Sidecar`] runs a one-shot client on. [`Sidecar`]
 //! speaks the framed-stdio protocol ([`crate::frame`]): one request in flight at a time, each
-//! with a timeout, and no respawn. A one-shot run fails and says why.
+//! with a timeout, and no respawn. A one-shot run fails and says why. [`SidecarLink`] is what a
+//! cook speaks to a sidecar through: a `Sidecar` of its own, or the app's [`crate::shared::Shared`].
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -29,7 +30,7 @@ const STDERR_TAIL_LINES: usize = 20;
 /// since a grandchild (`uv` runs Python) can keep the pipe open past the child's death.
 const STDERR_SETTLE: Duration = Duration::from_millis(300);
 /// How often a waiting request looks at whether the child is still alive.
-const POLL_SLICE: Duration = Duration::from_millis(50);
+pub(crate) const POLL_SLICE: Duration = Duration::from_millis(50);
 /// How long a dropped client lets the sidecar leave by itself once its stdin is closed.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
 const STDOUT_CHUNK_SIZE: usize = 64 * 1024;
@@ -143,6 +144,49 @@ pub fn spawn_stderr_reader(stderr: impl Read + Send + 'static, tail: SharedTail)
                 .push(line);
         }
     })
+}
+
+/// Something that answers sidecar requests: a child of its own ([`Sidecar`]), or the app's shared
+/// one ([`crate::shared::Shared`]).
+pub trait SidecarLink {
+    /// `header` is an object (`id` is set by the link). Returns the answer's header and payload;
+    /// `ok: false` is `CookError::Sidecar`, a dead child `CookError::Exited`.
+    fn request(
+        &mut self,
+        header: Value,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<(Value, Vec<u8>), CookError>;
+
+    /// `list_ops`: the catalogue, typed, and the whole answer header as the sidecar sent it.
+    fn list_ops(&mut self) -> Result<(Catalogue, Value), CookError> {
+        let (header, _) = self.request(json!({"op": "list_ops"}), &[], REQUEST_TIMEOUT)?;
+        let ops = header.get("ops").cloned().unwrap_or(Value::Null);
+        let ops: Vec<Op> = serde_json::from_value(ops)
+            .map_err(|e| CookError::Protocol(format!("the op catalogue from list_ops: {e}")))?;
+        Ok((Catalogue(ops), header))
+    }
+}
+
+/// What a reply is as a result: its header and payload, or the sidecar's `error` (and `code`)
+/// when it answered `ok: false`. Both links call it, so neither words an error differently.
+pub(crate) fn check_reply(frame: Frame) -> Result<(Value, Vec<u8>), CookError> {
+    if frame.header.get("ok") == Some(&Value::Bool(false)) {
+        return Err(CookError::Sidecar {
+            error: frame
+                .header
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("sidecar request failed")
+                .to_string(),
+            code: frame
+                .header
+                .get("code")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        });
+    }
+    Ok((frame.header, frame.payload))
 }
 
 /// What the stdout reader thread tells the client.
@@ -270,22 +314,7 @@ impl Sidecar {
                     if frame.header.get("id").and_then(Value::as_str) != Some(id.as_str()) {
                         continue;
                     }
-                    if frame.header.get("ok") == Some(&Value::Bool(false)) {
-                        return Err(CookError::Sidecar {
-                            error: frame
-                                .header
-                                .get("error")
-                                .and_then(Value::as_str)
-                                .unwrap_or("sidecar request failed")
-                                .to_string(),
-                            code: frame
-                                .header
-                                .get("code")
-                                .and_then(Value::as_str)
-                                .map(str::to_string),
-                        });
-                    }
-                    return Ok((frame.header, frame.payload));
+                    return check_reply(frame);
                 }
                 Ok(Heard::Broken(why)) => return Err(CookError::Protocol(why)),
                 Ok(Heard::Eof) | Err(RecvTimeoutError::Disconnected) => {
@@ -305,11 +334,7 @@ impl Sidecar {
 
     /// `list_ops`: the catalogue, typed, and the whole answer header as the sidecar sent it.
     pub fn list_ops(&mut self) -> Result<(Catalogue, Value), CookError> {
-        let (header, _) = self.request(json!({"op": "list_ops"}), &[], REQUEST_TIMEOUT)?;
-        let ops = header.get("ops").cloned().unwrap_or(Value::Null);
-        let ops: Vec<Op> = serde_json::from_value(ops)
-            .map_err(|e| CookError::Protocol(format!("the op catalogue from list_ops: {e}")))?;
-        Ok((Catalogue(ops), header))
+        SidecarLink::list_ops(self)
     }
 
     /// If the child has exited (waiting up to `wait` for it to), the error that says so, with
@@ -340,6 +365,17 @@ impl Sidecar {
     }
 }
 
+impl SidecarLink for Sidecar {
+    fn request(
+        &mut self,
+        header: Value,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<(Value, Vec<u8>), CookError> {
+        Sidecar::request(self, header, payload, timeout)
+    }
+}
+
 impl Drop for Sidecar {
     fn drop(&mut self) {
         // The sidecar's loop ends at stdin's EOF.
@@ -359,7 +395,7 @@ impl Drop for Sidecar {
 
 /// The request in a line, for a timeout's message: its op, a `cook`'s modifiers and size, and
 /// the payload's size.
-fn describe_request(header: &Value, payload_len: usize) -> String {
+pub(crate) fn describe_request(header: &Value, payload_len: usize) -> String {
     let op = header.get("op").and_then(Value::as_str).unwrap_or("?");
     let mut what = format!("the {op} request");
     if let Some(modifiers) = header.get("modifiers").and_then(Value::as_array) {

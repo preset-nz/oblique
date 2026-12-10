@@ -15,6 +15,7 @@ use std::time::Duration;
 mod cook;
 pub mod frame;
 pub mod scene;
+pub mod shared;
 pub mod sidecar;
 
 pub use cook::{

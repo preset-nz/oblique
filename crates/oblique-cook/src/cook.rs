@@ -30,7 +30,7 @@ use rhizome_pom::{Document, FileStore};
 use serde_json::{json, Map, Value as Json};
 
 use crate::scene::{read_scene, Background, Driver, Kind, Layer, Mask, Modifier, Scene, TextLayer};
-use crate::sidecar::{Launch, Sidecar, REQUEST_TIMEOUT};
+use crate::sidecar::{Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
 use crate::{CookError, SourceFailure};
 
 /// How long a request may take at [`Level::Baked`], where a full-size Hatch can take a while.
@@ -83,19 +83,25 @@ pub struct Tapped<'a> {
 pub type Tap = Box<dyn FnMut(&Tapped<'_>)>;
 
 pub struct Cooker {
-    sidecar: Sidecar,
+    link: Box<dyn SidecarLink>,
     ops: Arc<Catalogue>,
     tap: Option<Tap>,
     calls: usize,
 }
 
 impl Cooker {
-    /// Spawns the sidecar and asks it for `list_ops`.
+    /// Spawns a sidecar of its own (the CLI's) and asks it for `list_ops`.
     pub fn start(launch: &Launch) -> Result<Cooker, CookError> {
-        let mut sidecar = Sidecar::spawn(launch)?;
-        let (ops, _raw) = sidecar.list_ops()?;
+        Cooker::over(Sidecar::spawn(launch)?)
+    }
+
+    /// Cooks over `link` (the app's [`crate::shared::Shared`], say) and asks it for `list_ops`.
+    /// A `Cooker` isn't `Send`; build it on the thread that uses it, with a clone of the link.
+    pub fn over(link: impl SidecarLink + 'static) -> Result<Cooker, CookError> {
+        let mut link = link;
+        let (ops, _raw) = link.list_ops()?;
         Ok(Cooker {
-            sidecar,
+            link: Box::new(link),
             ops: Arc::new(ops),
             tap: None,
             calls: 0,
@@ -719,7 +725,7 @@ impl Run<'_> {
         let started = Instant::now();
         let (_reply, out) = self
             .cooker
-            .sidecar
+            .link
             .request(header.clone(), &payload, timeout)?;
         self.cooker.calls += 1;
         if let Some(tap) = self.cooker.tap.as_mut() {
