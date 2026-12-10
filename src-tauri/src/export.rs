@@ -17,7 +17,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 
 use oblique_cook::{Cancel, Cooker};
-use oblique_render::{export_document, ExportOutput, Renderer};
+use oblique_render::{export_document, ExportOutput, ProofOptions, Renderer};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
@@ -26,18 +26,34 @@ use crate::document::DocumentHost;
 use crate::sidecar::SidecarState;
 
 /// What the webview asks for.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportRequest {
     pub kind: ExportKind,
     /// The file to write, from the save dialog.
     pub path: String,
+    /// The proof's options (the dialog's, `margin: null` for the default one); only a `proof`
+    /// export reads them.
+    #[serde(default)]
+    pub proof: Option<ProofOptions>,
+}
+
+impl ExportRequest {
+    /// What `export_document` is asked to write: refuses a proof without its options.
+    fn output(&self) -> Result<ExportOutput, String> {
+        match (self.kind, &self.proof) {
+            (ExportKind::Png, _) => Ok(ExportOutput::Png),
+            (ExportKind::Proof, Some(opts)) => Ok(ExportOutput::Proof(opts.clone())),
+            (ExportKind::Proof, None) => Err("a proof export needs its options".to_string()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum ExportKind {
     Png,
+    Proof,
 }
 
 /// What the webview hears back, in order: `Progress` before each visible layer's cook, then one of
@@ -98,6 +114,7 @@ pub async fn export_run(
     request: ExportRequest,
     on_event: Channel<ExportEvent>,
 ) -> Result<(), String> {
+    let output = request.output()?;
     let running = Running::claim(&state)?;
     let snapshot = host
         .snapshot()
@@ -105,7 +122,6 @@ pub async fn export_run(
     let cancel = Cancel::clone(&running.cancel);
     let shared = app.state::<SidecarState>().shared.clone();
     let dest = PathBuf::from(&request.path);
-    let ExportKind::Png = request.kind;
 
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         // the renderer first: with no adapter nothing is cooked
@@ -120,7 +136,7 @@ pub async fn export_run(
             &mut renderer,
             &snapshot.tree,
             snapshot.path.as_deref(),
-            &ExportOutput::Png,
+            &output,
             &dest,
             &mut |p| {
                 let _ = on_event.send(ExportEvent::Progress {
@@ -175,11 +191,40 @@ mod tests {
         let r: ExportRequest =
             serde_json::from_value(json!({"kind": "png", "path": "/tmp/a.png"})).unwrap();
         assert_eq!((r.kind, r.path.as_str()), (ExportKind::Png, "/tmp/a.png"));
+        assert!(matches!(r.output(), Ok(ExportOutput::Png)));
         // a kind this build doesn't know is refused, not guessed
         assert!(serde_json::from_value::<ExportRequest>(
             json!({"kind": "gif", "path": "/tmp/a.gif"})
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_proof_request_reads_as_the_webview_sends_it_and_refuses_what_is_not_a_proof() {
+        let r: ExportRequest = serde_json::from_value(json!({
+            "kind": "proof", "path": "/tmp/a-proof.png",
+            "proof": {"margin": null, "paper": "transparent", "marks": true, "edgeMarks": true,
+                      "bars": true, "steps": 7, "barEdge": "right"}
+        }))
+        .unwrap();
+        let Ok(ExportOutput::Proof(p)) = r.output() else {
+            panic!("a proof");
+        };
+        assert_eq!((p.margin, p.steps.get()), (None, 7));
+        assert!(p.edge_marks);
+
+        // a proof with no options, and steps the bars don't have, are refused
+        let bare: ExportRequest =
+            serde_json::from_value(json!({"kind": "proof", "path": "/tmp/p.png"})).unwrap();
+        assert_eq!(
+            bare.output().err().as_deref(),
+            Some("a proof export needs its options")
+        );
+        let four = serde_json::from_value::<ExportRequest>(json!({
+            "kind": "proof", "path": "/tmp/p.png", "proof": {"margin": null, "steps": 4}
+        }))
+        .unwrap_err();
+        assert!(four.to_string().contains("3, 5 or 7"), "{four}");
     }
 
     #[test]

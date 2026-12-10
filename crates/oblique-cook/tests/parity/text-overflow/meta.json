@@ -66,5 +66,105 @@
       "w": 1280
     }
   ],
+  "proofs": [
+    {
+      "layout": "proof-defaults.layout.json",
+      "options": {
+        "barEdge": "bottom",
+        "bars": true,
+        "edgeMarks": false,
+        "margin": 77,
+        "marks": true,
+        "paper": "white",
+        "steps": 5
+      },
+      "png": "proof-defaults.png",
+      "set": "defaults"
+    },
+    {
+      "layout": "proof-transparent.layout.json",
+      "options": {
+        "barEdge": "bottom",
+        "bars": true,
+        "edgeMarks": false,
+        "margin": 77,
+        "marks": true,
+        "paper": "transparent",
+        "steps": 5
+      },
+      "png": "proof-transparent.png",
+      "set": "transparent"
+    },
+    {
+      "layout": "proof-edge-bars-right.layout.json",
+      "options": {
+        "barEdge": "right",
+        "bars": true,
+        "edgeMarks": true,
+        "margin": 77,
+        "marks": true,
+        "paper": "white",
+        "steps": 5
+      },
+      "png": "proof-edge-bars-right.png",
+      "set": "edge-bars-right"
+    },
+    {
+      "layout": "proof-steps-3.layout.json",
+      "options": {
+        "barEdge": "bottom",
+        "bars": true,
+        "edgeMarks": false,
+        "margin": 77,
+        "marks": true,
+        "paper": "white",
+        "steps": 3
+      },
+      "png": "proof-steps-3.png",
+      "set": "steps-3"
+    },
+    {
+      "layout": "proof-steps-7.layout.json",
+      "options": {
+        "barEdge": "bottom",
+        "bars": true,
+        "edgeMarks": false,
+        "margin": 77,
+        "marks": true,
+        "paper": "white",
+        "steps": 7
+      },
+      "png": "proof-steps-7.png",
+      "set": "steps-7"
+    },
+    {
+      "layout": "proof-no-chrome.layout.json",
+      "options": {
+        "barEdge": "bottom",
+        "bars": false,
+        "edgeMarks": false,
+        "margin": 24,
+        "marks": false,
+        "paper": "white",
+        "steps": 5
+      },
+      "png": "proof-no-chrome.png",
+      "set": "no-chrome"
+    },
+    {
+      "layout": "proof-tight.layout.json",
+      "options": {
+        "barEdge": "bottom",
+        "bars": true,
+        "edgeMarks": false,
+        "margin": 6,
+        "marks": true,
+        "paper": "white",
+        "steps": 5
+      },
+      "png": "proof-tight.png",
+      "set": "tight"
+    }
+  ],
   "requests": []
 }

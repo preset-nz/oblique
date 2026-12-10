@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { ProofOptions } from './proofSheet';
 
 /**
  * The only file that `invoke`s the export commands (a sanctioned `invoke` caller beside the
@@ -8,11 +9,18 @@ import { Channel, invoke } from '@tauri-apps/api/core';
  */
 
 /** What to export. The Rust side reads it as `ExportRequest` (camelCase). */
-export interface ExportRequest {
-  kind: 'png';
-  /** The file to write, from the save dialog. */
-  path: string;
-}
+export type ExportRequest =
+  | {
+      kind: 'png';
+      /** The file to write, from the save dialog. */
+      path: string;
+    }
+  | {
+      kind: 'proof';
+      path: string;
+      /** The dialog's options; `margin: null` is the default one for the document. */
+      proof: Omit<ProofOptions, 'margin'> & { margin: number | null };
+    };
 
 /** What comes back on the channel, in order: progress, then `done` or `cancelled`. */
 export type ExportEvent =

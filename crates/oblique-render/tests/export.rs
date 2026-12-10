@@ -13,7 +13,12 @@
 //!    the same shared sidecar then exports the next document to the same bytes as before (the
 //!    abandoned request's late answer is dropped, not taken for the next one's).
 //! 4. **A failure writes nothing** and leaves an existing file as it was.
-//! 5. **Timing**, a line per document, with what the app pays on the first click: `Cooker::over`
+//! 5. **A proof is the plain export in a margin.** `Output::Proof` on `levels-curve`,
+//!    `text-overflow` and `render-parity`, for the sets recorded from today's proof (the options come
+//!    from their `meta.json`): the sheet is the recorded size, its work region is the plain export's
+//!    pixels exactly, and the whole sheet is `paint_proof` of that export. (The sheet against
+//!    today's, by set, is `tests/proof.rs`, which needs no GPU.)
+//! 6. **Timing**, a line per document, with what the app pays on the first click: `Cooker::over`
 //!    asks the sidecar for its op list.
 //!
 //! No GPU on CI (Ubuntu): these skip with the reason printed, unless `OBLIQUE_REQUIRE_GPU=1`.
@@ -36,7 +41,8 @@ use oblique_cook::shared::Shared;
 use oblique_cook::sidecar::{spawn_child, spawn_stderr_reader, Launch, SharedTail};
 use oblique_cook::{Cancel, Cooker, Level, Override};
 use oblique_render::{
-    encode_png, export_document, render_tree, ExportError, ExportOutput, Renderer,
+    encode_png, export_document, paint_proof, proof_layout, render_tree, ExportError, ExportOutput,
+    ProofOptions, Renderer,
 };
 use serde_json::json;
 
@@ -355,4 +361,95 @@ fn a_failed_cook_writes_nothing_and_leaves_an_existing_file_as_it_was() {
     let message = err.to_string();
     assert!(message.starts_with('"'), "names the layer first: {message}");
     assert_eq!(std::fs::read(&dest).unwrap(), b"an earlier export");
+}
+
+/// 5.
+#[test]
+fn a_proof_is_the_plain_export_in_a_margin() {
+    let Some(mut renderer) = handoff::renderer() else {
+        return;
+    };
+    let app = App::start();
+    let mut cooker = app.cooker();
+    let dir = scratch("proof");
+    let mut ran = 0;
+    for name in ["levels-curve", "text-overflow", "render-parity"] {
+        let path = fixture(name);
+        if !handoff::missing_fonts(&path).is_empty() {
+            eprintln!("SKIPPED {name}: a font isn't installed");
+            continue;
+        }
+        let baked = dump::load_baked(name).unwrap();
+        let sets = visible_false(&baked.hidden_for_missing_picture);
+        let plain = dir.join(format!("{name}.png"));
+        export(
+            &mut cooker,
+            &mut renderer,
+            &path,
+            &sets,
+            &plain,
+            &mut vec![],
+        )
+        .expect("exports");
+        let plain = dump::decode_png(&std::fs::read(&plain).unwrap()).unwrap();
+
+        let meta: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dump::parity_dir().join(name).join("meta.json")).unwrap(),
+        )
+        .unwrap();
+        for recorded in meta["proofs"].as_array().expect("the proofs were recorded") {
+            let set = recorded["set"].as_str().unwrap();
+            if !["defaults", "transparent", "edge-bars-right", "tight"].contains(&set) {
+                continue;
+            }
+            let opts: ProofOptions = serde_json::from_value(recorded["options"].clone()).unwrap();
+            // the dialog's null margin is the default one: the same sheet as the resolved number
+            let unresolved = ProofOptions {
+                margin: None,
+                ..opts.clone()
+            };
+            let layout = proof_layout(plain.width, plain.height, &opts).unwrap();
+            let dest = dir.join(format!("{name}-{set}.png"));
+            let mut told = Told::new();
+            let opened = cooker.open(&path, &sets).unwrap();
+            let done = export_document(
+                &mut cooker,
+                &mut renderer,
+                opened.tree(),
+                Some(&path),
+                &ExportOutput::Proof(if set == "defaults" {
+                    unresolved
+                } else {
+                    opts.clone()
+                }),
+                &dest,
+                &mut |p| told.push((p.done, p.total, p.label.to_string())),
+            )
+            .unwrap_or_else(|e| panic!("{name} {set}: {e}"));
+            let sheet = dump::decode_png(&std::fs::read(&dest).unwrap()).unwrap();
+            assert_eq!((done.width, done.height), (layout.width, layout.height));
+            assert_eq!((sheet.width, sheet.height), (layout.width, layout.height));
+            assert!(!told.is_empty(), "{name} {set}: no progress");
+
+            // the work region is the plain export, byte for byte
+            let (wx, wy) = (layout.work.x as usize, layout.work.y as usize);
+            let row = plain.width as usize * 4;
+            for y in 0..plain.height as usize {
+                let at = ((wy + y) * sheet.width as usize + wx) * 4;
+                assert_eq!(
+                    sheet.data[at..at + row],
+                    plain.data[y * row..(y + 1) * row],
+                    "{name} {set}: row {y} of the work"
+                );
+            }
+            // and the sheet is the painter's, whole
+            let want = paint_proof(&plain, &layout, &opts);
+            assert!(
+                sheet == want,
+                "{name} {set}: not paint_proof of the plain export"
+            );
+            ran += 1;
+        }
+    }
+    assert!(ran > 0, "nothing was exported");
 }

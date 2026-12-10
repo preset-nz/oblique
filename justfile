@@ -329,6 +329,21 @@ cook-parity *names:
     cargo run -q -p oblique-cook --example parity_sheet -- "$out" {{names}}
     open "$out"
 
+# Epic 29 story 7: the Rust export's renders to judge by eye. For each document with a proof dump, the
+# plain Export PNG and four Export Proof… sets as today's webview export made them, as the Rust
+# export (`export_document`, the path the menu runs) makes them, and their brightened difference, plus
+# a close-up of the top-left registration mark, written to ~/Desktop/Claude/oblique-export-rust/ with a
+# README saying what to look for. Needs the sidecar (uv), the fonts of the documents and a GPU.
+# `just export-parity` or `just export-parity text-overflow`
+[group('eval')]
+export-parity *names:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="$HOME/Desktop/Claude/oblique-export-rust"
+    mkdir -p "$out"
+    cargo run -q -p oblique-render --example export_sheet -- "$out" {{names}}
+    open "$out"
+
 # Writes the generated cook parity document again (crates/oblique-cook/tests/docs/cook-parity.oblique,
 # its pictures and the bake of its locked layer). `just check` fails when the committed one is stale.
 [group('dev')]

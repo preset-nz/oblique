@@ -13,13 +13,17 @@ use std::path::{Path, PathBuf};
 use oblique_cook::{Cooker, Progress};
 use rhizome_core::Tree;
 
-use crate::{encode_png, plan_from, render_tree_with, Failure, Level, RenderError, Renderer};
+use crate::proof::{paint_proof, proof_layout, ProofError, ProofOptions};
+use crate::{buffer_size, encode_png, plan_from, render_tree_with, Failure, Level, RenderError, Renderer};
 
 /// What to write. (`oblique_render::Output` is the plan's node output, so this is
 /// [`crate::ExportOutput`] at the crate root.)
 pub enum Output {
     /// The plain export: the composite as a PNG.
     Png,
+    /// The composite wrapped in a margin carrying registration marks and colour bars
+    /// ([`crate::proof`]). `margin: None` is the default for the document's size.
+    Proof(ProofOptions),
 }
 
 /// What was written: the picture's size in px.
@@ -34,6 +38,8 @@ pub struct Exported {
 pub enum ExportError {
     /// The cook or the composite failed, or the cook was cancelled ([`ExportError::is_cancelled`]).
     Render(Failure),
+    /// The proof sheet can't be laid out: its margin is too small for its marks or bars.
+    Proof(ProofError),
     /// The file couldn't be written: its path and the I/O error.
     Write { path: PathBuf, why: String },
 }
@@ -49,12 +55,19 @@ impl fmt::Display for ExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ExportError::Render(e) => e.fmt(f),
+            ExportError::Proof(e) => e.fmt(f),
             ExportError::Write { path, why } => write!(f, "{}: {why}", path.display()),
         }
     }
 }
 
 impl std::error::Error for ExportError {}
+
+impl From<ProofError> for ExportError {
+    fn from(e: ProofError) -> ExportError {
+        ExportError::Proof(e)
+    }
+}
 
 impl From<Failure> for ExportError {
     fn from(e: Failure) -> ExportError {
@@ -78,9 +91,21 @@ pub fn export_document(
     if plan.document_size[0] < 1.0 || plan.document_size[1] < 1.0 {
         return Err(Failure::Render(RenderError::Plan("the document has no size".into())).into());
     }
+    // a proof's layout is checked before the cook: a margin too small for its marks is known now
+    let layout = match output {
+        Output::Png => None,
+        Output::Proof(opts) => {
+            let (w, h) = buffer_size(plan.document_size, Level::Baked);
+            Some(proof_layout(w, h, opts)?)
+        }
+    };
     let image = render_tree_with(cooker, renderer, tree, project, Level::Baked, on_layer)?;
-    let (bytes, width, height) = match output {
-        Output::Png => (encode_png(&image), image.width, image.height),
+    let (bytes, width, height) = match (output, layout) {
+        (Output::Proof(opts), Some(layout)) => {
+            let sheet = paint_proof(&image, &layout, opts);
+            (encode_png(&sheet), sheet.width, sheet.height)
+        }
+        _ => (encode_png(&image), image.width, image.height),
     };
     write_atomically(dest, &bytes).map_err(|e| ExportError::Write {
         path: dest.to_path_buf(),

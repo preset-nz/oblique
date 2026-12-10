@@ -21,6 +21,9 @@ bytemuck = { version = "1", features = ["derive"] }
 # The document to a PNG: the cook (no GPU, no Tauri) and the encoder `image` already brings.
 oblique-cook = { path = "../oblique-cook" }
 png = "0.17"
+# The proof sheet's registration marks (Epic 29 story 7b): the same version, features and licence as
+# `oblique-raster`'s, which is not a dependency here (no zeno, no text).
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 
 [target.'cfg(windows)'.dependencies]
 # Windows has no Metal: without a backend of its own `Renderer::new()` is `NoAdapter` there and
