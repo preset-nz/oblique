@@ -222,6 +222,31 @@ describe('commands first', () => {
   });
 });
 
+describe('the fake host routes values.set by node, as the model does', () => {
+  it('takes a modifier value beside a layer prop, refuses text props and other nodes', async () => {
+    await setup([
+      pixel('a', { modifiers: [{ id: 'mod', type: 'blur', enabled: true, params: {} }] }),
+    ]);
+    await host.run('values.set', {
+      changes: [
+        { at: '/layers/a/mod', key: 'params.radius', value: 9 },
+        { at: '/layers/a/mod', key: 'enabled', value: false },
+        { at: '/layers/a', key: 'opacity', value: 0.5 },
+      ],
+    });
+    await settle();
+    expect(node('a')?.opacity).toBe(0.5);
+    expect(node('a')?.modifiers[0]).toMatchObject({ enabled: false, params: { radius: 9 } });
+    const refused = (key: string, at = '/layers/a') =>
+      host.run('values.set', { changes: [{ at, key, value: 1 }] });
+    await expect(refused('content')).rejects.toThrow('`content` is a text prop: use text.set');
+    await expect(refused('note', '/document/document')).rejects.toThrow(
+      "/document/document: `note` can't be set with values.set",
+    );
+    await expect(refused('opacity', '/layers/a/mod')).rejects.toThrow("isn't a modifier value");
+  });
+});
+
 describe('replace image (layer.set_source)', () => {
   const pix = (id: string) => node(id) as PixelNode | undefined;
   const vector = (id: string): VectorNode => ({

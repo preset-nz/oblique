@@ -633,8 +633,10 @@ impl ObjectModel for Oblique {
                 Ok(commit.into())
             },
         );
-        // Transform and layer props; a locked layer refuses its transform only (lock-state-machine.md). Same
-        // shape as POM's built-in `values.set`, which this replaces.
+        // Values by the node they sit on, one edit, all or nothing. A layer takes its transform and
+        // props (a locked layer refuses its transform only: lock-state-machine.md); a modifier takes
+        // `enabled` and its params under `modifier.set`'s rules. Same shape as POM's built-in
+        // `values.set`, which this replaces. Text props go through `text.set`.
         c.add(
             "values.set",
             |_| "Set Values".into(),
@@ -647,16 +649,7 @@ impl ObjectModel for Oblique {
                 };
                 let (_, commit) = d.edit(&label, |tx| {
                     for ch in &a.changes {
-                        if !TRANSFORM_AND_PROPS.contains(&ch.key.as_str()) {
-                            return Err(structural(format!("`{}` isn't on rhizome yet", ch.key)));
-                        }
-                        let at = live(tx, &ch.at)?;
-                        // compositing-only props stay writable on a locked layer
-                        // (lock-state-machine.md); only the transform is guarded
-                        if ch.key.starts_with("transform2d.") {
-                            refuse_locked(tx, at)?;
-                        }
-                        set(tx, at, &ch.key, &ch.value)?;
+                        set_by_node(tx, ch)?;
                     }
                     Ok(())
                 })?;
@@ -847,14 +840,7 @@ impl ObjectModel for Oblique {
             |d, p| {
                 let a: SetArgs = payload(p)?;
                 let label = set_label(d, &a);
-                let (_, commit) = d.edit(&label, |tx| {
-                    let (m, layer) = modifier_at(tx, &a.at)?;
-                    refuse_locked(tx, layer)?;
-                    if a.key != "enabled" && !a.key.starts_with(PARAM_PREFIX) {
-                        return Err(structural(format!("`{}` isn't a modifier value", a.key)));
-                    }
-                    set(tx, m, &a.key, &a.value)
-                })?;
+                let (_, commit) = d.edit(&label, |tx| set_modifier_value(tx, &a))?;
                 Ok(commit.into())
             },
         );
@@ -2025,6 +2011,45 @@ fn modifier_at(tx: &Edit<'_>, at: &str) -> rhizome_core::Result<(NodeId, NodeId)
         Some(l) if n.type_name().starts_with("op.") => Ok((id, l.id())),
         _ => Err(structural(format!("{at} isn't a modifier"))),
     }
+}
+
+/// One modifier value, as `modifier.set` and `values.set` take it: `enabled`, or an op param by its
+/// tree key. Refused when the modifier's layer is locked. A value past a param's max is kept
+/// (decision 53), a wrong type or one under its min is refused, by the schema.
+fn set_modifier_value(tx: &mut Edit<'_>, a: &SetArgs) -> rhizome_core::Result<()> {
+    let (m, layer) = modifier_at(tx, &a.at)?;
+    refuse_locked(tx, layer)?;
+    if a.key != "enabled" && !a.key.starts_with(PARAM_PREFIX) {
+        return Err(structural(format!("`{}` isn't a modifier value", a.key)));
+    }
+    set(tx, m, &a.key, &a.value)
+}
+
+/// One change of `values.set`, routed by the node it names.
+fn set_by_node(tx: &mut Edit<'_>, ch: &SetArgs) -> rhizome_core::Result<()> {
+    let at = live(tx, &ch.at)?;
+    if layer_at(tx, &ch.at).is_ok() {
+        if TRANSFORM_AND_PROPS.contains(&ch.key.as_str()) {
+            // compositing-only props stay writable on a locked layer (lock-state-machine.md);
+            // only the transform is guarded
+            if ch.key.starts_with("transform2d.") {
+                refuse_locked(tx, at)?;
+            }
+            return set(tx, at, &ch.key, &ch.value);
+        }
+        if TEXT_KEYS.contains(&ch.key.as_str()) {
+            return Err(structural(format!(
+                "`{}` is a text prop: use text.set",
+                ch.key
+            )));
+        }
+    } else if modifier_at(tx, &ch.at).is_ok() {
+        return set_modifier_value(tx, ch);
+    }
+    Err(structural(format!(
+        "{}: `{}` can't be set with values.set",
+        ch.at, ch.key
+    )))
 }
 
 fn modifiers_of(tx: &Edit<'_>, layer: NodeId) -> Vec<NodeId> {

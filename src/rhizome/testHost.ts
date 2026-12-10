@@ -37,6 +37,30 @@ import type {
 
 const clone = <T>(x: T): T => structuredClone(x);
 
+/** What `values.set` takes on a layer, and what it sends to `text.set` (crates/oblique-model). */
+const LAYER_KEYS = [
+  'transform2d.position',
+  'transform2d.scale',
+  'transform2d.rotation',
+  'label',
+  'visible',
+  'blendMode',
+  'opacity',
+  'output',
+];
+const TEXT_KEYS = [
+  'content',
+  'font',
+  'fontSize',
+  'tracking',
+  'kerning',
+  'lineHeight',
+  'align',
+  'fill',
+  'stroke',
+  'position',
+];
+
 const EMPTY_SCENE: Scene = {
   id: 'new',
   nodes: [],
@@ -327,11 +351,7 @@ export class FakeHost implements RhizomeBackend {
       case 'values.set':
         return this.commit('Set Values', () => {
           for (const c of p.changes as { at: string; key: string; value: unknown }[]) {
-            const row = this.at(c.at);
-            if (c.key.startsWith('transform2d.') && val(row, 'state') === 'locked') {
-              throw new Error(`${c.at} is locked`);
-            }
-            this.setValue(row, c.key, c.value);
+            this.setByNode(c.at, c.key, c.value);
           }
         });
       case 'text.set':
@@ -410,14 +430,7 @@ export class FakeHost implements RhizomeBackend {
       }
       case 'modifier.set':
         return this.commit('Set Modifier', () => {
-          const { row, layer } = this.modifier(p.at as string);
-          this.unlocked(layer);
-          const key = p.key as string;
-          if (key !== 'enabled' && !key.startsWith(PARAM_PREFIX)) {
-            throw new Error(`${key} isn't a modifier value`);
-          }
-          if (key === 'enabled' && typeof p.value !== 'boolean') throw new Error('not a bool');
-          this.setValue(row, key, p.value);
+          this.setModifierValue(p.at as string, p.key as string, p.value);
         });
       case 'mask.attach':
         return this.commit('Attach Mask', () => {
@@ -609,6 +622,38 @@ export class FakeHost implements RhizomeBackend {
   private setValue(row: Row, key: string, value: unknown): void {
     row.values = { ...row.values, [key]: value };
     if (!row.set?.includes(key)) row.set = [...(row.set ?? []), key];
+  }
+
+  /** `modifier.set`'s rules, shared with `values.set` as the model shares them. */
+  private setModifierValue(path: string, key: string, value: unknown): void {
+    const { row, layer } = this.modifier(path);
+    this.unlocked(layer);
+    if (key !== 'enabled' && !key.startsWith(PARAM_PREFIX)) {
+      throw new Error(`${key} isn't a modifier value`);
+    }
+    if (key === 'enabled' && typeof value !== 'boolean') throw new Error('not a bool');
+    this.setValue(row, key, value);
+  }
+
+  /** One change of `values.set`, routed by its node as the model routes it. */
+  private setByNode(path: string, key: string, value: unknown): void {
+    const row = this.at(path);
+    const isLayer = row.parent === 'row:layers' && ['pixel', 'vector', 'text'].includes(row.type);
+    if (isLayer) {
+      if (LAYER_KEYS.includes(key)) {
+        if (key.startsWith('transform2d.')) this.unlocked(row);
+        this.setValue(row, key, value);
+        return;
+      }
+      if (TEXT_KEYS.includes(key)) throw new Error(`\`${key}\` is a text prop: use text.set`);
+    } else if (
+      row.type.startsWith('op.') &&
+      this.rows.get(row.parent ?? '')?.parent === 'row:layers'
+    ) {
+      this.setModifierValue(path, key, value);
+      return;
+    }
+    throw new Error(`${path}: \`${key}\` can't be set with values.set`);
   }
 
   private unset(row: Row, key: string): void {
