@@ -1,6 +1,6 @@
 import { useRef } from 'react';
+import { usePointerGesture } from '@/scene/gestures';
 import { useSceneStore } from '@/scene/store';
-import { beginTransaction, endTransaction } from '@/scene/transaction';
 import { IDENTITY_TRANSFORM_2D, type SceneNode, type Transform2D } from '@/scene/types';
 import { CURSOR_FOR_HANDLE, SCALE_HANDLES } from './boxHandles';
 import {
@@ -45,6 +45,8 @@ export interface TransformBoxProps {
 export function TransformBox({ node, extent, viewScale, toDoc }: TransformBoxProps) {
   const setNodeTransform = useSceneStore((s) => s.setNodeTransform);
   const dragRef = useRef<DragState | null>(null);
+  // Closes on a release or cancel anywhere, and when the box unmounts mid-drag.
+  const beginDragGesture = usePointerGesture();
 
   const t = node.transform2d ?? IDENTITY_TRANSFORM_2D;
   const corners = boundsCorners(t, extent);
@@ -56,7 +58,6 @@ export function TransformBox({ node, extent, viewScale, toDoc }: TransformBoxPro
     e.stopPropagation();
     e.preventDefault();
     dragRef.current = drag;
-    beginTransaction();
 
     const onMove = (ev: PointerEvent) => {
       const current = dragRef.current;
@@ -69,14 +70,11 @@ export function TransformBox({ node, extent, viewScale, toDoc }: TransformBoxPro
           : applyScale(current.start, extent, current.handle, doc, snap);
       setNodeTransform(node.id, next);
     };
-    const onUp = () => {
-      dragRef.current = null;
-      endTransaction();
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    beginDragGesture(() => {
+      dragRef.current = null;
+      window.removeEventListener('pointermove', onMove);
+    });
   }
 
   const outlinePoints = corners.map((p) => `${p.x},${p.y}`).join(' ');

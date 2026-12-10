@@ -17,6 +17,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { cn } from '@/lib/utils';
 import { useCacheVersionStore } from '@/scene/cache';
 import { useEyedropperStore } from '@/scene/eyedropperState';
+import { useChangeGesture, usePointerGesture } from '@/scene/gestures';
 import { getHistogram } from '@/scene/histograms';
 import { beginTransaction, cancelTransaction, endTransaction } from '@/scene/transaction';
 import { snapToIntegerStep } from './integerStepFix';
@@ -78,12 +79,21 @@ const ModifierNumberRenderer: FieldRenderer<ModifierNumberFieldDef> = ({
   return hint ? <div title={hint}>{input}</div> : input;
 };
 
-const ModifierSliderRenderer: FieldRenderer<ModifierSliderFieldDef> = ({
+/** A component rather than the renderer itself: renderers are called as plain functions, so only a component can hold the gesture's hook. */
+function ModifierSliderField({
   field,
   value,
   disabled,
   onChange,
-}) => {
+}: {
+  field: ModifierSliderFieldDef;
+  value: unknown;
+  disabled: boolean;
+  onChange: ((next: unknown) => void) | undefined;
+}) {
+  // The native range ends on the window's pointerup or pointercancel, so a release outside the
+  // slider or a cancelled touch still ends the step, and so does unmounting mid-drag.
+  const beginSliderGesture = usePointerGesture();
   const step = field.step ?? 1;
   const numeric = typeof value === 'number' ? value : Number(value) || (field.min ?? 0);
   const wrapped = wrapIntegerAware(onChange, step, field.integerStep);
@@ -110,12 +120,12 @@ const ModifierSliderRenderer: FieldRenderer<ModifierSliderFieldDef> = ({
           step={step}
           disabled={readOnly}
           onChange={(e) => wrapped?.(Number(e.target.value))}
-          // Undo/history transaction boundary (Epic 13): a native range fires
-          // onChange continuously while dragged, so pointerdown/pointerup are
-          // this control's version of InputNumber's scrub-drag lifecycle —
-          // one drag coalesces into one undo step.
-          onPointerDown={() => beginTransaction()}
-          onPointerUp={() => endTransaction()}
+          // Undo/history transaction boundary (Epic 13): a native range fires onChange
+          // continuously while dragged, so one drag is one undo step (a primary press only: a
+          // right-click opens a menu and may never send its pointerup).
+          onPointerDown={(e) => {
+            if (e.button === 0) beginSliderGesture();
+          }}
           className="flex-1 disabled:opacity-50"
         />
         {/* Slider drag and InputNumber scrub live on the same row, sharing one value. */}
@@ -135,7 +145,14 @@ const ModifierSliderRenderer: FieldRenderer<ModifierSliderFieldDef> = ({
       </div>
     </div>
   );
-};
+}
+
+const ModifierSliderRenderer: FieldRenderer<ModifierSliderFieldDef> = ({
+  field,
+  value,
+  disabled,
+  onChange,
+}) => <ModifierSliderField field={field} value={value} disabled={disabled} onChange={onChange} />;
 
 /**
  * Enum op params render as a `ToggleGroup` segmented control rather than
@@ -260,12 +277,21 @@ function EyedropperButton({
  * `color` kind, overriding that builtin the same way the number/slider/select
  * renderers override theirs.
  */
-const ModifierColorRenderer: FieldRenderer<ModifierColorFieldDef> = ({
+function ModifierColorField({
   field,
   value,
   disabled,
   onChange,
-}) => {
+}: {
+  field: ModifierColorFieldDef;
+  value: unknown;
+  disabled: boolean;
+  onChange: ((next: unknown) => void) | undefined;
+}) {
+  // One picker session is one undo step: the gesture follows the changes, not the focus, so
+  // focusing the input holds nothing, and a missed blur (the canvas swallows the click, the
+  // field unmounts) still closes it after a pause or on unmount (`scene/gestures.ts`).
+  const gesture = useChangeGesture();
   const hex = typeof value === 'string' && value.length > 0 ? value : '#000000';
   const readOnly = disabled || !onChange;
   return (
@@ -286,14 +312,8 @@ const ModifierColorRenderer: FieldRenderer<ModifierColorFieldDef> = ({
           aria-label={field.label ?? field.id}
           value={hex}
           disabled={readOnly}
-          onChange={(e) => onChange?.(e.target.value)}
-          // Undo/history transaction boundary (Epic 13): a native colour
-          // input fires onChange continuously while the OS picker is open,
-          // so focus/blur are this control's version of the slider
-          // renderer's pointerdown/pointerup pair — one picker session
-          // coalesces into one undo step.
-          onFocus={() => beginTransaction()}
-          onBlur={() => endTransaction()}
+          onChange={(e) => gesture.change(() => onChange?.(e.target.value))}
+          onBlur={gesture.end}
           className="h-6 w-8 cursor-pointer rounded border border-neutral-700 bg-transparent disabled:cursor-not-allowed"
         />
         <EyedropperButton onChange={onChange} disabled={readOnly} />
@@ -301,7 +321,14 @@ const ModifierColorRenderer: FieldRenderer<ModifierColorFieldDef> = ({
       </div>
     </div>
   );
-};
+}
+
+const ModifierColorRenderer: FieldRenderer<ModifierColorFieldDef> = ({
+  field,
+  value,
+  disabled,
+  onChange,
+}) => <ModifierColorField field={field} value={value} disabled={disabled} onChange={onChange} />;
 
 /** The curve type ux-kit's editor hands back (it is math's `Curve`, which ux-kit doesn't re-export). */
 type Curve = Parameters<CurveEditorProps['onChange']>[0];
