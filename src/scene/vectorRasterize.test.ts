@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TextGeometry } from '@/fonts/textGeometry';
 import { rasterizeText } from './textRasterize';
 import type { TextNode, VectorPath } from './types';
-import { type PathCommand, pathCommandsFor, rasterizeVector } from './vectorRasterize';
+import {
+  flattenToFillColour,
+  type PathCommand,
+  pathCommandsFor,
+  rasterizeVector,
+} from './vectorRasterize';
 
 // `rasterizeVector` itself needs OffscreenCanvas/Path2D (browser-only), so
 // this suite covers the pure command derivation — the one place this
@@ -165,6 +170,44 @@ function recordingCanvas(): { calls: unknown[][]; install: () => void } {
     },
   };
 }
+
+describe('the fill colour lives in RGB everywhere, the shape in alpha only (triage #23)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('flattenToFillColour sets RGB white in fully transparent and partial pixels and leaves alpha', () => {
+    // Canvas read-back: transparent [0,0,0,0], a faint edge, a half edge, solid.
+    const rgba = new Uint8ClampedArray([
+      0, 0, 0, 0, 255, 254, 255, 3, 128, 128, 128, 128, 255, 255, 255, 255,
+    ]);
+    flattenToFillColour(rgba);
+    expect(Array.from(rgba)).toEqual([
+      255, 255, 255, 0, 255, 255, 255, 3, 255, 255, 255, 128, 255, 255, 255, 255,
+    ]);
+  });
+
+  it('flattenToFillColour takes another fill colour', () => {
+    const rgba = new Uint8Array([0, 0, 0, 0, 9, 9, 9, 200]);
+    flattenToFillColour(rgba, [10, 20, 30]);
+    expect(Array.from(rgba)).toEqual([10, 20, 30, 0, 10, 20, 30, 200]);
+  });
+
+  it('rasterizeVector returns white RGB where the canvas read back zeros, alpha untouched', () => {
+    const rec = recordingCanvas();
+    rec.install();
+    const out = rasterizeVector(
+      [{ closed: true, anchors: [{ point: { x: 0, y: 0 } }, { point: { x: 4, y: 0 } }] }],
+      'nonzero',
+      { x: 0, y: 0, w: 2, h: 2 },
+      2,
+      2,
+      1,
+    );
+    // the stand-in's getImageData is all zeros: RGBA (0,0,0,0) in every pixel
+    expect(Array.from(out)).toEqual([
+      255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0,
+    ]);
+  });
+});
 
 describe('rasterizeVector over a raster rect', () => {
   afterEach(() => vi.unstubAllGlobals());
