@@ -205,8 +205,12 @@ pub struct VectorRaster {
     pub factor: f64,
 }
 
-/// White fill on transparent: the alpha channel carries coverage. `output` decides image or mask
-/// interpretation later; the raster itself never changes.
+/// White fill, shape in alpha only: R, G and B are 255 in every pixel, covered or not, and the
+/// alpha channel carries coverage. Canvas 2D reads back RGB 0 behind zero alpha, which an op that
+/// pushes alpha outward (Edge Noise, triage #23) would uncover as black; here the colour is
+/// already the fill, so a grown edge stays white. Built from the pixmap's alpha, not un-premultiplied,
+/// so no edge pixel lands on 254. `output` decides image or mask interpretation later; the raster
+/// itself never changes.
 pub fn rasterize_vector(input: &VectorRaster) -> Result<Rgba8, RasterError> {
     let mut pixmap = new_pixmap(input.width, input.height)?;
     let m = factor_and_rect(input.factor, &input.rect);
@@ -226,10 +230,14 @@ pub fn rasterize_vector(input: &VectorRaster) -> Result<Rgba8, RasterError> {
             BlendMode::SourceOver,
         );
     }
+    let data = alpha_plane(&pixmap)
+        .into_iter()
+        .flat_map(|a| [255, 255, 255, a])
+        .collect();
     Ok(Rgba8 {
         width: input.width,
         height: input.height,
-        data: straight_rgba(&pixmap),
+        data,
     })
 }
 

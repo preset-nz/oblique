@@ -79,8 +79,9 @@ fn a_pixel_aligned_square_is_white_with_full_coverage_and_nothing_outside() {
         1.0,
     );
     assert_eq!(px(&img, 3, 3), [255, 255, 255, 255]);
-    assert_eq!(px(&img, 1, 3), [0, 0, 0, 0]);
-    assert_eq!(px(&img, 6, 6), [0, 0, 0, 0]);
+    // outside the shape the colour is still the fill: only alpha is zero (triage #23)
+    assert_eq!(px(&img, 1, 3), [255, 255, 255, 0]);
+    assert_eq!(px(&img, 6, 6), [255, 255, 255, 0]);
     assert_eq!(
         img.data
             .iter()
@@ -108,6 +109,20 @@ fn a_half_covered_pixel_has_half_alpha_and_straight_white_colour() {
         [255, 255, 255],
         "colour is straight, not premultiplied"
     );
+}
+
+#[test]
+fn the_fill_colour_is_in_every_pixel_and_the_shape_only_in_alpha() {
+    // a half-covered edge, a hole and plain outside: RGB is 255 at every alpha
+    let nested = vec![square(1.5, 1.0, 11.0, 11.0), square(4.0, 4.0, 8.0, 8.0)];
+    let img = vector(nested, FillRule::Evenodd, 12, 12, 1.0);
+    let alphas: std::collections::BTreeSet<u8> = img.data.chunks_exact(4).map(|p| p[3]).collect();
+    assert!(alphas.contains(&0), "has fully transparent pixels");
+    assert!(alphas.contains(&255), "has solid pixels");
+    assert!(alphas.iter().any(|&a| a != 0 && a != 255), "has an edge");
+    for p in img.data.chunks_exact(4) {
+        assert_eq!(&p[..3], &[255, 255, 255], "alpha {}", p[3]);
+    }
 }
 
 #[test]
@@ -160,7 +175,8 @@ fn an_open_path_is_filled_as_closed_and_an_empty_one_is_transparent() {
         255
     );
     let nothing = vector(vec![], FillRule::Nonzero, 4, 4, 1.0);
-    assert!(nothing.data.iter().all(|&b| b == 0));
+    // transparent, with the fill colour in RGB like every pixel outside a shape (triage 23)
+    assert!(nothing.data.chunks(4).all(|p| p == [255, 255, 255, 0]));
 }
 
 #[test]

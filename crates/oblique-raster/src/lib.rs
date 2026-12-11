@@ -4,7 +4,7 @@
 //!
 //! | today (TypeScript, Canvas 2D) | here | gives |
 //! |---|---|---|
-//! | `rasterizeVector` (`src/scene/vectorRasterize.ts`) | [`rasterize_vector`] | [`Rgba8`], white, alpha is coverage |
+//! | `rasterizeVector` (`src/scene/vectorRasterize.ts`) | [`rasterize_vector`] | [`Rgba8`], white in every pixel, alpha is coverage |
 //! | `rasterizeText` (`src/scene/textRasterize.ts`) | [`rasterize_text`] | [`Rgba8`] |
 //! | `rasterizeVectorMask` (`src/scene/maskRasterize.ts`) | [`rasterize_vector_mask`] | [`Plane`], one byte per pixel |
 //! | `rasterizePixelMask` (same file) | [`rasterize_pixel_mask`] | [`Plane`] |
