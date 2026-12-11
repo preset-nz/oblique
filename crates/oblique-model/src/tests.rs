@@ -10,7 +10,7 @@ use serde_json::{json, Value as Json};
 
 use super::{
     fit_replaced_transform, refit_attach_transform, sidecar_catalogue, Catalogue, Oblique, Op,
-    OpDriver, OpParam, Transform2D, DUPLICATE_OFFSET_PX,
+    OpDriver, OpParam, Transform2D,
 };
 
 fn param(name: &str, kind: &str, default: Json, min: Option<f64>, max: Option<f64>) -> OpParam {
@@ -2107,7 +2107,7 @@ fn masked_original(d: &mut Document<Oblique>) {
 }
 
 #[test]
-fn duplicate_copies_the_label_offset_state_modifiers_and_masks() {
+fn duplicate_copies_the_label_placement_state_modifiers_and_masks() {
     let mut d = doc();
     masked_original(&mut d);
     assert_eq!(stack(&d), ["v", "a"]);
@@ -2131,14 +2131,7 @@ fn duplicate_copies_the_label_offset_state_modifiers_and_masks() {
             Some(Value::Choice("active".into()))
         );
         let copy = placement(d, "/layers/a2");
-        near_placement(
-            copy,
-            Transform2D {
-                x: original.x + DUPLICATE_OFFSET_PX,
-                y: original.y + DUPLICATE_OFFSET_PX,
-                ..original
-            },
-        );
+        near_placement(copy, original); // in place, not offset (triage 14)
         assert_eq!(source_of(d, "/layers/a2"), "/old/a.png");
         assert_eq!(
             value(d, "/layers/a2", "sourceSize"),
@@ -2183,7 +2176,7 @@ fn duplicate_copies_the_label_offset_state_modifiers_and_masks() {
 }
 
 #[test]
-fn duplicating_a_layer_that_was_never_moved_puts_the_copy_at_the_offset() {
+fn duplicating_a_layer_that_was_never_moved_puts_the_copy_in_place() {
     let mut d = doc();
     add(&mut d, node("a", "vector")).unwrap();
     assert!(!d
@@ -2192,14 +2185,7 @@ fn duplicating_a_layer_that_was_never_moved_puts_the_copy_at_the_offset() {
         .unwrap()
         .is_set("transform2d.position"));
     duplicate(&mut d, "/layers/a", "a2", &[], &[]).unwrap();
-    near_placement(
-        placement(&d, "/layers/a2"),
-        Transform2D {
-            x: DUPLICATE_OFFSET_PX,
-            y: DUPLICATE_OFFSET_PX,
-            ..identity()
-        },
-    );
+    near_placement(placement(&d, "/layers/a2"), identity());
     assert_eq!(
         value(&d, "/layers/a2", "fillRule"),
         Some(Value::Choice("nonzero".into()))
@@ -2259,14 +2245,7 @@ fn a_duplicate_can_be_duplicated_and_stays_above_its_original() {
         value(&d, "/layers/a3", "label"),
         Some(Value::Text("Layer copy copy".into()))
     );
-    near_placement(
-        placement(&d, "/layers/a3"),
-        Transform2D {
-            x: 2.0 * DUPLICATE_OFFSET_PX,
-            y: 2.0 * DUPLICATE_OFFSET_PX,
-            ..identity()
-        },
-    );
+    near_placement(placement(&d, "/layers/a3"), identity());
 }
 
 #[test]

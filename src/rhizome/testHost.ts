@@ -10,7 +10,7 @@
  * `openFile`, `newFile` and `saveFile` play what the document host does for them, in its order
  * (status events, then `document-opened` or `document-saved`).
  */
-import { DUPLICATE_OFFSET_PX, textLabel } from '@/scene/store';
+import { textLabel } from '@/scene/store';
 import type { Scene, SceneNode } from '@/scene/types';
 import {
   firstDifference,
@@ -698,7 +698,7 @@ export class FakeHost implements RhizomeBackend {
 
   /**
    * `layer.duplicate`, from the original's rows and the ids in the payload (copyNode's rules,
-   * as Rust applies them): "<label> copy", active, offset, fresh modifier and mask ids, directly
+   * as Rust applies them): "<label> copy", active, in place, fresh modifier and mask ids, directly
    * above the original.
    */
   private duplicateLayer(
@@ -725,10 +725,7 @@ export class FakeHost implements RhizomeBackend {
     const position = (val(src, 'transform2d.position') as [number, number] | undefined) ?? [0, 0];
     const scale = (val(src, 'transform2d.scale') as [number, number] | undefined) ?? [1, 1];
     const rotation = (val(src, 'transform2d.rotation') as number | undefined) ?? 0;
-    this.setValue(copy, 'transform2d.position', [
-      position[0] + DUPLICATE_OFFSET_PX,
-      position[1] + DUPLICATE_OFFSET_PX,
-    ]);
+    this.setValue(copy, 'transform2d.position', position);
     this.setValue(copy, 'transform2d.scale', scale);
     this.setValue(copy, 'transform2d.rotation', rotation);
     const copies = mods.map((m, i) => {

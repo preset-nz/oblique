@@ -3,7 +3,7 @@ import type { ImportDeps } from '@/project/import';
 import { useProjectMetaStore } from '@/project/projectMeta';
 import { duplicateNode } from './duplicateNode';
 import * as sources from './sources';
-import { DUPLICATE_OFFSET_PX, useSceneStore } from './store';
+import { useSceneStore } from './store';
 import type { Modifier, PixelNode, SceneNode, TextNode, VectorMaskRef, VectorNode } from './types';
 
 function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
@@ -129,7 +129,7 @@ describe('store.duplicateNode', () => {
     expect(nodes().map((n) => n.id)).toEqual(['top', newId, 'a', 'bottom']);
   });
 
-  it('labels, offsets, activates and dirties the copy', () => {
+  it('labels, places in place, activates and dirties the copy', () => {
     setNodes([
       pixelNode('a', {
         state: 'locked',
@@ -142,9 +142,10 @@ describe('store.duplicateNode', () => {
     expect(copy.label).toBe('Eye copy');
     expect(copy.state).toBe('active');
     expect(copy.dirty).toEqual({ draft: true, working: true });
+    // in place, on the original's transform (triage 14), as an object of its own
     expect(copy.transform2d).toEqual({
-      x: 4 + DUPLICATE_OFFSET_PX,
-      y: 6 + DUPLICATE_OFFSET_PX,
+      x: 4,
+      y: 6,
       scaleX: 2,
       scaleY: 3,
       rotation: 0.5,
@@ -157,15 +158,16 @@ describe('store.duplicateNode', () => {
     expect(original.state).toBe('locked');
     expect(original.dirty).toEqual({ draft: false, working: false });
     expect(original.transform2d?.x).toBe(4);
+    expect(copy.transform2d).not.toBe(original.transform2d);
   });
 
-  it('offsets from identity when the original has no transform2d', () => {
+  it('sits at the identity when the original has no transform2d', () => {
     setNodes([pixelNode('a')]);
     const newId = useSceneStore.getState().duplicateNode('a');
     const copy = nodes().find((n) => n.id === newId);
     expect(copy?.transform2d).toEqual({
-      x: DUPLICATE_OFFSET_PX,
-      y: DUPLICATE_OFFSET_PX,
+      x: 0,
+      y: 0,
       scaleX: 1,
       scaleY: 1,
       rotation: 0,
@@ -244,8 +246,8 @@ describe('store.duplicateNode', () => {
     expect(copied?.space).toBe('node');
     expect(copied?.attachTransform).toEqual(attachTransform);
     expect(copied?.attachTransform).not.toBe(maskRefs()?.r1.attachTransform);
-    // The copy is offset, but its mask still reads from the same attach frame — it travels with the copy.
-    expect(copy.transform2d?.x).toBe(DUPLICATE_OFFSET_PX);
+    // The copy sits in place, and its mask reads from the same attach frame — it travels with the copy.
+    expect(copy.transform2d?.x).toBe(0);
   });
 
   it('drops a dangling maskId on the copy', () => {
@@ -289,7 +291,7 @@ describe('store.duplicateNode', () => {
     expect(copy.position).not.toBe(original.position);
     expect(copy.stroke).toEqual(original.stroke);
     expect(copy.stroke).not.toBe(original.stroke);
-    expect(copy.transform2d?.x).toBe(DUPLICATE_OFFSET_PX);
+    expect(copy.transform2d?.x).toBe(0);
   });
 
   it('keeps a null text stroke null', () => {

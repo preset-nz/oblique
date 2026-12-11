@@ -8,6 +8,7 @@ import { useActiveSelectionStore } from '@/scene/activeSelection';
 import { useBackgroundSourceStore } from '@/scene/backgroundSource';
 import { useCacheVersionStore } from '@/scene/cache';
 import { deleteNode } from '@/scene/deleteNode';
+import { duplicateNode } from '@/scene/duplicateNode';
 import { useEyedropperStore } from '@/scene/eyedropperState';
 import {
   fillRuleForMarquee,
@@ -22,13 +23,20 @@ import { useSelectionStore } from '@/scene/selection';
 import { useSceneStore } from '@/scene/store';
 import { beginNewTextAt, beginReEdit, commitActiveTextEdit } from '@/scene/textEditState';
 import { beginTransaction, endTransaction } from '@/scene/transaction';
-import { IDENTITY_TRANSFORM_2D, isTextNode, isVectorNode } from '@/scene/types';
+import {
+  IDENTITY_TRANSFORM_2D,
+  isTextNode,
+  isVectorNode,
+  type SceneNode,
+  type Transform2D,
+} from '@/scene/types';
 import { ActiveSelectionOverlay } from './ActiveSelectionOverlay';
 import { ColourSelectOverlay } from './colourSelect/ColourSelectOverlay';
 import { ColourSelectParamsPanel } from './colourSelect/ColourSelectParamsPanel';
 import { ColourSelectStatusPanel } from './colourSelect/ColourSelectStatusPanel';
 import { ColourSelectController } from './colourSelect/controller';
 import { useColourSelectStore } from './colourSelect/state';
+import { beginCopyDrag, type CopyDrag } from './copyDrag';
 import { nodeWorldBounds, type Rect, snapTargets, topmostNodeAt } from './hitTest';
 import { EllipseMarquee } from './marquees/EllipseMarquee';
 import { LassoMarquee } from './marquees/LassoMarquee';
@@ -86,6 +94,30 @@ const PEN_CLOSE_SCREEN_PX = 8;
 
 /** Screen-space movement threshold that tells a plain click (corner anchor) apart from a click-drag (smooth anchor, pen-tool.md). */
 const PEN_DRAG_SCREEN_PX = 3;
+
+/** The move-drag in flight (a ref of the Viewport: see `dragRef`). `nodeId` is null while an Alt-drag's copy is still being made. */
+interface MoveDrag {
+  nodeId: string | null;
+  startTransform: Transform2D;
+  startDoc: Point;
+  lastDoc: Point;
+  targets: SnapTargets | null;
+  startBox: Rect | null;
+  /** Set for an Alt-drag, from the press until the release. */
+  copy: CopyDrag | null;
+}
+
+function newMoveDrag(): MoveDrag {
+  return {
+    nodeId: null,
+    startTransform: IDENTITY_TRANSFORM_2D,
+    startDoc: { x: 0, y: 0 },
+    lastDoc: { x: 0, y: 0 },
+    targets: null,
+    startBox: null,
+    copy: null,
+  };
+}
 
 /**
  * Whether an Enter keydown aimed at `target` may open the text editor: focus
@@ -156,6 +188,11 @@ export function Viewport() {
   // the pointer effect: that effect re-runs on selection/tool changes, and the
   // first click's own `selectNode` would wipe a local.
   const lastClickRef = useRef<ClickRecord | null>(null);
+  // The move-drag in flight. A ref, not locals of the pointer effect, for the same reason: the
+  // effect re-runs on a selection change, and an Alt-drag selects the copy mid-drag.
+  const dragRef = useRef<MoveDrag>(newMoveDrag());
+  // A copy still being made when the window closes: its step must close with it.
+  useEffect(() => () => dragRef.current.copy?.end(), []);
 
   usePanZoom(canvasRef);
 
@@ -361,8 +398,8 @@ export function Viewport() {
       // Cmd/Ctrl pressed or released mid-move-drag re-evaluates the snap at the
       // last pointer position, so the snap lets go (or returns) immediately
       // rather than on the next pointermove (snapping.md).
-      if (dragNodeId && (e.key === 'Meta' || e.key === 'Control')) {
-        updateMoveDrag(dragLastDoc, e.metaKey || e.ctrlKey);
+      if (drag.nodeId && (e.key === 'Meta' || e.key === 'Control')) {
+        updateMoveDrag(drag.lastDoc, e.metaKey || e.ctrlKey);
       }
       if (e.code === 'Space') {
         if (!isEditableTarget) spaceHeld = true;
@@ -514,20 +551,24 @@ export function Viewport() {
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') spaceHeld = false;
-      if (dragNodeId && (e.key === 'Meta' || e.key === 'Control')) {
-        updateMoveDrag(dragLastDoc, e.metaKey || e.ctrlKey);
+      if (drag.nodeId && (e.key === 'Meta' || e.key === 'Control')) {
+        updateMoveDrag(drag.lastDoc, e.metaKey || e.ctrlKey);
       }
     };
 
-    let dragNodeId: string | null = null;
-    let dragStartTransform = IDENTITY_TRANSFORM_2D;
-    let dragStartDoc: Point = { x: 0, y: 0 };
+    const drag = dragRef.current;
     // Snapping (snapping.md): targets and the dragged node's world bounds are
-    // computed once at drag start; `dragLastDoc` is the latest pointer position
+    // computed once at drag start; `drag.lastDoc` is the latest pointer position
     // (document space) so a Cmd press/release can re-run the move without one.
-    let dragTargets: SnapTargets | null = null;
-    let dragStartBox: Rect | null = null;
-    let dragLastDoc: Point = { x: 0, y: 0 };
+
+    /** Starts moving `node` from where it is now: `drag.startDoc` is already the press point. */
+    const startMoveDrag = (node: SceneNode) => {
+      const scene = useSceneStore.getState().scene;
+      drag.nodeId = node.id;
+      drag.startTransform = node.transform2d ?? IDENTITY_TRANSFORM_2D;
+      drag.targets = snapTargets(scene, node.id);
+      drag.startBox = nodeWorldBounds(scene, node);
+    };
 
     /**
      * One move-drag step: the un-snapped proposed transform, then — unless
@@ -536,27 +577,27 @@ export function Viewport() {
      * position every time, so a snap never sticks. Publishes the guides.
      */
     const updateMoveDrag = (docPt: Point, suspendSnap: boolean) => {
-      if (!dragNodeId) return;
-      dragLastDoc = docPt;
-      let next = applyMove(dragStartTransform, {
-        x: docPt.x - dragStartDoc.x,
-        y: docPt.y - dragStartDoc.y,
+      if (!drag.nodeId) return;
+      drag.lastDoc = docPt;
+      let next = applyMove(drag.startTransform, {
+        x: docPt.x - drag.startDoc.x,
+        y: docPt.y - drag.startDoc.y,
       });
       let guides: { x?: number; y?: number } | null = null;
-      if (!suspendSnap && useSnapStore.getState().enabled && dragTargets && dragStartBox) {
+      if (!suspendSnap && useSnapStore.getState().enabled && drag.targets && drag.startBox) {
         const box = {
-          ...dragStartBox,
-          x: dragStartBox.x + (next.x - dragStartTransform.x),
-          y: dragStartBox.y + (next.y - dragStartTransform.y),
+          ...drag.startBox,
+          x: drag.startBox.x + (next.x - drag.startTransform.x),
+          y: drag.startBox.y + (next.y - drag.startTransform.y),
         };
         const tol = snapToleranceDoc(useViewTransformStore.getState().view.scale);
-        const snap = snapMove(box, dragTargets, tol);
+        const snap = snapMove(box, drag.targets, tol);
         next = { ...next, x: next.x + snap.dx, y: next.y + snap.dy };
         if (snap.guideX !== undefined || snap.guideY !== undefined) {
           guides = { x: snap.guideX, y: snap.guideY };
         }
       }
-      setNodeTransform(dragNodeId, next);
+      setNodeTransform(drag.nodeId, next);
       useSnapStore.getState().setGuides(guides);
     };
 
@@ -749,19 +790,32 @@ export function Viewport() {
         return;
       }
 
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      drag.startDoc = docPt;
+      drag.lastDoc = docPt;
+
+      // Alt-drag (triage 14): duplicate in place and drag the copy. The copy is selected when it
+      // exists; the original is neither selected nor touched.
+      if (e.altKey) {
+        drag.copy = beginCopyDrag({
+          sourceId: hit.id,
+          start: docPt,
+          duplicate: (id) => duplicateNode(id, tauriImportDeps),
+          onCopy: selectNode,
+          onBegin: (copyId) => {
+            const copy = useSceneStore.getState().scene.nodes.find((n) => n.id === copyId);
+            if (copy) startMoveDrag(copy);
+          },
+          onMove: (_copyId, to, suspendSnap) => updateMoveDrag(to, suspendSnap),
+        });
+        return;
+      }
+
       if (selection.kind !== 'node' || selection.nodeId !== hit.id) {
         selectNode(hit.id);
       }
-
-      e.preventDefault();
-      canvas.setPointerCapture(e.pointerId);
-      dragNodeId = hit.id;
-      dragStartTransform = hit.transform2d ?? IDENTITY_TRANSFORM_2D;
-      dragStartDoc = docPt;
-      dragLastDoc = docPt;
-      const scene = useSceneStore.getState().scene;
-      dragTargets = snapTargets(scene, hit.id);
-      dragStartBox = nodeWorldBounds(scene, hit);
+      startMoveDrag(hit);
       beginTransaction();
     };
 
@@ -837,8 +891,12 @@ export function Viewport() {
         return;
       }
 
-      if (!dragNodeId) return;
-      updateMoveDrag(toDoc(e.clientX, e.clientY), e.metaKey || e.ctrlKey);
+      if (drag.copy) {
+        // an Alt-drag: the copy catches up if it is still being made
+        drag.copy.move(toDoc(e.clientX, e.clientY), e.metaKey || e.ctrlKey);
+      } else if (drag.nodeId) {
+        updateMoveDrag(toDoc(e.clientX, e.clientY), e.metaKey || e.ctrlKey);
+      }
     };
 
     const endDrag = (e: PointerEvent) => {
@@ -917,13 +975,18 @@ export function Viewport() {
         return;
       }
 
-      if (!dragNodeId) return;
+      if (!drag.nodeId && !drag.copy) return;
       canvas.releasePointerCapture(e.pointerId);
-      dragNodeId = null;
-      dragTargets = null;
-      dragStartBox = null;
+      const copy = drag.copy;
+      const plain = drag.nodeId !== null && !copy;
+      drag.nodeId = null;
+      drag.targets = null;
+      drag.startBox = null;
+      drag.copy = null;
       useSnapStore.getState().setGuides(null);
-      endTransaction();
+      // an Alt-drag's step closes with its copy (copyDrag.ts); a plain drag's closes here
+      if (copy) copy.end();
+      else if (plain) endTransaction();
     };
 
     window.addEventListener('keydown', onKeyDown);

@@ -7,7 +7,7 @@ import * as cache from '@/scene/cache';
 import { deleteNode } from '@/scene/deleteNode';
 import { type HistoryRehydrateDeps, restoreScene } from '@/scene/restore';
 import * as sources from '@/scene/sources';
-import { DUPLICATE_OFFSET_PX, useSceneStore } from '@/scene/store';
+import { useSceneStore } from '@/scene/store';
 import { beginNewTextAt, commitActiveTextEdit, useTextEditStore } from '@/scene/textEditState';
 import * as transaction from '@/scene/transaction';
 import type {
@@ -618,6 +618,35 @@ describe('gestures and undo', () => {
     expect(node('a')?.transform2d).toBeUndefined(); // the whole drag, one step
     await redo();
     expect(node('a')?.transform2d).toEqual(T(3));
+  });
+
+  it('a duplicate and the drag of its copy inside one gesture are one undo step (Alt-drag)', async () => {
+    await setup([pixel('a')]);
+    transaction.beginTransaction();
+    const id = state().duplicateNode('a') as string;
+    for (const x of [1, 2, 5]) {
+      state().setNodeTransform(id, T(x));
+      await settle();
+    }
+    transaction.endTransaction();
+    await settle();
+    expect(host.trace.filter((t) => t.startsWith('begin') || t.startsWith('end'))).toEqual([
+      'begin:Edit',
+      'end:1',
+    ]);
+    expect(host.runs[0].id).toBe('layer.duplicate');
+    expect(host.runs.slice(1).every((r) => r.id === 'values.set')).toBe(true);
+    expect(node(id)?.transform2d).toEqual(T(5));
+    expect(node('a')?.transform2d).toBeUndefined(); // the original stayed put
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+
+    await undo(); // the copy and its drag, together
+    expect(state().scene.nodes.map((n) => n.id)).toEqual(['a']);
+    expect(node('a')?.transform2d).toBeUndefined();
+    await redo();
+    expect(state().scene.nodes.map((n) => n.id)).toEqual([id, 'a']);
+    expect(node(id)?.transform2d).toEqual(T(5));
+    await expect(rhizome.reconcile()).resolves.toBe('same');
   });
 
   it('Rust steps the history behind the webview: the store follows from history-stepped alone', async () => {
@@ -1238,11 +1267,11 @@ describe('layer edits: duplicate (layer.duplicate)', () => {
     await settle();
     await expect(rhizome.reconcile()).resolves.toBe('same');
     expect(host.messages.filter((m) => m.startsWith('reconcile:'))).toEqual([]);
-    // directly above the original, offset, active, a fresh ref carrying the original's values
+    // directly above the original, in place, active, a fresh ref carrying the original's values
     expect(state().scene.nodes.map((n) => n.id)).toEqual(['v', id, 'm', 'z']);
     expect(node(id)?.transform2d).toEqual({
-      x: 100 + DUPLICATE_OFFSET_PX,
-      y: 40 + DUPLICATE_OFFSET_PX,
+      x: 100,
+      y: 40,
       scaleX: -1,
       scaleY: 1,
       rotation: 0.3,
@@ -1266,15 +1295,15 @@ describe('layer edits: duplicate (layer.duplicate)', () => {
     await expect(rhizome.reconcile()).resolves.toBe('same');
   });
 
-  it('a locked layer is copied active, and a layer never moved is copied at the offset', async () => {
+  it('a locked layer is copied active, and a layer never moved is copied at the origin', async () => {
     await setup([pixel('a', { state: 'locked' })]);
     const id = state().duplicateNode('a') as string;
     await settle();
     expect(node(id)?.state).toBe('active');
     expect(node('a')?.state).toBe('locked');
     expect(node(id)?.transform2d).toEqual({
-      x: DUPLICATE_OFFSET_PX,
-      y: DUPLICATE_OFFSET_PX,
+      x: 0,
+      y: 0,
       scaleX: 1,
       scaleY: 1,
       rotation: 0,
