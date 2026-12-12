@@ -1,11 +1,11 @@
 # Oblique — Claude instructions
 
-Local-first image editor built around a modifier stack. Tauri 2 + React 19 + TypeScript + Tailwind v4 + @preset.nz/ux-kit (Base UI, Phosphor) + Zustand; Python sidecar (uv, NumPy + Pillow) for image ops.
+Local-first image editor built around a modifier stack. Tauri 2 + React 19 + TypeScript + Tailwind v4 + @preset.nz/ux-kit (Base UI, Phosphor) + Zustand. Python sidecar (uv, NumPy + Pillow) for the pixel maths of ops. Rust (`crates/`) owns the document, image decode (`oblique-image`), vector and text raster, the headless cook and `oblique render`, and the `wgpu` compositor that is replacing Canvas 2D (Epic 29). A question about how pixels get made is answered from `architecture.md`, not from the summary here.
 
 ## Where the truth lives
 
 - **Design & plans:** `~/rhizomatic-preset/guidance/projects/oblique/` — NOT in this repo.
-  - `design/architecture.md` — locked decisions (Canvas 2D compositor, sidecar frame protocol, backend-tagged ops, dirty rules, no DB). Read it before implementing anything; follow them, and raise one that looks wrong rather than working around it (leans, not law: `~/.claude/CLAUDE.md`).
+  - `design/architecture.md` — which language owns what, the crates table and the locked decisions (compositor, sidecar frame protocol, backend-tagged ops, dirty rules, no DB). Read it, and the decisions in the project README, before answering a design question ("what if Oblique could…") or implementing anything; follow them, and raise one that looks wrong rather than working around it (leans, not law: `~/.claude/CLAUDE.md`).
   - `features/NN-*/` — epics and feature stories. Work is story-driven: implement exactly one story's scope against its acceptance criteria.
 
 ## Workflow
