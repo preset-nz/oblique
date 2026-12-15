@@ -1,4 +1,4 @@
-//! The cook: every layer a composite at a level draws, cooked from the document's tree. The model
+//! The cook: every layer a composite at a level draws, cooked from a [`Scene`] read from the document's tree. The model
 //! is `renderFullRes` with `cookNodeFullRes` (`src/project/export.ts`, `src/cook/cook.ts`),
 //! generalised to a level: one-shot, no cache, drivers cooked first and a failure stops the run
 //! rather than being replaced by something else. Where it differs from them, on purpose:
@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use oblique_image::{decode, resize};
-use oblique_model::{enabled_drivers_in, Catalogue, Level, Oblique, Op, Rgba8};
+use oblique_model::{Catalogue, Level, Oblique, Op, Rgba8};
 use oblique_raster::{
     raster_rect_for, rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask,
     PixelMask, Point, RasterRect, RectNode, TextRaster, TextStyle, VectorMask, VectorPath,
@@ -197,10 +197,22 @@ impl Cooker {
         on_layer: &mut dyn FnMut(Progress<'_>),
     ) -> Result<Cooked, CookError> {
         let scene = read_scene(tree)?;
+        self.cook_scene(&scene, project_path, level, on_layer)
+    }
+
+    /// [`cook_with`](Cooker::cook_with) on a scene already read: the cook needs no tree. A caller
+    /// that can't hold the document while it cooks (the app's scheduler) reads a [`Scene`] under
+    /// a short lock and cooks that.
+    pub fn cook_scene(
+        &mut self,
+        scene: &Scene,
+        project_path: Option<&Path>,
+        level: Level,
+        on_layer: &mut dyn FnMut(Progress<'_>),
+    ) -> Result<Cooked, CookError> {
         let mut run = Run {
             cooker: self,
-            tree,
-            scene: &scene,
+            scene,
             project: project_path,
             pictures: HashMap::new(),
             shaped: HashMap::new(),
@@ -272,7 +284,6 @@ struct Shaped {
 
 struct Run<'a> {
     cooker: &'a mut Cooker,
-    tree: &'a Tree,
     scene: &'a Scene,
     project: Option<&'a Path>,
     /// Decoded pictures by resolved path: a picture used twice is read once.
@@ -563,38 +574,13 @@ impl Run<'_> {
         };
         let (width, height) = target_size(rect.w, rect.h, factor);
 
-        let timeout = if level == Level::Baked {
-            BAKED_TIMEOUT
-        } else {
-            REQUEST_TIMEOUT
-        };
-
         // source pixels
         let mut bytes = match &layer.kind {
-            // a generator layer: a transparent page the generator draws on, before the stack
+            // a generator layer: a transparent page for the generator, the stack's first step,
+            // to draw on
             Kind::Pixel {
-                generator: Some(g), ..
-            } => {
-                let blank = vec![0u8; width as usize * height as usize * 4];
-                let descriptor = self.op(&g.op).cloned();
-                let backend = descriptor
-                    .as_ref()
-                    .map_or_else(|| "python".to_string(), |d| d.backend.clone());
-                if backend == "rust" {
-                    return Err(CookError::RustOp {
-                        label: layer.label.clone(),
-                        op: g.op.clone(),
-                    });
-                }
-                let run = vec![CookMod {
-                    op: g.op.clone(),
-                    backend,
-                    params: scaled_params(descriptor.as_ref(), &g.params, factor),
-                    mask: None,
-                    driver: None,
-                }];
-                self.send_run(&layer.id, width, height, run, blank, timeout)?
-            }
+                generator: Some(_), ..
+            } => vec![0u8; width as usize * height as usize * 4],
             Kind::Pixel { source, .. } => {
                 let picture = self.picture(&layer.label, source)?;
                 resize(&picture, width, height).data
@@ -632,8 +618,15 @@ impl Run<'_> {
             }
         };
 
+        // the steps (`stackOf`): the generator, then every enabled modifier, in one run
+        let generator = match &layer.kind {
+            Kind::Pixel {
+                generator: Some(g), ..
+            } => Some(g),
+            _ => None,
+        };
         let enabled: Vec<&Modifier> = layer.modifiers.iter().filter(|m| m.enabled).collect();
-        if enabled.is_empty() {
+        if enabled.is_empty() && generator.is_none() {
             return Ok(Placed {
                 bitmap: Rgba8 {
                     width,
@@ -649,19 +642,17 @@ impl Run<'_> {
         let mut inner = visiting.clone();
         inner.insert(layer.id.clone());
         let mut drivers: HashMap<String, Option<Arc<Placed>>> = HashMap::new();
-        for id in enabled_drivers_in(self.tree, layer.node) {
-            let Some(name) = self.tree.get(id).map(|n| n.name().to_string()) else {
+        let scene = self.scene;
+        for name in &layer.reads {
+            let Some(target) = scene.layer(name) else {
                 continue;
             };
-            let Some(target) = self.scene.layer(&name) else {
-                continue;
-            };
-            if inner.contains(&name) {
-                drivers.insert(name, None);
+            if inner.contains(name) {
+                drivers.insert(name.clone(), None);
                 continue;
             }
             let cooked = self.cook_layer(target, level, &inner)?;
-            drivers.insert(name, Some(cooked));
+            drivers.insert(name.clone(), Some(cooked));
         }
 
         let origin = Point {
@@ -669,6 +660,19 @@ impl Run<'_> {
             y: rect.y,
         };
         let mut mods: Vec<CookMod> = vec![];
+        if let Some(g) = generator {
+            // it draws on the transparent page: no mask, no driver
+            let descriptor = self.op(&g.op).cloned();
+            mods.push(CookMod {
+                op: g.op.clone(),
+                backend: descriptor
+                    .as_ref()
+                    .map_or_else(|| "python".to_string(), |d| d.backend.clone()),
+                params: scaled_params(descriptor.as_ref(), &g.params, factor),
+                mask: None,
+                driver: None,
+            });
+        }
         for m in &enabled {
             let descriptor = self.op(&m.op).cloned();
             let mask = match &m.mask {
@@ -723,6 +727,11 @@ impl Run<'_> {
                 });
             }
         }
+        let timeout = if level == Level::Baked {
+            BAKED_TIMEOUT
+        } else {
+            REQUEST_TIMEOUT
+        };
         for run in runs {
             bytes = self.send_run(&layer.id, width, height, run, bytes, timeout)?;
         }

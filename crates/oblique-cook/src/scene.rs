@@ -95,6 +95,10 @@ pub struct Layer {
     /// `None`: no transform stored (the identity).
     pub transform: Option<Transform2D>,
     pub modifiers: Vec<Modifier>,
+    /// The tree names of the pixel layers this layer's enabled modifiers read as a mask or a
+    /// driver, in first-seen order: the layers a cook of this one needs cooked first. The one
+    /// place a layer's inputs are listed, so the cook needs no tree to find them.
+    pub reads: Vec<String>,
 }
 
 impl Layer {
@@ -309,6 +313,28 @@ fn modifier_of(m: &Node<'_>) -> Modifier {
     }
 }
 
+/// The pixel layers an enabled modifier reads as a mask or a driver (`enabled_drivers_in`, in
+/// `oblique-model`), by their tree names, in binding order and without repeats.
+fn reads_of(n: &Node<'_>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for m in n.order("modifiers") {
+        if m.value("enabled") == Some(Value::Bool(false)) {
+            continue;
+        }
+        for b in m.bindings() {
+            let reads = *b.on == rhizome_core::On::slot("mask")
+                || *b.on == rhizome_core::On::slot("driver");
+            if reads && b.source.type_name() == "pixel" {
+                let name = b.source.name().to_string();
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn layer_of(n: &Node<'_>) -> Result<Layer, CookError> {
     let id = n.name().to_string();
     let label = text(n, "label").unwrap_or_default();
@@ -355,6 +381,7 @@ fn layer_of(n: &Node<'_>) -> Result<Layer, CookError> {
         locked: text(n, "state").as_deref() == Some("locked"),
         transform: Transform2D::from_node(n),
         modifiers: n.order("modifiers").iter().map(modifier_of).collect(),
+        reads: reads_of(n),
     })
 }
 
