@@ -10,11 +10,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use common::*;
+use oblique_cook::scene::read_scene;
 use oblique_cook::sidecar::{Launch, Sidecar};
 use oblique_cook::{
     js_json, resolve_source_path, CookError, Cooker, Level, Override, SourceFailure,
 };
-use oblique_model::{Catalogue, Op, OpDriver, OpParam};
+use oblique_model::{enabled_drivers_in, Catalogue, Op, OpDriver, OpParam};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -679,13 +680,17 @@ fn a_generator_layer_is_cooked_from_a_transparent_page_with_its_stack_after_it()
         "every pixel is the generated one, then inverted"
     );
 
-    // the generator first, on its own (it draws on a transparent page), then the stack
+    // one run: the generator draws on a transparent page as step 0 (`stackOf`), then the stack
     {
         let sent = sent.borrow();
-        assert_eq!(sent.len(), 2);
-        assert_eq!(sent[0]["modifiers"][0]["type"], json!("solid"));
-        assert_eq!(sent[0]["modifiers"].as_array().unwrap().len(), 1);
-        assert_eq!(sent[1]["modifiers"][0]["type"], json!("invert"));
+        assert_eq!(sent.len(), 1);
+        let types: Vec<&Value> = sent[0]["modifiers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| &m["type"])
+            .collect();
+        assert_eq!(types, [&json!("solid"), &json!("invert")]);
     }
     let working = open_and_cook(&mut cooker, &path, &[], Level::Working).unwrap();
     assert_eq!(
@@ -715,6 +720,176 @@ fn a_generator_layer_with_no_modifiers_is_the_generated_page_alone() {
         .data
         .chunks(4)
         .all(|p| p == [0x33, 0x66, 0x99, 255]));
+}
+
+#[test]
+fn a_generator_layers_masks_ride_the_run_one_step_later() {
+    let dir = scratch("solid-masked");
+    write_png(&dir.join("matte.png"), &picture(16, 16));
+    let fill = solid_layer(
+        "fill",
+        [16.0, 16.0],
+        "#ff0000",
+        1.0,
+        json!([modifier("inv", "invert", true, json!({}))]),
+    );
+    let matte = with(
+        pixel_layer("matte", "matte.png", [16.0, 16.0]),
+        "visible",
+        json!(false),
+    );
+    let text = document(
+        with_solid(),
+        [16.0, 16.0],
+        &[matte, fill],
+        &[(
+            "mask.attach_layer",
+            json!({"at": "/layers/fill/inv", "source": "/layers/matte",
+                   "channel": "alpha", "low": 0.0, "high": 1.0, "invert": false}),
+        )],
+    );
+    let path = dir.join("solid-masked.oblique");
+    std::fs::write(&path, text).unwrap();
+    let mut cooker = cooker();
+    let sent = record(&mut cooker);
+    open_and_cook(&mut cooker, &path, &[], Level::Baked).unwrap();
+    let sent = sent.borrow();
+    assert_eq!(
+        sent.len(),
+        1,
+        "the generator and the masked invert are one run"
+    );
+    assert_eq!(sent[0]["modifiers"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        sent[0]["masks"],
+        json!([{"modifierIndex": 1, "mask_bytes": 256}]),
+        "the generator is step 0, so the invert is index 1"
+    );
+}
+
+#[test]
+fn the_solid_colour_fixture_cooks_each_generator_layer_in_one_run() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/window/fixtures/solid-colour.oblique");
+    let mut cooker = cooker();
+    let sent = record(&mut cooker);
+    // Blue wash (a Solid Colour with an Invert) is hidden in the fixture; Photo has no stack
+    let show = [Override {
+        at: "/layers/blue-wash".into(),
+        key: "visible".into(),
+        value: json!(true),
+    }];
+    let cooked = open_and_cook(&mut cooker, &path, &show, Level::Draft).unwrap();
+    assert_eq!(cooked.layers.len(), 2);
+    let sent = sent.borrow();
+    assert_eq!(sent.len(), 1, "one request for the one generator layer");
+    let types: Vec<&Value> = sent[0]["modifiers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["type"])
+        .collect();
+    assert_eq!(types, [&json!("solid"), &json!("invert")]);
+}
+
+// ---------------------------------------------------------------- the scene carries what the cook reads
+
+/// Every document the repo holds: the window fixtures, the parity documents and the generated one.
+fn every_document() -> Vec<std::path::PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut out = vec![];
+    for dir in [
+        "../../tests/window/fixtures",
+        "../oblique-render/tests/docs",
+        "../oblique-raster/tests/docs",
+        "../oblique-image/tests/docs",
+        "tests/docs",
+    ] {
+        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+            continue;
+        };
+        out.extend(
+            entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.extension().is_some_and(|x| x == "oblique")),
+        );
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn a_layers_reads_are_the_pixel_layers_its_enabled_modifiers_take_a_mask_or_driver_from() {
+    let cooker = cooker();
+    let docs = every_document();
+    assert!(docs.len() >= 8, "found only {docs:?}");
+    let mut with_reads = 0;
+    for path in docs {
+        let doc = cooker.open(&path, &[]).unwrap_or_else(|e| panic!("{e}"));
+        let scene = read_scene(doc.tree()).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        for layer in &scene.layers {
+            let expected: Vec<String> = enabled_drivers_in(doc.tree(), layer.node)
+                .into_iter()
+                .filter_map(|id| doc.tree().get(id).map(|n| n.name().to_string()))
+                .collect();
+            assert_eq!(
+                layer.reads,
+                expected,
+                "{}: layer {}",
+                path.display(),
+                layer.id
+            );
+            with_reads += usize::from(!layer.reads.is_empty());
+        }
+    }
+    assert!(with_reads > 0, "no document had a layer that reads another");
+}
+
+#[test]
+fn a_disabled_modifiers_source_is_not_read() {
+    let dir = scratch("reads-disabled");
+    write_png(&dir.join("pic.png"), &picture(16, 16));
+    let layer =
+        |id: &str, mods: Value| with(pixel_layer(id, "pic.png", [16.0, 16.0]), "modifiers", mods);
+    let text = document(
+        blur_and_invert(),
+        [16.0, 16.0],
+        &[
+            layer("a", json!([])),
+            layer("b", json!([])),
+            layer(
+                "c",
+                json!([
+                    modifier("off", "invert", false, json!({})),
+                    modifier("on", "invert", true, json!({})),
+                    modifier("on2", "invert", true, json!({})),
+                ]),
+            ),
+        ],
+        &[
+            (
+                "mask.attach_layer",
+                json!({"at": "/layers/c/off", "source": "/layers/a",
+                "channel": "alpha", "low": 0.0, "high": 1.0, "invert": false}),
+            ),
+            (
+                "mask.attach_layer",
+                json!({"at": "/layers/c/on", "source": "/layers/b",
+                "channel": "alpha", "low": 0.0, "high": 1.0, "invert": false}),
+            ),
+            (
+                "mask.attach_layer",
+                json!({"at": "/layers/c/on2", "source": "/layers/b",
+                "channel": "alpha", "low": 0.0, "high": 1.0, "invert": false}),
+            ),
+        ],
+    );
+    let path = dir.join("reads.oblique");
+    std::fs::write(&path, text).unwrap();
+    let doc = cooker().open(&path, &[]).unwrap();
+    let scene = read_scene(doc.tree()).unwrap();
+    assert_eq!(scene.layer("c").unwrap().reads, ["b"]);
+    assert!(scene.layer("a").unwrap().reads.is_empty());
 }
 
 // ---------------------------------------------------------------- story 7: progress, cancel, bakes
