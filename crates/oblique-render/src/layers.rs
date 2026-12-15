@@ -133,8 +133,36 @@ impl Layers {
         self.nodes.get(id).is_some_and(|l| l.contains_key(&level))
     }
 
-    pub(crate) fn is_source_missing(&self, id: &str) -> bool {
+    pub fn is_source_missing(&self, id: &str) -> bool {
         self.missing.contains(id)
+    }
+
+    /// Whether the cook at `level` is marked out of date (`set_stale`). `false` for a level that
+    /// isn't held.
+    pub fn is_stale(&self, id: &str, level: Level) -> bool {
+        self.nodes
+            .get(id)
+            .and_then(|l| l.get(&level))
+            .is_some_and(|e| e.stale)
+    }
+
+    /// The nodes that hold at least one level, in no order.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.nodes.keys().map(String::as_str)
+    }
+
+    /// The levels node `id` holds, best first.
+    pub fn levels(&self, id: &str) -> Vec<Level> {
+        let held = self.nodes.get(id);
+        Level::BEST_FIRST
+            .into_iter()
+            .filter(|l| held.is_some_and(|h| h.contains_key(l)))
+            .collect()
+    }
+
+    /// The nodes marked as having a missing source, in no order.
+    pub fn missing_sources(&self) -> impl Iterator<Item = &str> {
+        self.missing.iter().map(String::as_str)
     }
 
     /// `pickBestAvailable`: the requested level, else the next lower, down to draft, else

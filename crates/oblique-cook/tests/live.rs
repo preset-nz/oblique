@@ -202,6 +202,16 @@ fn layers_at(outs: &[(Instant, Out)], id: &str, level: Level) -> Vec<Instant> {
         .collect()
 }
 
+/// What the loop said of `id`'s picture being unreadable, in order.
+fn source_missing(outs: &[(Instant, Out)], id: &str) -> Vec<bool> {
+    outs.iter()
+        .filter_map(|(_, o)| match o {
+            Out::SourceMissing { id: i, missing } if i == id => Some(*missing),
+            _ => None,
+        })
+        .collect()
+}
+
 fn failures(outs: &[(Instant, Out)]) -> Vec<&str> {
     outs.iter()
         .filter_map(|(_, o)| match o {
@@ -590,12 +600,15 @@ fn a_pending_file_gives_no_failure_before_its_bytes_and_cooks_once_they_arrive()
     assert!(layers_at(&outs, "p", Level::Draft).is_empty());
     assert!(layers_at(&outs, "p", Level::Working).is_empty());
     assert!(rig.sent().is_empty());
+    // no failure, but a compositor is told the picture isn't there (once, not at every tick)
+    assert_eq!(source_missing(&outs, "p"), vec![true]);
 
     let bytes = std::fs::read(dir.join("a.png")).unwrap();
     rig.cook.put_pending("pending://depth/x.png".into(), bytes);
     let outs = rig.settle();
     assert!(failures(&outs).is_empty());
     assert_eq!(layers_at(&outs, "p", Level::Draft).len(), 1);
+    assert_eq!(source_missing(&outs, "p"), vec![false], "the picture is there now");
     let made = last_layer(&outs, "p", Level::Working).expect("cooked at WORKING");
     // the one-shot cook reads files: the same layer over the file the bytes came from
     let scene_handle = Arc::clone(&rig.scene);
