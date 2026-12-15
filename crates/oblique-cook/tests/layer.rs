@@ -790,3 +790,167 @@ fn a_result_cooked_from_one_scene_reads_stale_against_the_next() {
     r.cook(&after, "p", Level::Draft).unwrap();
     assert!(!r.stale(&after, "p", Level::Draft));
 }
+
+// ---------------------------------------------------------------- what the cook loop needs of the caches
+
+fn pending_scene() -> Scene {
+    scene(vec![layer(
+        "p",
+        Kind::Pixel {
+            source: "pending://depth/a.png".into(),
+            source_size: [64.0, 32.0],
+            generator: None,
+        },
+        vec![mix("m1", 1), mix("m2", 2)],
+    )])
+}
+
+#[test]
+fn bytes_put_again_under_a_pending_name_stale_its_layers_and_are_decoded_afresh() {
+    let mut r = rig("pending-again");
+    let s = pending_scene();
+    let first = std::fs::read(r.path("a.png")).unwrap();
+    r.caches.set_pending("pending://depth/a.png".into(), first);
+    let a = r.cook(&s, "p", Level::Draft).unwrap();
+    assert_eq!(bytes_of(&a), fold(draft_source(), &[1, 2]));
+    // an edit makes the prefix worth having: this cook splits, the next one reuses it
+    let mut edited = s.clone();
+    edited.layers[0].modifiers[1] = mix("m2", 5);
+    r.cook(&edited, "p", Level::Draft).unwrap();
+    let c = r.cook(&s, "p", Level::Draft).unwrap();
+    assert_eq!(c.reused, 1, "the prefix is in use");
+    assert!(!r.stale(&s, "p", Level::Draft));
+    assert_eq!(r.caches.sources.decodes(), 1);
+
+    // the same name, other bytes: a picture with different pixels
+    let other = {
+        let mut inverted = common::picture(64, 32);
+        for b in inverted.data.iter_mut() {
+            *b = 255 - *b;
+        }
+        common::write_png(&r.path("b.png"), &inverted);
+        (std::fs::read(r.path("b.png")).unwrap(), inverted)
+    };
+    r.caches.set_pending("pending://depth/a.png".into(), other.0);
+    assert!(
+        r.stale(&s, "p", Level::Draft),
+        "the key moved with the bytes"
+    );
+    let d = r.cook(&s, "p", Level::Draft).unwrap();
+    assert_eq!(d.reused, 0, "the prefix was made from the old bytes");
+    assert_eq!(r.caches.sources.decodes(), 2, "decoded again");
+    assert_eq!(
+        bytes_of(&d),
+        fold(resize(&other.1, 8, 4).data, &[1, 2]),
+        "and made from the new bytes"
+    );
+    assert_ne!(bytes_of(&d), bytes_of(&a));
+    assert!(!r.stale(&s, "p", Level::Draft));
+}
+
+#[test]
+fn a_reload_forgets_the_layers_whose_bytes_went_to_the_webview_and_keeps_the_rest() {
+    let mut r = rig("unkept");
+    let s = depth_and_consumer(&r);
+    r.cook(&s, "depth", Level::Draft).unwrap();
+    r.cook(&s, "c", Level::Draft).unwrap();
+    assert!(!r.stale(&s, "c", Level::Draft));
+    assert_eq!(r.caches.kept().len(), 1);
+    r.caches.drop_unkept();
+    assert!(r.stale(&s, "c", Level::Draft), "no bytes held: cook it again");
+    assert!(!r.stale(&s, "depth", Level::Draft));
+    let kept = r.caches.kept();
+    assert_eq!(kept.len(), 1);
+    assert_eq!((kept[0].0, kept[0].1), ("depth", Level::Draft));
+}
+
+#[test]
+fn a_layer_that_has_gone_or_been_unlocked_leaves_nothing_a_reader_could_pick_up() {
+    let mut r = rig("retain-layers");
+    let mut s = depth_and_consumer(&r);
+    r.cook(&s, "depth", Level::Working).unwrap();
+    // a bake filed for it (it was locked), then unlocked: a Draft reader would read the bake
+    // ahead of the other preview level
+    let placed = r.caches.raster("depth", Level::Working).unwrap().clone();
+    let key = r.caches.key_of("depth", Level::Working).unwrap().clone();
+    r.caches.put("depth", Level::Baked, key, placed);
+    assert_eq!(r.caches.driver_raster("depth", Level::Draft).unwrap().0, Level::Baked);
+    r.caches.retain_layers(&s, None);
+    assert_eq!(r.caches.driver_raster("depth", Level::Draft).unwrap().0, Level::Working);
+    // locked, the bake stays
+    s.layers[0].locked = true;
+    let placed = r.caches.raster("depth", Level::Working).unwrap().clone();
+    let key = r.caches.key_of("depth", Level::Working).unwrap().clone();
+    r.caches.put("depth", Level::Baked, key, placed);
+    r.caches.retain_layers(&s, None);
+    assert_eq!(r.caches.driver_raster("depth", Level::Draft).unwrap().0, Level::Baked);
+    // gone: its keys and prefix go with it
+    let gone = scene(vec![s.layers[1].clone()]);
+    r.caches.retain_layers(&gone, None);
+    assert!(r.caches.driver_raster("depth", Level::Draft).is_none());
+    assert!(r.caches.prefix.held().iter().all(|l| *l != "depth"));
+}
+
+#[test]
+fn a_full_size_cook_makes_its_drivers_first_and_touches_no_layer_of_the_caches() {
+    let mut r = rig("full");
+    let s = depth_and_consumer(&r);
+    let c = s.layer("c").unwrap();
+    let (placed, key) = r.cooker.cook_full(&mut r.caches, &s, c, None).unwrap();
+    // the driver's request, then the consumer's
+    assert_eq!(r.sent(), vec![vec![3], vec![1, 2]]);
+    assert_eq!((placed.bitmap.width, placed.bitmap.height), (64, 32));
+    assert_eq!(key.size, (64, 32));
+    for name in ["c", "depth"] {
+        for level in [Level::Draft, Level::Working, Level::Baked] {
+            assert!(r.caches.key_of(name, level).is_none());
+        }
+    }
+    assert!(r.caches.prefix.held().is_empty());
+    // the cache's own layers still read as they did: nothing cooked, so stale
+    assert!(r.stale(&s, "c", Level::Draft));
+    // the decoded picture is shared with the next one
+    r.cooker.cook_full(&mut r.caches, &s, c, None).unwrap();
+    assert_eq!(r.caches.sources.decodes(), 1);
+}
+
+#[test]
+fn the_lenient_read_leaves_out_a_layer_of_a_kind_that_needs_the_app() {
+    use oblique_cook::scene::{read_scene, read_scene_lenient};
+    use oblique_model::Oblique;
+    use rhizome_core::IdSource;
+    use rhizome_pom::{Document, FileStore};
+    let dir = common::scratch("lenient");
+    common::write_png(&dir.join("pic.png"), &common::picture(8, 8));
+    let text = common::document(
+        Catalogue(vec![]),
+        [8.0, 8.0],
+        &[
+            common::pixel_layer("keep", "pic.png", [8.0, 8.0]),
+            common::pixel_layer("thing", "pic.png", [8.0, 8.0]),
+        ],
+        &[],
+    );
+    // a document from elsewhere with a layer kind this build doesn't have
+    let at = text.find("\"/layers/thing\"").unwrap();
+    let (head, tail) = text.split_at(at);
+    let text = format!("{head}{}", tail.replacen("\"type\": \"pixel\"", "\"type\": \"mesh\"", 1));
+    let path = dir.join("mesh.oblique");
+    std::fs::write(&path, text).unwrap();
+    let (doc, _) = Document::<Oblique>::open_in(
+        std::sync::Arc::new(Catalogue(vec![])),
+        FileStore,
+        &path,
+        IdSource::sequential(),
+    )
+    .unwrap();
+    assert!(matches!(
+        read_scene(doc.tree()),
+        Err(CookError::Unsupported { .. })
+    ));
+    let scene = read_scene_lenient(doc.tree()).unwrap();
+    assert_eq!(
+        scene.layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+        ["keep"]
+    );
+}

@@ -388,6 +388,18 @@ fn layer_of(n: &Node<'_>) -> Result<Layer, CookError> {
 /// Reads the open document's tree. A layer of any kind but `pixel`, `vector` or `text` is
 /// refused by name, as `oblique_render::plan_from` refuses it.
 pub fn read_scene(tree: &Tree) -> Result<Scene, CookError> {
+    read(tree, false)
+}
+
+/// [`read_scene`], leaving out the layers of a kind a cook can't make (a mesh or a splat, which
+/// the app draws itself) instead of refusing the document. What the app's cook loop reads: one
+/// such layer must not stop every other layer cooking. A layer that reads one as a driver reads
+/// it as one that isn't there.
+pub fn read_scene_lenient(tree: &Tree) -> Result<Scene, CookError> {
+    read(tree, true)
+}
+
+fn read(tree: &Tree, skip_unsupported: bool) -> Result<Scene, CookError> {
     let doc = tree
         .at("/document/document")
         .ok_or_else(|| bad("no /document/document node"))?;
@@ -410,11 +422,14 @@ pub fn read_scene(tree: &Tree) -> Result<Scene, CookError> {
         None => None,
     };
     let layers = tree.at("/layers").ok_or_else(|| bad("no /layers node"))?;
-    let mut out = layers
-        .order("stack")
-        .iter()
-        .map(layer_of)
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut out = vec![];
+    for n in layers.order("stack") {
+        match layer_of(&n) {
+            Ok(layer) => out.push(layer),
+            Err(CookError::Unsupported { .. }) if skip_unsupported => {}
+            Err(e) => return Err(e),
+        }
+    }
     out.reverse();
     Ok(Scene {
         document_size,

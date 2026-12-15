@@ -308,6 +308,35 @@ impl Cooker {
         run.cook_layer(layer, level, histograms, keep)
     }
 
+    /// One layer at full size, cooked fresh with the layers it reads cooked first at full size
+    /// too, depth first (`cookNodeFullRes`): what Lock & Bake, Create Depth Map and a locked
+    /// layer with no bake need. It reads and writes none of `caches`' layers or prefix (a
+    /// full-size cook never takes a draft's place), only the decoded pictures and `pending://`
+    /// files, which are shared. Returns the bitmap and the key it was cooked from.
+    pub fn cook_full(
+        &mut self,
+        caches: &mut Caches,
+        scene: &Scene,
+        layer: &Layer,
+        project_path: Option<&Path>,
+    ) -> Result<(Arc<Placed>, CookKey), CookError> {
+        let mut own = caches.borrow_sources();
+        let result = {
+            let mut run = Run {
+                cooker: self,
+                caches: &mut own,
+                scene,
+                project: project_path,
+                shaped: HashMap::new(),
+            };
+            run.cook_deep(layer, Level::Baked, &HashSet::new())
+        };
+        let key = own.key_of(&layer.id, Level::Baked).cloned();
+        caches.absorb(own);
+        let placed = result?;
+        Ok((placed, key.expect("a layer just cooked has its key")))
+    }
+
     /// A locked layer's bake, `<project>.baked/<id>.png` with its rect from `<id>.json` (else the
     /// logical frame). `None` when it is missing or unreadable: the layer is cooked, as the app
     /// rehydrates one.
@@ -362,6 +391,9 @@ pub struct Caches {
     /// `pending://` path to the bytes of a file not yet written (Create Depth Map in an Untitled
     /// document).
     pub pending: Pending,
+    /// How many times each `pending://` name has had bytes put under it ([`Caches::set_pending`]):
+    /// part of a layer's key, so replaced bytes make it stale.
+    pending_versions: HashMap<String, u64>,
     cooked: HashMap<(String, Level), Stored>,
     /// Bumped on every write, never reset: the stand-in for `cache.getSeq`. A consumer's key
     /// holds the generation of each driver raster it was cooked from, so a driver's recook
@@ -445,10 +477,99 @@ impl Caches {
         if stored.placed.is_none() && needs_bytes(scene, layer) {
             return true;
         }
-        stored.key
-            != cook_key(scene, layer, level, project, ops, &|n, l| {
-                self.generation_of(n, l)
-            })
+        stored.key != self.key_for(scene, layer, level, project, ops)
+    }
+
+    /// The key a layer's bitmap at `level` would be cooked from, now: [`cook_key`] with this
+    /// cache's generations and `pending://` versions.
+    pub fn key_for(
+        &self,
+        scene: &Scene,
+        layer: &Layer,
+        level: Level,
+        project: Option<&Path>,
+        ops: &Catalogue,
+    ) -> CookKey {
+        let mut key = cook_key(scene, layer, level, project, ops, &|n, l| {
+            self.generation_of(n, l)
+        });
+        if let SourceKey::Pending { path, version } = &mut key.source {
+            *version = self.pending_versions.get(path).copied().unwrap_or(0);
+        }
+        key
+    }
+
+    /// Holds the bytes of a `pending://` file (Create Depth Map in an Untitled document). Putting
+    /// bytes under a name already held replaces them for real: the decode held for it is
+    /// dropped, and the name's version moves, so every layer that reads it is stale and the
+    /// prefix cache, whose entries are filed under the source, no longer matches.
+    pub fn set_pending(&mut self, path: String, bytes: Vec<u8>) {
+        self.sources.forget(Path::new(&path));
+        *self.pending_versions.entry(path.clone()).or_insert(0) += 1;
+        self.pending.insert(path, Arc::new(bytes));
+    }
+
+    /// Drops what is held for a layer at a level.
+    pub fn forget(&mut self, layer: &str, level: Level) {
+        self.cooked.remove(&(layer.to_string(), level));
+    }
+
+    /// Every layer and level whose bitmap is held, in no order.
+    pub fn kept(&self) -> Vec<(&str, Level, &Arc<Placed>)> {
+        self.cooked
+            .iter()
+            .filter_map(|((name, level), s)| Some((name.as_str(), *level, s.placed.as_ref()?)))
+            .collect()
+    }
+
+    /// Forgets every layer cooked without its bytes being kept: their bitmaps went to the
+    /// webview, and a webview that came back (a reload) has none, so they must be cooked again.
+    /// What is held stays, and so does the prefix cache.
+    pub fn drop_unkept(&mut self) {
+        self.cooked.retain(|_, s| s.placed.is_some());
+    }
+
+    /// Lets go of what a document that has changed no longer needs: layers that have gone, the
+    /// bake of a layer that isn't locked (an unlock leaves it behind, and it would be read ahead
+    /// of the other preview level), and the pictures no layer reads.
+    pub fn retain_layers(&mut self, scene: &Scene, project: Option<&Path>) {
+        let gone: Vec<String> = self
+            .cooked
+            .keys()
+            .map(|(name, _)| name.clone())
+            .filter(|name| scene.layer(name).is_none())
+            .collect();
+        for name in gone {
+            self.forget_layer(&name);
+        }
+        let held: Vec<String> = self.prefix.held().iter().map(|l| l.to_string()).collect();
+        for name in held {
+            if scene.layer(&name).is_none() {
+                self.prefix.clear_layer(&name);
+            }
+        }
+        for layer in scene.layers.iter().filter(|l| !l.locked) {
+            self.forget(&layer.id, Level::Baked);
+        }
+        self.retain_sources(scene, project);
+    }
+
+    /// A cache of its own for one cook that must not touch this one's layers (a full-size cook
+    /// drivers and all), but shares what only costs time to remake: the decoded pictures and
+    /// the `pending://` files. Give it back with [`absorb`](Caches::absorb).
+    fn borrow_sources(&mut self) -> Caches {
+        Caches {
+            sources: std::mem::take(&mut self.sources),
+            pending: std::mem::take(&mut self.pending),
+            pending_versions: std::mem::take(&mut self.pending_versions),
+            ..Caches::default()
+        }
+    }
+
+    fn absorb(&mut self, borrowed: Caches) {
+        self.sources = borrowed.sources;
+        self.pending = borrowed.pending;
+        self.pending_versions = borrowed.pending_versions;
     }
 
     /// The key a layer was last cooked from at a level.
@@ -468,6 +589,7 @@ impl Caches {
         self.prefix.clear_all();
         self.sources.clear();
         self.pending.clear();
+        self.pending_versions.clear();
     }
 
     /// Lets go of the decoded pictures no layer of `scene` reads any more.
@@ -477,7 +599,7 @@ impl Caches {
             SourceKey::Picture { path, .. } => {
                 used.insert(path);
             }
-            SourceKey::Pending { path } => {
+            SourceKey::Pending { path, .. } => {
                 used.insert(PathBuf::from(path));
             }
             _ => {}
@@ -806,14 +928,8 @@ impl Run<'_> {
 
     /// The key the layer's bitmap at `level` would be cooked from, now.
     fn key_of(&self, layer: &Layer, level: Level) -> CookKey {
-        cook_key(
-            self.scene,
-            layer,
-            level,
-            self.project,
-            &self.cooker.ops,
-            &|name, level| self.caches.generation_of(name, level),
-        )
+        self.caches
+            .key_for(self.scene, layer, level, self.project, &self.cooker.ops)
     }
 
     /// The layer's source pixels at `width` x `height`, before any step.
