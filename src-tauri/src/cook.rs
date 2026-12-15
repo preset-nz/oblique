@@ -9,7 +9,9 @@
 //!   end is no edit), the replaced hook (open and new, after the swap) and `supervise` once a
 //!   sidecar is up (`sidecar.rs`).
 //! - **Where it sends.** Every [`Out`] is one frame in the sidecar's format ([`encode`]) down the
-//!   subscribed `Channel`, as raw bytes: no JSON number array on any path.
+//!   subscribed `Channel`, as raw bytes: no JSON number array on any path. The layers, the stale
+//!   report and the missing sources also go to the preview thread (`preview.rs`), which composites
+//!   them and sends a `frame` down the same channel.
 //!
 //! **It cooks nothing until [`cook_subscribe`].** Until then the window behaves as it did before
 //! the loop existed; the only thing the loop does on its own is build its `Cooker` when a sidecar
@@ -24,11 +26,13 @@ use oblique_cook::frame::{encode_frame, try_decode_frame};
 use oblique_cook::live::{CookLoop, Out};
 use oblique_cook::scene::read_scene_lenient;
 use oblique_cook::{Level, Placed};
+use oblique_render::plan_from;
 use serde_json::{json, Map, Value};
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request as IpcRequest, Response};
 use tauri::{AppHandle, Manager, State};
 
 use crate::document::DocumentHost;
+use crate::preview::{Msg, Preview};
 use crate::sidecar::SidecarState;
 
 type Sink = Arc<Mutex<Option<Channel<InvokeResponseBody>>>>;
@@ -40,6 +44,8 @@ pub struct CookState {
     /// The webview's channel; `None` until it subscribes. A second subscription (a reload)
     /// replaces it.
     sink: Sink,
+    /// The preview thread: it composites what the loop cooks (Epic 29 story 6).
+    preview: Preview,
 }
 
 impl CookState {
@@ -49,6 +55,29 @@ impl CookState {
         let shared = app.state::<SidecarState>().shared.clone();
         let sink = Sink::default();
         let to = Arc::clone(&sink);
+        // the preview thread reads the plan from the document, outside any cook, and sends its
+        // frames down the same channel
+        let planning = app.clone();
+        let listening = Arc::clone(&sink);
+        let framing = Arc::clone(&sink);
+        let preview = Preview::start(
+            move || {
+                let host = planning.try_state::<DocumentHost>()?;
+                host.read(|tree, _| plan_from(tree).ok())?
+            },
+            move || {
+                listening
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_some()
+            },
+            move |bytes| {
+                if let Some(channel) = framing.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    let _ = channel.send(InvokeResponseBody::Raw(bytes));
+                }
+            },
+        );
+        let feeding = preview.clone();
         let reading = app.clone();
         // a document the cook can't read is said once, until a read works again
         let said = AtomicBool::new(false);
@@ -77,6 +106,7 @@ impl CookState {
                 }
             },
             move |out| {
+                feeding.feed(&out);
                 let bytes = encode(&out);
                 if let Some(channel) = to.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     // the webview is gone (closing, or reloading): the next subscribe says all again
@@ -84,16 +114,27 @@ impl CookState {
                 }
             },
         );
-        CookState { cook, sink }
+        CookState {
+            cook,
+            sink,
+            preview,
+        }
     }
 
     /// Tells the loop what the document host does: a commit is an edit, and an open or new
-    /// document drops every cache. (`sidecar_up` is `supervise`'s to say.)
+    /// document drops every cache. (`sidecar_up` is `supervise`'s to say.) The preview thread is
+    /// told the same two things, after the loop: a commit reads the plan again, and a replaced
+    /// document drops its layers.
     pub fn listen_to(&self, host: &DocumentHost) {
         let cook = self.cook.clone();
         host.on_change(move || cook.changed());
         let cook = self.cook.clone();
         host.on_replaced(move || cook.reset());
+        // under the document's lock: a send, and nothing that reads it
+        let preview = self.preview.clone();
+        host.on_change(move || preview.send(Msg::Scene));
+        let preview = self.preview.clone();
+        host.on_replaced(move || preview.send(Msg::Reset));
     }
 }
 
@@ -160,6 +201,11 @@ pub fn encode(out: &Out) -> Vec<u8> {
             &[],
         ),
         Out::Failed(message) => encode_frame(&json!({"kind": "failed", "message": message}), &[]),
+        // the webview has no use for it yet: the preview draws the placeholder (step 2 of story 6)
+        Out::SourceMissing { id, missing } => encode_frame(
+            &json!({"kind": "sourceMissing", "id": id, "missing": missing}),
+            &[],
+        ),
     }
 }
 
@@ -173,6 +219,8 @@ pub fn cook_subscribe(
 ) -> Result<(), String> {
     // the channel first, so what the loop sends on subscribing has somewhere to go
     *state.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(channel);
+    // a new window has no frame yet: one is made even if nothing is cooked again
+    state.preview.send(Msg::Scene);
     state.cook.subscribe(true);
     Ok(())
 }
@@ -360,6 +408,20 @@ mod tests {
                 "height": 480,
                 "payload_bytes": 0,
             })
+        );
+        assert!(payload.is_empty());
+    }
+
+    #[test]
+    fn a_missing_source_names_its_layer_and_has_no_payload() {
+        let bytes = encode(&Out::SourceMissing {
+            id: "a".into(),
+            missing: true,
+        });
+        let (header, payload) = split(&bytes);
+        assert_eq!(
+            header,
+            json!({"kind": "sourceMissing", "id": "a", "missing": true, "payload_bytes": 0})
         );
         assert!(payload.is_empty());
     }

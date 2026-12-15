@@ -26,7 +26,7 @@
 //!   [`CookLoop::sidecar_up`], which also queues everything stale again.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -70,6 +70,9 @@ pub enum Out {
     },
     /// A cook failed, with the words to show. Once per burst.
     Failed(String),
+    /// A layer's picture can't be read (`missing`), or can again: the "no raster" the loop
+    /// otherwise says nothing of. Sent when it changes, so a compositor can draw the placeholder.
+    SourceMissing { id: String, missing: bool },
 }
 
 /// The answer to [`CookLoop::cook_full`].
@@ -152,6 +155,7 @@ impl CookLoop {
                     world: None,
                     histograms: HashMap::new(),
                     burst: false,
+                    missing: HashSet::new(),
                     replies: HashMap::new(),
                     next_reply: 0,
                     idle_waiters: vec![],
@@ -244,6 +248,8 @@ struct Core {
     histograms: HashMap<(String, String), Json>,
     /// A failure was reported since the sidecar last came up.
     burst: bool,
+    /// The layers whose picture couldn't be read at their last cook ([`Out::SourceMissing`]).
+    missing: HashSet<String>,
     replies: HashMap<ReplyId, Sender<Result<Full, String>>>,
     next_reply: ReplyId,
     idle_waiters: Vec<Sender<()>>,
@@ -443,6 +449,7 @@ impl Core {
         self.last_full = None;
         // the new document's first failure is its own
         self.burst = false;
+        self.missing.clear();
         self.fail_replies("the document was replaced");
         // the new document cooks from its first tick, with or without a commit to say so
         if self.subscribed {
@@ -630,6 +637,24 @@ impl Core {
         self.emit(epoch, Out::Failed(e.to_string()));
     }
 
+    /// Says a layer's picture is unreadable, or readable again, when that has changed.
+    fn set_source_missing(&mut self, epoch: u64, id: &str, missing: bool) {
+        let changed = if missing {
+            self.missing.insert(id.to_string())
+        } else {
+            self.missing.remove(id)
+        };
+        if changed {
+            self.emit(
+                epoch,
+                Out::SourceMissing {
+                    id: id.to_string(),
+                    missing,
+                },
+            );
+        }
+    }
+
     fn cook_job(&mut self, epoch: u64, id: &str, level: Level, after: &mut Vec<Out>) {
         let (Some(world), Some(cooker)) = (self.world.clone(), self.cooker.as_mut()) else {
             return;
@@ -667,6 +692,7 @@ impl Core {
                         placed: cooked.placed,
                     },
                 );
+                self.set_source_missing(epoch, id, false);
                 if !entries.is_empty() {
                     after.push(Out::Histograms(entries));
                 }
@@ -679,7 +705,12 @@ impl Core {
                     height,
                 });
             }
-            Err(e) => self.fail(epoch, e),
+            Err(e) => {
+                if is_source(&e) && !e.is_cancelled() {
+                    self.set_source_missing(epoch, id, true);
+                }
+                self.fail(epoch, e);
+            }
         }
     }
 

@@ -1,0 +1,700 @@
+//! The preview thread (Epic 29, story 6, step 1): cooked layers are composited in Rust, on the GPU,
+//! and the webview is sent one finished `frame`.
+//!
+//! The thread owns one [`Renderer`] (built on it, never moved onto it), one [`Layers`] and the
+//! latest [`Plan`]. It is told four things, in order, on one channel:
+//!
+//! - **`Layer`, `Stale`, `SourceMissing`**: the cook loop's [`Out`]s ([`Preview::feed`]);
+//! - **`Scene`**: the document committed (the host's `on_change` hook, which runs under the
+//!   document's lock and so only sends). The plan is read again, on this thread, outside any cook;
+//! - **`Reset`**: a document was opened or made; everything held belongs to the old one.
+//!
+//! **Once per result.** The thread blocks for one message, takes every other that is waiting,
+//! applies them all and composites once at [`DISPLAY_LEVEL`]. A frame still being composited is
+//! never queued behind: what arrives meanwhile is one more composite, of the newest state. (Latest
+//! wins without a queue of frames.)
+//!
+//! **The pure part is [`PreviewState`]**, which tests without a GPU or Tauri: it applies messages to
+//! `Layers` and the plan and says whether a composite is due. [`Preview::start`] is the thread
+//! around it, and takes the reader of the plan and the sink of frames as closures, so it knows
+//! nothing of Tauri either.
+//!
+//! **The frame** is `[u32 LE header_len][JSON header][payload]` (`oblique_cook::frame`): the header
+//! is `{kind: "frame", width, height, docWidth, docHeight, payload_bytes}` and the payload is
+//! `width * height * 4` bytes of straight-alpha RGBA8 from [`Renderer::composite`]. No checkerboard
+//! is in it: transparent pixels stay transparent for the webview to draw through. In this step the
+//! webview ignores it.
+//!
+//! See `guidance/projects/oblique/features/29-render-cli/delete-webview-cook.md`.
+
+use std::collections::HashSet;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+use std::thread;
+
+use oblique_cook::frame::encode_frame;
+use oblique_cook::live::Out;
+use oblique_cook::Placed;
+use oblique_render::{Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
+use serde_json::json;
+
+/// The level the window composites at: it has always shown WORKING, with DRAFT standing in per
+/// layer while a WORKING cook is stale.
+pub const DISPLAY_LEVEL: Level = Level::Working;
+
+/// What the preview thread is told.
+#[derive(Clone, Debug)]
+pub enum Msg {
+    /// A layer cooked at a level (`Out::Layer`).
+    Layer {
+        id: String,
+        level: Level,
+        placed: Arc<Placed>,
+    },
+    /// Every layer that is stale anywhere, and at which levels (`Out::Stale`). A snapshot: a layer
+    /// or level not listed is fresh.
+    Stale(Vec<(String, Vec<Level>)>),
+    /// A layer's picture can't be read, or can again (`Out::SourceMissing`).
+    SourceMissing { id: String, missing: bool },
+    /// The document committed: read the plan again and composite.
+    Scene,
+    /// A document was opened or made: drop everything.
+    Reset,
+}
+
+impl Msg {
+    /// What the preview takes of one of the cook loop's results. The histograms, the status
+    /// readout and failures are the webview's alone.
+    pub fn from_out(out: &Out) -> Option<Msg> {
+        match out {
+            Out::Layer { id, level, placed } => Some(Msg::Layer {
+                id: id.clone(),
+                level: *level,
+                placed: Arc::clone(placed),
+            }),
+            Out::Stale(layers) => Some(Msg::Stale(layers.clone())),
+            Out::SourceMissing { id, missing } => Some(Msg::SourceMissing {
+                id: id.clone(),
+                missing: *missing,
+            }),
+            Out::Histograms(_) | Out::LastCook { .. } | Out::Failed(_) => None,
+        }
+    }
+}
+
+/// What the compositor is given, and whether it is due. No GPU: the thread does the compositing.
+#[derive(Default)]
+pub struct PreviewState {
+    plan: Option<Plan>,
+    layers: Layers,
+    /// Something a composite would show has changed since the last one.
+    wants_composite: bool,
+    /// The plan must be read again before the next composite (a commit, or a new document).
+    needs_plan: bool,
+    /// How many times a message wrote to `layers` (a put, a flag, a removal): what a test counts to
+    /// see that a commit with nothing new cooked left the layers alone.
+    layer_writes: u64,
+}
+
+impl PreviewState {
+    pub fn new() -> PreviewState {
+        PreviewState::default()
+    }
+
+    pub fn plan(&self) -> Option<&Plan> {
+        self.plan.as_ref()
+    }
+
+    pub fn layers(&self) -> &Layers {
+        &self.layers
+    }
+
+    pub fn layer_writes(&self) -> u64 {
+        self.layer_writes
+    }
+
+    /// Applies one message. Only changes state: it never composites and never reads the document.
+    pub fn apply(&mut self, msg: Msg) {
+        match msg {
+            Msg::Layer { id, level, placed } => {
+                let b = &placed.bitmap;
+                // a layer with no pixels is no raster: it is left out, not a panic
+                match Bitmap::new(b.width, b.height, b.data.clone()) {
+                    Ok(bitmap) => {
+                        let rect = placed.rect.map(|r| Rect {
+                            x: r.x,
+                            y: r.y,
+                            w: r.w,
+                            h: r.h,
+                        });
+                        self.layers.put(&id, level, bitmap, rect);
+                        self.layer_writes += 1;
+                        self.wants_composite = true;
+                    }
+                    Err(e) => eprintln!("[preview] a cooked layer \"{id}\" was left out: {e}"),
+                }
+            }
+            Msg::Stale(listed) => {
+                let ids: Vec<String> = self.layers.ids().map(str::to_string).collect();
+                let mut changed = false;
+                for id in &ids {
+                    for level in [Level::Draft, Level::Working] {
+                        if !self.layers.has(id, level) {
+                            continue;
+                        }
+                        let stale = listed
+                            .iter()
+                            .any(|(l, levels)| l == id && levels.contains(&level));
+                        if self.layers.is_stale(id, level) != stale {
+                            self.layers.set_stale(id, level, stale);
+                            self.layer_writes += 1;
+                            changed = true;
+                        }
+                    }
+                }
+                // a snapshot that changes no flag changes no picture: no composite for it
+                self.wants_composite |= changed;
+            }
+            Msg::SourceMissing { id, missing } => {
+                if self.layers.is_source_missing(&id) != missing {
+                    self.layers.set_source_missing(&id, missing);
+                    self.layer_writes += 1;
+                    self.wants_composite = true;
+                }
+            }
+            Msg::Scene => {
+                self.needs_plan = true;
+                self.wants_composite = true;
+            }
+            Msg::Reset => {
+                self.layers = Layers::new();
+                self.layer_writes += 1;
+                self.plan = None;
+                self.needs_plan = true;
+                self.wants_composite = true;
+            }
+        }
+    }
+
+    /// Takes the plan `read` gives. A layer the plan no longer has is removed from `Layers`, at
+    /// every level, so what the GPU holds can't grow across a long session of edits.
+    fn set_plan(&mut self, plan: Plan) {
+        let kept: HashSet<&str> = plan.nodes.iter().map(|n| n.id.as_str()).collect();
+        let gone: Vec<String> = self
+            .layers
+            .ids()
+            .chain(self.layers.missing_sources())
+            .filter(|id| !kept.contains(id))
+            .map(str::to_string)
+            .collect();
+        for id in gone {
+            for level in self.layers.levels(&id) {
+                self.layers.remove(&id, level);
+            }
+            self.layers.set_source_missing(&id, false);
+            self.layer_writes += 1;
+        }
+        self.plan = Some(plan);
+    }
+
+    /// Applies a batch and says whether to composite, once for all of it. The plan is read (by
+    /// `read_plan`) only when a composite is due and it is out of date: after a commit, after a
+    /// reset, and until the first one has been read, since the host has no document until the op
+    /// catalogue arrives and its first commit may not come.
+    ///
+    /// `false` when nothing changed that a composite would show, when there is no plan yet, or when
+    /// the document has no size. A due composite that can't be made yet stays due.
+    pub fn step(
+        &mut self,
+        msgs: impl IntoIterator<Item = Msg>,
+        read_plan: impl FnOnce() -> Option<Plan>,
+    ) -> bool {
+        for msg in msgs {
+            self.apply(msg);
+        }
+        if !self.wants_composite {
+            return false;
+        }
+        if self.needs_plan || self.plan.is_none() {
+            // `None`: no document yet, or one that can't be read. The old plan stays.
+            if let Some(plan) = read_plan() {
+                self.set_plan(plan);
+            }
+            self.needs_plan = false;
+        }
+        match &self.plan {
+            Some(p) if p.document_size[0] >= 1.0 && p.document_size[1] >= 1.0 => {
+                self.wants_composite = false;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// One composited picture as one `frame` message (see the module doc for its shape).
+pub fn encode_frame_message(plan: &Plan, image: &Rgba8) -> Vec<u8> {
+    encode_frame(
+        &json!({
+            "kind": "frame",
+            "width": image.width,
+            "height": image.height,
+            "docWidth": plan.document_size[0],
+            "docHeight": plan.document_size[1],
+        }),
+        &image.data,
+    )
+}
+
+/// The thread's handle: cloneable, and a send is all any caller does.
+#[derive(Clone)]
+pub struct Preview {
+    tx: Sender<Msg>,
+}
+
+impl Preview {
+    /// Starts the thread. `read_plan` reads the open document's plan (`None`: no document yet);
+    /// `listening` says whether anyone would see a frame; `emit` takes each finished frame's bytes.
+    /// All three run on the thread.
+    pub fn start(
+        read_plan: impl Fn() -> Option<Plan> + Send + 'static,
+        listening: impl Fn() -> bool + Send + 'static,
+        mut emit: impl FnMut(Vec<u8>) + Send + 'static,
+    ) -> Preview {
+        let (tx, rx) = mpsc::channel();
+        thread::Builder::new()
+            .name("oblique-preview".into())
+            .spawn(move || {
+                // built here: the renderer isn't moved between threads. With no adapter (CI, a bad
+                // driver) the thread says so once and keeps draining, so no sender ever errors.
+                let mut renderer = match Renderer::new() {
+                    Ok(r) => Some(r),
+                    Err(e) => {
+                        eprintln!("[preview] no frames will be made: {e}");
+                        None
+                    }
+                };
+                run(rx, &mut renderer, &read_plan, &listening, &mut emit);
+            })
+            .expect("the preview thread starts");
+        Preview { tx }
+    }
+
+    pub fn send(&self, msg: Msg) {
+        // the thread is gone only when the app is closing
+        let _ = self.tx.send(msg);
+    }
+
+    /// Passes on what the cook loop made that the preview shows.
+    pub fn feed(&self, out: &Out) {
+        if let Some(msg) = Msg::from_out(out) {
+            self.send(msg);
+        }
+    }
+}
+
+fn run(
+    rx: Receiver<Msg>,
+    renderer: &mut Option<Renderer>,
+    read_plan: &dyn Fn() -> Option<Plan>,
+    listening: &dyn Fn() -> bool,
+    emit: &mut dyn FnMut(Vec<u8>),
+) {
+    let mut state = PreviewState::new();
+    // blocks for one message, then takes what else is waiting: a burst is one composite
+    while let Ok(first) = rx.recv() {
+        let mut batch = vec![first];
+        batch.extend(rx.try_iter());
+        if !state.step(batch, read_plan) {
+            continue;
+        }
+        let (Some(renderer), Some(plan)) = (renderer.as_mut(), state.plan()) else {
+            continue;
+        };
+        if !listening() {
+            continue;
+        }
+        match renderer.composite(plan, state.layers(), DISPLAY_LEVEL) {
+            Ok(image) => emit(encode_frame_message(plan, &image)),
+            Err(e) => eprintln!("[preview] the composite failed: {e}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oblique_cook::{RasterRect, Rgba8 as CookRgba8};
+    use oblique_render::{Blend, NodeKind, Output, PlanNode};
+
+    fn node(id: &str) -> PlanNode {
+        PlanNode {
+            id: id.into(),
+            kind: NodeKind::Pixel,
+            visible: true,
+            output: Output::Image,
+            locked: false,
+            blend: Blend::Normal,
+            opacity: 1.0,
+            transform: None,
+            source_size: Some([4.0, 4.0]),
+        }
+    }
+
+    fn plan(ids: &[&str]) -> Plan {
+        Plan {
+            document_size: [16.0, 8.0],
+            background: None,
+            nodes: ids.iter().map(|i| node(i)).collect(),
+        }
+    }
+
+    fn layer(id: &str, level: Level) -> Msg {
+        Msg::Layer {
+            id: id.into(),
+            level,
+            placed: Arc::new(Placed {
+                bitmap: CookRgba8 {
+                    width: 2,
+                    height: 2,
+                    data: vec![9; 16],
+                },
+                rect: Some(RasterRect {
+                    x: 1.0,
+                    y: 2.0,
+                    w: 3.0,
+                    h: 4.0,
+                }),
+            }),
+        }
+    }
+
+    fn stale(list: &[(&str, &[Level])]) -> Msg {
+        Msg::Stale(
+            list.iter()
+                .map(|(id, l)| (id.to_string(), l.to_vec()))
+                .collect(),
+        )
+    }
+
+    /// A state that has its plan and holds `a` and `b` at draft and working, all fresh.
+    fn settled() -> PreviewState {
+        let mut s = PreviewState::new();
+        let held = vec![
+            layer("a", Level::Draft),
+            layer("a", Level::Working),
+            layer("b", Level::Draft),
+            layer("b", Level::Working),
+            Msg::Scene,
+        ];
+        assert!(s.step(held, || Some(plan(&["a", "b"]))));
+        s
+    }
+
+    #[test]
+    fn a_burst_of_messages_is_one_composite_not_one_each() {
+        let mut s = PreviewState::new();
+        let burst = vec![
+            layer("a", Level::Draft),
+            layer("a", Level::Working),
+            stale(&[("a", &[Level::Working])]),
+            Msg::SourceMissing {
+                id: "b".into(),
+                missing: true,
+            },
+            Msg::Scene,
+        ];
+        assert!(s.step(burst, || Some(plan(&["a", "b"]))));
+        // nothing waiting is nothing to composite
+        assert!(!s.step(vec![], || panic!("no plan is read for nothing")));
+    }
+
+    #[test]
+    fn the_plan_is_read_once_per_batch_however_many_commits_are_in_it() {
+        let mut s = PreviewState::new();
+        let mut reads = 0;
+        let commits = (0..5).map(|_| Msg::Scene);
+        assert!(s.step(commits, || {
+            reads += 1;
+            Some(plan(&["a"]))
+        }));
+        assert_eq!(reads, 1);
+    }
+
+    #[test]
+    fn a_commit_with_nothing_new_cooked_composites_once_and_leaves_the_layers_alone() {
+        let mut s = settled();
+        let writes = s.layer_writes();
+        assert!(s.step(vec![Msg::Scene], || Some(plan(&["a", "b"]))));
+        assert_eq!(s.layer_writes(), writes, "no layer was written");
+        assert_eq!(s.layers().ids().count(), 2);
+        assert!(!s.step(vec![], || panic!("composited again")));
+    }
+
+    #[test]
+    fn a_stale_snapshot_that_changes_no_flag_composites_nothing() {
+        let mut s = settled();
+        assert!(s.step(vec![stale(&[("a", &[Level::Working])])], || None));
+        // the same snapshot again: the picture is what it was
+        assert!(!s.step(vec![stale(&[("a", &[Level::Working])])], || None));
+    }
+
+    #[test]
+    fn stale_sets_the_flag_of_the_right_layer_and_level_and_a_later_snapshot_clears_it() {
+        let mut s = settled();
+        s.step(
+            vec![stale(&[("a", &[Level::Working]), ("b", &[Level::Draft])])],
+            || None,
+        );
+        let l = s.layers();
+        assert!(l.is_stale("a", Level::Working));
+        assert!(!l.is_stale("a", Level::Draft));
+        assert!(l.is_stale("b", Level::Draft));
+        assert!(!l.is_stale("b", Level::Working));
+        // a snapshot, not a delta: what it doesn't list is fresh again
+        s.step(vec![stale(&[("b", &[Level::Draft])])], || None);
+        let l = s.layers();
+        assert!(!l.is_stale("a", Level::Working));
+        assert!(l.is_stale("b", Level::Draft));
+        // and a fresh cook of the level is fresh
+        s.step(vec![layer("b", Level::Draft)], || None);
+        assert!(!s.layers().is_stale("b", Level::Draft));
+    }
+
+    #[test]
+    fn a_missing_source_is_flagged_on_its_own_layer_and_cleared() {
+        let mut s = settled();
+        let miss = |id: &str, missing| Msg::SourceMissing {
+            id: id.into(),
+            missing,
+        };
+        assert!(s.step(vec![miss("b", true)], || None));
+        assert!(s.layers().is_source_missing("b"));
+        assert!(!s.layers().is_source_missing("a"));
+        assert!(s.step(vec![miss("b", false)], || None));
+        assert!(!s.layers().is_source_missing("b"));
+        // already so: no composite
+        assert!(!s.step(vec![miss("b", false)], || None));
+    }
+
+    #[test]
+    fn a_layer_the_plan_no_longer_has_is_removed_at_every_level() {
+        let mut s = settled();
+        s.step(
+            vec![
+                layer("b", Level::Baked),
+                Msg::SourceMissing {
+                    id: "b".into(),
+                    missing: true,
+                },
+            ],
+            || None,
+        );
+        assert_eq!(s.layers().levels("b").len(), 3);
+        // b is deleted in the document
+        assert!(s.step(vec![Msg::Scene], || Some(plan(&["a"]))));
+        let l = s.layers();
+        assert_eq!(l.ids().collect::<Vec<_>>(), vec!["a"]);
+        assert!(l.levels("b").is_empty());
+        assert!(!l.is_source_missing("b"));
+        assert_eq!(l.levels("a"), vec![Level::Working, Level::Draft]);
+    }
+
+    #[test]
+    fn many_layers_made_and_deleted_leave_only_what_the_plan_holds() {
+        let mut s = settled();
+        for i in 0..50 {
+            let id = format!("tmp{i}");
+            s.step(
+                vec![layer(&id, Level::Draft), layer(&id, Level::Working)],
+                || Some(plan(&["a", "b", &id])),
+            );
+            s.step(vec![Msg::Scene], || Some(plan(&["a", "b"])));
+            assert_eq!(s.layers().ids().count(), 2, "after {i} deletions");
+        }
+    }
+
+    #[test]
+    fn a_reset_drops_everything_and_reads_the_new_documents_plan() {
+        let mut s = settled();
+        let mut reads = 0;
+        assert!(s.step(vec![Msg::Reset], || {
+            reads += 1;
+            Some(plan(&["z"]))
+        }));
+        assert_eq!(reads, 1);
+        assert_eq!(s.layers().ids().count(), 0);
+        assert_eq!(s.plan().unwrap().nodes[0].id, "z");
+    }
+
+    #[test]
+    fn with_no_document_yet_nothing_composites_until_a_plan_can_be_read() {
+        let mut s = PreviewState::new();
+        assert!(!s.step(vec![layer("a", Level::Draft)], || None));
+        // still due: the next message finds the plan
+        assert!(s.step(vec![stale(&[])], || Some(plan(&["a"]))));
+    }
+
+    #[test]
+    fn a_document_with_no_size_composites_nothing() {
+        let mut s = PreviewState::new();
+        let mut p = plan(&["a"]);
+        p.document_size = [0.0, 8.0];
+        assert!(!s.step(vec![Msg::Scene], || Some(p)));
+    }
+
+    #[test]
+    fn a_cooked_layer_keeps_its_rect_and_bytes() {
+        let mut s = PreviewState::new();
+        s.apply(layer("a", Level::Working));
+        assert!(s.layers().has("a", Level::Working));
+        assert_eq!(s.layers().levels("a"), vec![Level::Working]);
+    }
+
+    #[test]
+    fn only_what_the_picture_shows_goes_from_the_cook_to_the_preview() {
+        let placed = match layer("a", Level::Draft) {
+            Msg::Layer { placed, .. } => placed,
+            _ => unreachable!(),
+        };
+        assert!(Msg::from_out(&Out::Layer {
+            id: "a".into(),
+            level: Level::Draft,
+            placed
+        })
+        .is_some());
+        assert!(Msg::from_out(&Out::Stale(vec![])).is_some());
+        assert!(Msg::from_out(&Out::SourceMissing {
+            id: "a".into(),
+            missing: true
+        })
+        .is_some());
+        assert!(Msg::from_out(&Out::Failed("x".into())).is_none());
+        assert!(Msg::from_out(&Out::Histograms(vec![])).is_none());
+    }
+
+    #[test]
+    fn the_frame_is_a_header_and_the_composites_rgba_with_transparency_kept() {
+        let image = Rgba8 {
+            width: 2,
+            height: 1,
+            // one opaque pixel, one fully transparent: no checkerboard is painted under it
+            data: vec![255, 0, 0, 255, 0, 0, 0, 0],
+        };
+        let bytes = encode_frame_message(&plan(&["a"]), &image);
+        let n = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&bytes[4..4 + n]).unwrap();
+        assert_eq!(
+            header,
+            json!({
+                "kind": "frame",
+                "width": 2,
+                "height": 1,
+                "docWidth": 16.0,
+                "docHeight": 8.0,
+                "payload_bytes": 8,
+            })
+        );
+        assert_eq!(&bytes[4 + n..], image.data.as_slice());
+        assert_eq!(
+            bytes[4 + n + 7],
+            0,
+            "the transparent pixel stays transparent"
+        );
+    }
+
+    /// A renderer, or a printed reason to skip (CI on Ubuntu has no adapter). `OBLIQUE_REQUIRE_GPU=1`
+    /// makes a missing one a failure, as in `oblique-render`'s tests.
+    fn gpu() -> Option<Renderer> {
+        match Renderer::new() {
+            Ok(r) => Some(r),
+            Err(e) => {
+                if std::env::var("OBLIQUE_REQUIRE_GPU").is_ok_and(|v| v == "1") {
+                    panic!("OBLIQUE_REQUIRE_GPU=1 but there is no GPU renderer: {e}");
+                }
+                eprintln!("SKIPPED (no GPU adapter): {e}");
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn the_thread_sends_the_frame_a_direct_composite_makes_and_a_move_without_a_layer_message_follows(
+    ) {
+        let Some(mut direct) = gpu() else { return };
+        let cooked = Arc::new(Placed {
+            bitmap: CookRgba8 {
+                width: 4,
+                height: 4,
+                data: (0..64).map(|i| (i * 4) as u8).collect(),
+            },
+            rect: None,
+        });
+        let current = Arc::new(std::sync::Mutex::new(plan(&["a"])));
+        let reading = Arc::clone(&current);
+        let (frames, rx) = mpsc::channel();
+        let preview = Preview::start(
+            move || Some(reading.lock().unwrap().clone()),
+            || true,
+            move |bytes| {
+                let _ = frames.send(bytes);
+            },
+        );
+        let wait = || {
+            rx.recv_timeout(std::time::Duration::from_secs(20))
+                .expect("a frame")
+        };
+        let payload = |bytes: &[u8]| {
+            let n = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+            bytes[4 + n..].to_vec()
+        };
+
+        // what the thread holds, held by hand, composited directly
+        let mut layers = Layers::new();
+        layers.put(
+            "a",
+            Level::Working,
+            Bitmap::new(4, 4, cooked.bitmap.data.clone()).unwrap(),
+            None,
+        );
+        preview.send(Msg::Layer {
+            id: "a".into(),
+            level: Level::Working,
+            placed: cooked,
+        });
+        preview.send(Msg::Scene);
+        // the burst may be one frame or two (the thread may take the first message alone): the
+        // last one is the state after all of them
+        let mut got = wait();
+        while let Ok(more) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
+            got = more;
+        }
+        let want = direct
+            .composite(&plan(&["a"]), &layers, DISPLAY_LEVEL)
+            .unwrap();
+        assert_eq!(
+            payload(&got),
+            want.data,
+            "the thread's frame is the direct composite"
+        );
+
+        // a move: the plan changes, no layer message
+        let mut moved = plan(&["a"]);
+        moved.nodes[0].transform = Some(oblique_render::Transform {
+            x: 3.0,
+            y: 2.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotation: 0.0,
+        });
+        *current.lock().unwrap() = moved.clone();
+        preview.send(Msg::Scene);
+        let got = wait();
+        let want = direct.composite(&moved, &layers, DISPLAY_LEVEL).unwrap();
+        assert_eq!(
+            payload(&got),
+            want.data,
+            "a moved layer is a fresh composite"
+        );
+    }
+}

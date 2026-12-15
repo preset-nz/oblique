@@ -6,6 +6,7 @@ mod export;
 mod fonts;
 mod menu;
 mod models;
+mod preview;
 mod render_dump;
 mod sidecar;
 mod text_cmd;
