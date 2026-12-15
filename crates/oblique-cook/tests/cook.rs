@@ -57,6 +57,7 @@ fn blur_and_invert() -> Catalogue {
             description: None,
         }],
         backend: "python".into(),
+        histogram: false,
     };
     let invert = Op {
         drivers: vec![],
@@ -646,6 +647,7 @@ fn with_solid() -> Catalogue {
         ],
         drivers: vec![],
         backend: "python".into(),
+        histogram: false,
     };
     let mut ops = blur_and_invert().0;
     ops.push(solid);

@@ -1,23 +1,31 @@
-//! The cook: every layer a composite at a level draws, cooked from a [`Scene`] read from the document's tree. The model
-//! is `renderFullRes` with `cookNodeFullRes` (`src/project/export.ts`, `src/cook/cook.ts`),
-//! generalised to a level: one-shot, no cache, drivers cooked first and a failure stops the run
-//! rather than being replaced by something else. Where it differs from them, on purpose:
+//! The cook: a layer's bitmap at a level, cooked from a [`Scene`] read from the document's tree.
+//! The model is `renderFullRes` with `cookNodeFullRes` (`src/project/export.ts`,
+//! `src/cook/cook.ts`), generalised to a level.
+//!
+//! Two ways in. [`Cooker::cook_layer`] cooks one layer over [`Caches`], which last between calls:
+//! the decoded pictures, the prefix cache, and every cooked layer's key. The scheduler (story
+//! 5b's step 3) drives it a layer at a time, drivers first. [`Cooker::cook_scene`] is the
+//! one-shot path over a throwaway `Caches`: every layer the composite draws, drivers cooked
+//! first, and a failure stops the run rather than being replaced by something else. Where the
+//! one-shot path differs from the app's cook, on purpose:
 //!
 //! - a driver layer is cooked once per run, not again for each layer that reads it (ops are
 //!   deterministic, so the bytes are the same);
 //! - a locked layer is read from its bake and given back as [`Level::Baked`] whatever level was
 //!   asked, and a locked layer with no bake is cooked at full size.
 //!
-//! Not ported, because they exist only for a document that changes while a cook is in flight: the
-//! prefix cache, `lastStack` splitting, the race guards, `clearDirty`, histograms, the last-cook
-//! readout and the toast burst.
+//! Cooks are keyed, not flagged: a [`CookKey`] holds everything a bitmap is made from, and a
+//! layer is stale when nothing is cached at the level or the cached key differs from the key
+//! now. What isn't ported is what a key makes unnecessary (the dirty flags, `clearDirty`, the
+//! race guards of a cook that awaits while the document changes), and the webview's last-cook
+//! readout and toast burst.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use oblique_image::{decode, resize};
+use oblique_image::decode;
 use oblique_model::{Catalogue, Level, Oblique, Op, Rgba8};
 use oblique_raster::{
     raster_rect_for, rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask,
@@ -29,8 +37,11 @@ use rhizome_core::{IdSource, Tree};
 use rhizome_pom::{Document, FileStore};
 use serde_json::{json, Map, Value as Json};
 
-use crate::scene::{read_scene, Background, Driver, Kind, Layer, Mask, Modifier, Scene, TextLayer};
+use crate::keys::{cook_key, driver_raster_level, picture_key, stack_of, CookKey, SourceKey};
+use crate::prefix::{first_diff, is_prefix, Prefix, PrefixEntry};
+use crate::scene::{read_scene, Background, Driver, Kind, Layer, Mask, Scene, TextLayer};
 use crate::sidecar::{is_cancelled, Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
+use crate::sources::{Pending, Sources};
 use crate::{Cancel, CookError, Progress, SourceFailure};
 
 /// How long a request may take at [`Level::Baked`], where a full-size Hatch can take a while.
@@ -210,13 +221,13 @@ impl Cooker {
         level: Level,
         on_layer: &mut dyn FnMut(Progress<'_>),
     ) -> Result<Cooked, CookError> {
+        let mut caches = Caches::default();
         let mut run = Run {
             cooker: self,
+            caches: &mut caches,
             scene,
             project: project_path,
-            pictures: HashMap::new(),
             shaped: HashMap::new(),
-            cooked: HashMap::new(),
         };
         let mut placed: Vec<(String, Level, Arc<Placed>)> = vec![];
         let total = scene.layers.iter().filter(|l| l.visible).count();
@@ -229,26 +240,28 @@ impl Cooker {
             });
             // a locked layer is frozen: its bake, whatever level was asked
             if layer.locked {
-                if let Some(bake) = run.read_bake(layer) {
+                if let Some(bake) = run.cooker.read_bake(scene, layer, project_path) {
                     placed.push((layer.id.clone(), Level::Baked, Arc::new(bake)));
                     continue;
                 }
-                let p = run.cook_layer(layer, Level::Baked, &HashSet::new())?;
+                let p = run.cook_deep(layer, Level::Baked, &HashSet::new())?;
                 placed.push((layer.id.clone(), Level::Baked, p));
                 continue;
             }
-            let p = run.cook_layer(layer, level, &HashSet::new())?;
+            let p = run.cook_deep(layer, level, &HashSet::new())?;
             placed.push((layer.id.clone(), level, p));
         }
         let background = match &scene.background {
-            Some(Background::Image { source }) => {
-                Some(run.picture("background", source)?.as_ref().clone())
-            }
+            Some(Background::Image { source }) => Some(
+                run.source_picture("background", source, None)?
+                    .as_ref()
+                    .clone(),
+            ),
             _ => None,
         };
-        // the memos hold the other references to each bitmap
-        run.cooked.clear();
         drop(run);
+        // the caches hold the other references to each bitmap
+        caches.cooked.clear();
         let layers = placed
             .into_iter()
             .map(|(id, level, p)| {
@@ -267,13 +280,259 @@ impl Cooker {
             background,
         })
     }
+
+    /// One layer's bitmap at `level`, cooked and filed in `caches`: the story-5b cook. The layers
+    /// it reads are not cooked here: their rasters are read from `caches` as they stand (the
+    /// level's, else the bake, else the other level's), so cook them first. A layer nothing else
+    /// reads, and that isn't locked, keeps only its key and generation in `caches`, not its bytes.
+    /// `histograms` asks the ops that draw one for it, at [`Level::Draft`] only.
+    ///
+    /// A failure leaves `caches` as it was, except that the pictures decoded on the way stay.
+    pub fn cook_layer(
+        &mut self,
+        caches: &mut Caches,
+        scene: &Scene,
+        layer: &Layer,
+        level: Level,
+        project_path: Option<&Path>,
+        histograms: bool,
+    ) -> Result<LayerCook, CookError> {
+        let keep = needs_bytes(scene, layer);
+        let mut run = Run {
+            cooker: self,
+            caches,
+            scene,
+            project: project_path,
+            shaped: HashMap::new(),
+        };
+        run.cook_layer(layer, level, histograms, keep)
+    }
+
+    /// A locked layer's bake, `<project>.baked/<id>.png` with its rect from `<id>.json` (else the
+    /// logical frame). `None` when it is missing or unreadable: the layer is cooked, as the app
+    /// rehydrates one.
+    pub fn read_bake(
+        &self,
+        scene: &Scene,
+        layer: &Layer,
+        project: Option<&Path>,
+    ) -> Option<Placed> {
+        // with no file (Untitled) there is no folder of bakes, and `use_bakes(false)` skips them
+        let project = project.filter(|_| self.use_bakes)?;
+        let dir = PathBuf::from(format!("{}.baked", project.display()));
+        let bitmap = decode(&std::fs::read(dir.join(format!("{}.png", layer.id))).ok()?).ok()?;
+        let rect = match &layer.kind {
+            Kind::Pixel { .. } => None,
+            _ => {
+                let [w, h] = scene.document_size;
+                let frame = RasterRect {
+                    x: 0.0,
+                    y: 0.0,
+                    w,
+                    h,
+                };
+                let stored = std::fs::read(dir.join(format!("{}.json", layer.id)))
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Json>(&b).ok())
+                    .and_then(|j| {
+                        let n = |k: &str| j.get(k).and_then(Json::as_f64).filter(|v| v.is_finite());
+                        let r = RasterRect {
+                            x: n("x")?,
+                            y: n("y")?,
+                            w: n("w")?,
+                            h: n("h")?,
+                        };
+                        (r.w > 0.0 && r.h > 0.0).then_some(r)
+                    });
+                Some(stored.unwrap_or(frame))
+            }
+        };
+        Some(Placed { bitmap, rect })
+    }
+}
+
+/// What lasts between cooks: the decoded pictures, the prefix cache, the `pending://` files held
+/// in memory, and for every cooked layer and level the key it was cooked from and a generation.
+/// The bytes are kept only for a layer another layer reads, or a locked one (see
+/// [`Cooker::cook_layer`]).
+#[derive(Default)]
+pub struct Caches {
+    pub sources: Sources,
+    pub prefix: Prefix,
+    /// `pending://` path to the bytes of a file not yet written (Create Depth Map in an Untitled
+    /// document).
+    pub pending: Pending,
+    cooked: HashMap<(String, Level), Stored>,
+    /// Bumped on every write, never reset: the stand-in for `cache.getSeq`. A consumer's key
+    /// holds the generation of each driver raster it was cooked from, so a driver's recook
+    /// always reads as a change.
+    generation: u64,
+}
+
+struct Stored {
+    /// What the bitmap was cooked from, taken when the cook began.
+    key: CookKey,
+    generation: u64,
+    placed: Option<Arc<Placed>>,
+}
+
+impl Caches {
+    /// Files a cooked layer at a level: its key, the bitmap if it is kept, and a fresh
+    /// generation, which is returned.
+    fn file(
+        &mut self,
+        layer: &str,
+        level: Level,
+        key: CookKey,
+        placed: Option<Arc<Placed>>,
+    ) -> u64 {
+        self.generation += 1;
+        let generation = self.generation;
+        self.cooked.insert(
+            (layer.to_string(), level),
+            Stored {
+                key,
+                generation,
+                placed,
+            },
+        );
+        generation
+    }
+
+    /// Files a bitmap made elsewhere (a locked layer's bake read from disk) so consumers read it
+    /// as a driver. Returns its generation.
+    pub fn put(&mut self, layer: &str, level: Level, key: CookKey, placed: Arc<Placed>) -> u64 {
+        self.file(layer, level, key, Some(placed))
+    }
+
+    /// The generation of the bitmap held for a layer at a level: `None` when there is none
+    /// (nothing cooked, or cooked without keeping its bytes), so a consumer's key says "no
+    /// raster" there.
+    pub fn generation_of(&self, layer: &str, level: Level) -> Option<u64> {
+        let s = self.cooked.get(&(layer.to_string(), level))?;
+        s.placed.as_ref().map(|_| s.generation)
+    }
+
+    /// The bitmap held for a layer at a level.
+    pub fn raster(&self, layer: &str, level: Level) -> Option<&Arc<Placed>> {
+        self.cooked
+            .get(&(layer.to_string(), level))?
+            .placed
+            .as_ref()
+    }
+
+    /// `cachedDriverRaster`: the raster a consumer cooking at `level` reads for `layer`, and the
+    /// level it was found at. That level's, else the bake's, else the other preview level's.
+    pub fn driver_raster(&self, layer: &str, level: Level) -> Option<(Level, Arc<Placed>)> {
+        let (found, _) = driver_raster_level(layer, level, &|n, l| self.generation_of(n, l))?;
+        self.raster(layer, found).map(|p| (found, Arc::clone(p)))
+    }
+
+    /// Whether `layer` must be cooked for `level`: nothing is cached there, or what is was cooked
+    /// from a key that differs from the one now, or it is a layer that must hold its bytes and
+    /// doesn't.
+    pub fn stale(
+        &self,
+        scene: &Scene,
+        layer: &Layer,
+        level: Level,
+        project: Option<&Path>,
+        ops: &Catalogue,
+    ) -> bool {
+        let Some(stored) = self.cooked.get(&(layer.id.clone(), level)) else {
+            return true;
+        };
+        if stored.placed.is_none() && needs_bytes(scene, layer) {
+            return true;
+        }
+        stored.key
+            != cook_key(scene, layer, level, project, ops, &|n, l| {
+                self.generation_of(n, l)
+            })
+    }
+
+    /// The key a layer was last cooked from at a level.
+    pub fn key_of(&self, layer: &str, level: Level) -> Option<&CookKey> {
+        self.cooked.get(&(layer.to_string(), level)).map(|s| &s.key)
+    }
+
+    /// Drops everything held for a layer (it was deleted).
+    pub fn forget_layer(&mut self, layer: &str) {
+        self.cooked.retain(|(name, _), _| name != layer);
+        self.prefix.clear_layer(layer);
+    }
+
+    /// Drops everything (a document was opened or made).
+    pub fn reset(&mut self) {
+        self.cooked.clear();
+        self.prefix.clear_all();
+        self.sources.clear();
+        self.pending.clear();
+    }
+
+    /// Lets go of the decoded pictures no layer of `scene` reads any more.
+    pub fn retain_sources(&mut self, scene: &Scene, project: Option<&Path>) {
+        let mut used: HashSet<PathBuf> = HashSet::new();
+        let mut note = |stored: &str| match picture_key(stored, project) {
+            SourceKey::Picture { path, .. } => {
+                used.insert(path);
+            }
+            SourceKey::Pending { path } => {
+                used.insert(PathBuf::from(path));
+            }
+            _ => {}
+        };
+        for layer in &scene.layers {
+            if let Kind::Pixel {
+                source,
+                generator: None,
+                ..
+            } = &layer.kind
+            {
+                note(source);
+            }
+        }
+        if let Some(Background::Image { source }) = &scene.background {
+            note(source);
+        }
+        self.sources.retain(&used);
+    }
+}
+
+/// Whether a layer's bytes are kept: another layer reads it, or it is locked (and so read back
+/// as a bake).
+fn needs_bytes(scene: &Scene, layer: &Layer) -> bool {
+    layer.locked || scene.layers.iter().any(|l| l.reads.contains(&layer.id))
+}
+
+/// A cooked layer, and what the cook learned.
+pub struct LayerCook {
+    pub placed: Arc<Placed>,
+    /// What the bitmap was cooked from.
+    pub key: CookKey,
+    /// The write's generation in [`Caches`].
+    pub generation: u64,
+    /// The histograms the draft cook asked for, by the id of the modifier whose input was
+    /// counted: `{luma, r, g, b}`, 256 counts each. Only for the steps this cook ran: a step
+    /// inside a reused prefix is not counted again.
+    pub histograms: Vec<(String, Json)>,
+    /// How many steps of the stack came from the prefix cache.
+    pub reused: usize,
+}
+
+/// A cook's result before it is filed.
+struct Fresh {
+    placed: Placed,
+    key: CookKey,
+    histograms: Vec<(String, Json)>,
+    reused: usize,
 }
 
 /// A cooked layer's bitmap, and the rect it was cooked over.
 #[derive(Clone, Debug)]
-struct Placed {
-    bitmap: Rgba8,
-    rect: Option<RasterRect>,
+pub struct Placed {
+    pub bitmap: Rgba8,
+    pub rect: Option<RasterRect>,
 }
 
 /// A text layer's shaped geometry, in anchor space.
@@ -284,14 +543,11 @@ struct Shaped {
 
 struct Run<'a> {
     cooker: &'a mut Cooker,
+    caches: &'a mut Caches,
     scene: &'a Scene,
     project: Option<&'a Path>,
-    /// Decoded pictures by resolved path: a picture used twice is read once.
-    pictures: HashMap<PathBuf, Arc<Rgba8>>,
     /// Shaped text by layer id.
     shaped: HashMap<String, Arc<Shaped>>,
-    /// Freshly cooked layers by id and level: a driver read by two layers is cooked once.
-    cooked: HashMap<(String, Level), Arc<Placed>>,
 }
 
 /// A modifier's stored params for the request: a `spatial` param is multiplied by the level's
@@ -318,7 +574,7 @@ fn scaled_params(
 }
 
 /// Source size x factor, rounded half up, at least 1 px a side (`computeTargetSize`).
-fn target_size(w: f64, h: f64, factor: f64) -> (u32, u32) {
+pub(crate) fn target_size(w: f64, h: f64, factor: f64) -> (u32, u32) {
     let side = |v: f64| (v * factor + 0.5).floor().max(1.0) as u32;
     (side(w), side(h))
 }
@@ -382,6 +638,10 @@ pub fn resolve_source_path(stored: &str, project: Option<&Path>) -> Result<PathB
 
 /// A modifier as the request wants it.
 struct CookMod {
+    /// The modifier's id: a histogram in the reply is filed under it.
+    id: String,
+    /// Whether the op draws a histogram of its input.
+    histogram: bool,
     op: String,
     backend: String,
     params: Map<String, Json>,
@@ -420,69 +680,36 @@ impl Run<'_> {
         self.cooker.ops.0.iter().find(|o| o.name == name)
     }
 
-    fn picture(&mut self, label: &str, stored: &str) -> Result<Arc<Rgba8>, CookError> {
+    /// A layer's picture (`label` names it in an error) from the caches' sources: at `size`, or
+    /// as decoded.
+    fn source_picture(
+        &mut self,
+        label: &str,
+        stored: &str,
+        size: Option<(u32, u32)>,
+    ) -> Result<Arc<Rgba8>, CookError> {
         let fail = |path: &str, reason| CookError::Source {
             label: label.to_string(),
             path: path.to_string(),
             reason,
         };
-        let path = resolve_source_path(stored, self.project).map_err(|r| fail(stored, r))?;
-        if let Some(p) = self.pictures.get(&path) {
-            return Ok(Arc::clone(p));
+        // a `pending://` file is held in memory, never on disk: it has no path to resolve
+        if !stored.starts_with("pending://") {
+            resolve_source_path(stored, self.project).map_err(|r| fail(stored, r))?;
         }
-        let shown = path.display().to_string();
-        let bytes = std::fs::read(&path).map_err(|e| {
-            fail(
-                &shown,
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    SourceFailure::NotFound
-                } else {
-                    SourceFailure::Unreadable(e.to_string())
-                },
-            )
-        })?;
-        let image =
-            decode(&bytes).map_err(|e| fail(&shown, SourceFailure::Decode(e.to_string())))?;
-        let image = Arc::new(image);
-        self.pictures.insert(path, Arc::clone(&image));
-        Ok(image)
-    }
-
-    /// A locked layer's bake, `<project>.baked/<id>.png` with its rect from `<id>.json` (else the
-    /// logical frame). `None` when it is missing or unreadable: the layer is cooked, as the app
-    /// rehydrates one.
-    fn read_bake(&self, layer: &Layer) -> Option<Placed> {
-        // with no file (Untitled) there is no folder of bakes, and `use_bakes(false)` skips them
-        let project = self.project.filter(|_| self.cooker.use_bakes)?;
-        let dir = PathBuf::from(format!("{}.baked", project.display()));
-        let bitmap = decode(&std::fs::read(dir.join(format!("{}.png", layer.id))).ok()?).ok()?;
-        let rect = match &layer.kind {
-            Kind::Pixel { .. } => None,
-            _ => {
-                let [w, h] = self.scene.document_size;
-                let frame = RasterRect {
-                    x: 0.0,
-                    y: 0.0,
-                    w,
-                    h,
-                };
-                let stored = std::fs::read(dir.join(format!("{}.json", layer.id)))
-                    .ok()
-                    .and_then(|b| serde_json::from_slice::<Json>(&b).ok())
-                    .and_then(|j| {
-                        let n = |k: &str| j.get(k).and_then(Json::as_f64).filter(|v| v.is_finite());
-                        let r = RasterRect {
-                            x: n("x")?,
-                            y: n("y")?,
-                            w: n("w")?,
-                            h: n("h")?,
-                        };
-                        (r.w > 0.0 && r.h > 0.0).then_some(r)
-                    });
-                Some(stored.unwrap_or(frame))
-            }
+        let key = picture_key(stored, self.project);
+        let shown = match &key {
+            SourceKey::Picture { path, .. } => path.display().to_string(),
+            _ => stored.to_string(),
         };
-        Some(Placed { bitmap, rect })
+        let Caches {
+            sources, pending, ..
+        } = &mut *self.caches;
+        match size {
+            Some((w, h)) => sources.resized(&key, pending, w, h),
+            None => sources.full(&key, pending),
+        }
+        .map_err(|reason| fail(&shown, reason))
     }
 
     /// A text layer's glyph outlines, shaped with the font the app would use: the layer's own
@@ -520,32 +747,136 @@ impl Run<'_> {
         Ok(shaped)
     }
 
-    /// One layer cooked at `level`, with the layers it reads cooked first. Memoised per run.
+    /// One layer cooked at `level` and filed in the caches (`keep` holds its bytes there). The
+    /// layers it reads are not cooked here: their rasters are read from the caches as they stand.
     fn cook_layer(
+        &mut self,
+        layer: &Layer,
+        level: Level,
+        histograms: bool,
+        keep: bool,
+    ) -> Result<LayerCook, CookError> {
+        self.check_cancel()?;
+        let done = self
+            .cook_fresh(layer, level, histograms)
+            .map_err(|e| e.in_layer(&layer.label))?;
+        let placed = Arc::new(done.placed);
+        let generation = self.caches.file(
+            &layer.id,
+            level,
+            done.key.clone(),
+            keep.then(|| Arc::clone(&placed)),
+        );
+        Ok(LayerCook {
+            placed,
+            key: done.key,
+            generation,
+            histograms: done.histograms,
+            reused: done.reused,
+        })
+    }
+
+    /// The one-shot path: a layer cooked with the layers it reads cooked first, depth first, each
+    /// at `level` (a locked driver too: it is cooked, not read from its bake). A layer already
+    /// cooked at the level in this run is read from the caches; one already waiting further up (a
+    /// cycle, in a document from elsewhere) is skipped, and reads as transparent.
+    fn cook_deep(
         &mut self,
         layer: &Layer,
         level: Level,
         visiting: &HashSet<String>,
     ) -> Result<Arc<Placed>, CookError> {
-        let key = (layer.id.clone(), level);
-        if let Some(p) = self.cooked.get(&key) {
+        if let Some(p) = self.caches.raster(&layer.id, level) {
             return Ok(Arc::clone(p));
         }
         self.check_cancel()?;
-        let placed = self
-            .cook_fresh(layer, level, visiting)
-            .map_err(|e| e.in_layer(&layer.label))?;
-        let placed = Arc::new(placed);
-        self.cooked.insert(key, Arc::clone(&placed));
-        Ok(placed)
+        let mut inner = visiting.clone();
+        inner.insert(layer.id.clone());
+        let scene = self.scene;
+        for name in &layer.reads {
+            let Some(target) = scene.layer(name) else {
+                continue;
+            };
+            if !inner.contains(name) {
+                self.cook_deep(target, level, &inner)?;
+            }
+        }
+        Ok(self.cook_layer(layer, level, false, true)?.placed)
+    }
+
+    /// The key the layer's bitmap at `level` would be cooked from, now.
+    fn key_of(&self, layer: &Layer, level: Level) -> CookKey {
+        cook_key(
+            self.scene,
+            layer,
+            level,
+            self.project,
+            &self.cooker.ops,
+            &|name, level| self.caches.generation_of(name, level),
+        )
+    }
+
+    /// The layer's source pixels at `width` x `height`, before any step.
+    #[allow(clippy::too_many_arguments)]
+    fn source_bytes(
+        &mut self,
+        layer: &Layer,
+        shaped: Option<&Arc<Shaped>>,
+        rect: RasterRect,
+        width: u32,
+        height: u32,
+        factor: f64,
+    ) -> Result<Vec<u8>, CookError> {
+        Ok(match &layer.kind {
+            // a generator layer: a transparent page for the generator, the stack's first step,
+            // to draw on
+            Kind::Pixel {
+                generator: Some(_), ..
+            } => vec![0u8; width as usize * height as usize * 4],
+            Kind::Pixel { source, .. } => self
+                .source_picture(&layer.label, source, Some((width, height)))?
+                .data
+                .clone(),
+            Kind::Vector { paths, fill_rule } => {
+                rasterize_vector(&VectorRaster {
+                    paths: paths.clone(),
+                    fill_rule: *fill_rule,
+                    rect,
+                    width,
+                    height,
+                    factor,
+                })
+                .map_err(|e| CookError::Raster(e.to_string()))?
+                .data
+            }
+            Kind::Text(t) => {
+                rasterize_text(&TextRaster {
+                    node: TextStyle {
+                        fill: t.fill.clone(),
+                        stroke: t.stroke.as_ref().map(|s| oblique_raster::TextStroke {
+                            color: s.color.clone(),
+                            width: s.width,
+                        }),
+                        position: t.position,
+                    },
+                    paths: shaped.map(|s| s.paths.clone()).unwrap_or_default(),
+                    rect,
+                    width,
+                    height,
+                    factor,
+                })
+                .map_err(|e| CookError::Raster(e.to_string()))?
+                .data
+            }
+        })
     }
 
     fn cook_fresh(
         &mut self,
         layer: &Layer,
         level: Level,
-        visiting: &HashSet<String>,
-    ) -> Result<Placed, CookError> {
+        want_histograms: bool,
+    ) -> Result<Fresh, CookError> {
         let factor = level.factor();
         let doc = self.scene.document_size;
         let extent = layer.extent(doc);
@@ -573,125 +904,107 @@ impl Run<'_> {
             ),
         };
         let (width, height) = target_size(rect.w, rect.h, factor);
+        let rect_out = (!matches!(layer.kind, Kind::Pixel { .. })).then_some(rect);
 
-        // source pixels
-        let mut bytes = match &layer.kind {
-            // a generator layer: a transparent page for the generator, the stack's first step,
-            // to draw on
-            Kind::Pixel {
-                generator: Some(_), ..
-            } => vec![0u8; width as usize * height as usize * 4],
-            Kind::Pixel { source, .. } => {
-                let picture = self.picture(&layer.label, source)?;
-                resize(&picture, width, height).data
-            }
-            Kind::Vector { paths, fill_rule } => {
-                rasterize_vector(&VectorRaster {
-                    paths: paths.clone(),
-                    fill_rule: *fill_rule,
-                    rect,
-                    width,
-                    height,
-                    factor,
-                })
-                .map_err(|e| CookError::Raster(e.to_string()))?
-                .data
-            }
-            Kind::Text(t) => {
-                rasterize_text(&TextRaster {
-                    node: TextStyle {
-                        fill: t.fill.clone(),
-                        stroke: t.stroke.as_ref().map(|s| oblique_raster::TextStroke {
-                            color: s.color.clone(),
-                            width: s.width,
-                        }),
-                        position: t.position,
+        // what this cook is made from, taken before anything is read: the prefix is filed under
+        // it, and only if it still reads the same when the cook is done
+        let key = self.key_of(layer, level);
+        let stack = stack_of(layer);
+        let stack_len = stack.len();
+        if stack.is_empty() {
+            let data = self.source_bytes(layer, shaped.as_ref(), rect, width, height, factor)?;
+            return Ok(Fresh {
+                placed: Placed {
+                    bitmap: Rgba8 {
+                        width,
+                        height,
+                        data,
                     },
-                    paths: shaped.as_ref().map(|s| s.paths.clone()).unwrap_or_default(),
-                    rect,
-                    width,
-                    height,
-                    factor,
-                })
-                .map_err(|e| CookError::Raster(e.to_string()))?
-                .data
-            }
-        };
-
-        // the steps (`stackOf`): the generator, then every enabled modifier, in one run
-        let generator = match &layer.kind {
-            Kind::Pixel {
-                generator: Some(g), ..
-            } => Some(g),
-            _ => None,
-        };
-        let enabled: Vec<&Modifier> = layer.modifiers.iter().filter(|m| m.enabled).collect();
-        if enabled.is_empty() && generator.is_none() {
-            return Ok(Placed {
-                bitmap: Rgba8 {
-                    width,
-                    height,
-                    data: bytes,
+                    rect: rect_out,
                 },
-                rect: (!matches!(layer.kind, Kind::Pixel { .. })).then_some(rect),
+                key,
+                histograms: vec![],
+                reused: 0,
             });
         }
 
-        // the pixel layers this one's enabled modifiers read, cooked first, at this level; one
-        // already waiting further up (a cycle in a document from elsewhere) reads as transparent
-        let mut inner = visiting.clone();
-        inner.insert(layer.id.clone());
+        // a stored intermediate is only a hit when it was built from exactly this source, at
+        // exactly this size, by an exact prefix of this stack
+        let hit = self
+            .caches
+            .prefix
+            .get(&layer.id, level)
+            .filter(|e| {
+                !e.steps.is_empty()
+                    && e.source == key.source
+                    && e.size == (width, height)
+                    && e.bytes.len() == width as usize * height as usize * 4
+                    && is_prefix(&e.steps, &key.steps)
+            })
+            .map(|e| (e.steps.len(), e.bytes.clone()));
+        let (start, mut bytes) = match hit {
+            Some(hit) => hit,
+            None => (
+                0,
+                self.source_bytes(layer, shaped.as_ref(), rect, width, height, factor)?,
+            ),
+        };
+
+        // the pixel layers this one's enabled modifiers read, as the caches hold them: the
+        // caller cooked them first. One with nothing cooked (a cycle) reads as transparent.
         let mut drivers: HashMap<String, Option<Arc<Placed>>> = HashMap::new();
-        let scene = self.scene;
         for name in &layer.reads {
-            let Some(target) = scene.layer(name) else {
-                continue;
-            };
-            if inner.contains(name) {
-                drivers.insert(name.clone(), None);
+            if self.scene.layer(name).is_none() {
                 continue;
             }
-            let cooked = self.cook_layer(target, level, &inner)?;
-            drivers.insert(name.clone(), Some(cooked));
+            drivers.insert(
+                name.clone(),
+                self.caches.driver_raster(name, level).map(|(_, p)| p),
+            );
         }
 
+        // only the steps the prefix hasn't applied are built, and so only their masks drawn
         let origin = Point {
             x: rect.x,
             y: rect.y,
         };
         let mut mods: Vec<CookMod> = vec![];
-        if let Some(g) = generator {
-            // it draws on the transparent page: no mask, no driver
-            let descriptor = self.op(&g.op).cloned();
-            mods.push(CookMod {
-                op: g.op.clone(),
-                backend: descriptor
-                    .as_ref()
-                    .map_or_else(|| "python".to_string(), |d| d.backend.clone()),
-                params: scaled_params(descriptor.as_ref(), &g.params, factor),
-                mask: None,
-                driver: None,
-            });
-        }
-        for m in &enabled {
+        for step in &stack[start..] {
+            let m = step.modifier;
             let descriptor = self.op(&m.op).cloned();
+            let backend = descriptor
+                .as_ref()
+                .map_or_else(|| "python".to_string(), |d| d.backend.clone());
+            let histogram = descriptor.as_ref().is_some_and(|d| d.histogram);
+            if step.generator {
+                // it draws on the transparent page: no mask, no driver
+                mods.push(CookMod {
+                    id: m.id.clone(),
+                    op: m.op.clone(),
+                    backend,
+                    params: scaled_params(descriptor.as_ref(), &m.params, factor),
+                    mask: None,
+                    driver: None,
+                    histogram,
+                });
+                continue;
+            }
             let mask = match &m.mask {
                 Some(mask) => {
                     self.mask_plane(layer, mask, &drivers, extent, origin, width, height, factor)?
                 }
                 None => None,
             };
-            let backend = descriptor
-                .as_ref()
-                .map_or_else(|| "python".to_string(), |d| d.backend.clone());
             let Some(d) = descriptor else {
                 // not in the catalogue: unscaled and undriven; the sidecar refuses it by name
                 mods.push(CookMod {
+                    id: m.id.clone(),
                     op: m.op.clone(),
                     backend,
                     params: m.params.iter().cloned().collect(),
                     mask,
                     driver: None,
+                    histogram,
                 });
                 continue;
             };
@@ -703,15 +1016,124 @@ impl Run<'_> {
                 _ => None,
             };
             mods.push(CookMod {
+                id: m.id.clone(),
                 op: m.op.clone(),
                 backend,
                 params: scaled_params(Some(&d), &m.params, factor),
                 mask,
                 driver,
+                histogram,
             });
         }
 
-        // same-backend runs; a Rust run fails before anything is sent
+        // a Rust op fails before anything is sent
+        if let Some(m) = mods.iter().find(|m| m.backend == "rust") {
+            return Err(CookError::RustOp {
+                label: layer.label.clone(),
+                op: m.op.clone(),
+            });
+        }
+
+        // where this stack first differs from the last one cooked is where an edit is
+        // happening; everything before it is worth keeping as the next prefix. Split only
+        // strictly inside the steps not yet applied.
+        let diff = self
+            .caches
+            .prefix
+            .last_stack(&layer.id, level)
+            .map_or(0, |last| first_diff(last, &key.steps));
+        let split = diff > start && diff < stack_len;
+
+        let timeout = if level == Level::Baked {
+            BAKED_TIMEOUT
+        } else {
+            REQUEST_TIMEOUT
+        };
+        // the draft cook asks the ops that draw a histogram for it
+        let ask = want_histograms && level == Level::Draft;
+        let mut histograms = vec![];
+        let mut new_prefix = None;
+        if split {
+            let tail = mods.split_off(diff - start);
+            bytes = self.run_mods(
+                &layer.id,
+                width,
+                height,
+                mods,
+                bytes,
+                timeout,
+                ask,
+                &mut histograms,
+            )?;
+            new_prefix = Some(PrefixEntry {
+                source: key.source.clone(),
+                size: (width, height),
+                steps: key.steps[..diff].to_vec(),
+                // copied: the run below must not be able to touch what we keep
+                bytes: bytes.clone(),
+            });
+            bytes = self.run_mods(
+                &layer.id,
+                width,
+                height,
+                tail,
+                bytes,
+                timeout,
+                ask,
+                &mut histograms,
+            )?;
+        } else {
+            bytes = self.run_mods(
+                &layer.id,
+                width,
+                height,
+                mods,
+                bytes,
+                timeout,
+                ask,
+                &mut histograms,
+            )?;
+        }
+
+        // the prefix commit: only now the whole cook has succeeded, and only if every input it
+        // was derived from still reads as it did at the start (a file overwritten mid-cook). A
+        // failed cook leaves the previous entry in place.
+        if self.key_of(layer, level) == key {
+            if let Some(entry) = new_prefix {
+                self.caches.prefix.set(&layer.id, level, entry);
+            }
+            self.caches
+                .prefix
+                .set_last_stack(&layer.id, level, key.steps.clone());
+        }
+        Ok(Fresh {
+            placed: Placed {
+                bitmap: Rgba8 {
+                    width,
+                    height,
+                    data: bytes,
+                },
+                rect: rect_out,
+            },
+            key,
+            histograms,
+            reused: start,
+        })
+    }
+
+    /// `mods` sent as consecutive same-backend runs, each the output of the one before.
+    #[allow(clippy::too_many_arguments)]
+    fn run_mods(
+        &mut self,
+        layer: &str,
+        width: u32,
+        height: u32,
+        mods: Vec<CookMod>,
+        image: Vec<u8>,
+        timeout: Duration,
+        ask: bool,
+        histograms: &mut Vec<(String, Json)>,
+    ) -> Result<Vec<u8>, CookError> {
         let mut runs: Vec<Vec<CookMod>> = vec![];
         for m in mods {
             match runs.last_mut() {
@@ -719,34 +1141,17 @@ impl Run<'_> {
                 _ => runs.push(vec![m]),
             }
         }
-        for run in &runs {
-            if run[0].backend == "rust" {
-                return Err(CookError::RustOp {
-                    label: layer.label.clone(),
-                    op: run[0].op.clone(),
-                });
-            }
-        }
-        let timeout = if level == Level::Baked {
-            BAKED_TIMEOUT
-        } else {
-            REQUEST_TIMEOUT
-        };
+        let mut bytes = image;
         for run in runs {
-            bytes = self.send_run(&layer.id, width, height, run, bytes, timeout)?;
+            bytes = self.send_run(layer, width, height, run, bytes, timeout, ask, histograms)?;
         }
-        Ok(Placed {
-            bitmap: Rgba8 {
-                width,
-                height,
-                data: bytes,
-            },
-            rect: (!matches!(layer.kind, Kind::Pixel { .. })).then_some(rect),
-        })
+        Ok(bytes)
     }
 
     /// One `cook` request for a run: the image, then the mask planes in modifier order, then the
-    /// driver planes (`packMaskedPayload`). `masks` and `drivers` are left out when empty.
+    /// driver planes (`packMaskedPayload`). `masks` and `drivers` are left out when empty, and
+    /// `histograms` unless `ask` and a modifier of the run draws one.
+    #[allow(clippy::too_many_arguments)]
     fn send_run(
         &mut self,
         layer: &str,
@@ -755,6 +1160,8 @@ impl Run<'_> {
         run: Vec<CookMod>,
         image: Vec<u8>,
         timeout: Duration,
+        ask: bool,
+        histograms: &mut Vec<(String, Json)>,
     ) -> Result<Vec<u8>, CookError> {
         let mut payload = image;
         let mut masks = vec![];
@@ -772,6 +1179,11 @@ impl Run<'_> {
                 payload.extend_from_slice(plane);
             }
         }
+        let asked: Vec<usize> = if ask {
+            (0..run.len()).filter(|&i| run[i].histogram).collect()
+        } else {
+            vec![]
+        };
         let mut header = json!({
             "op": "cook",
             "width": width,
@@ -784,10 +1196,13 @@ impl Run<'_> {
         if !drivers.is_empty() {
             header["drivers"] = Json::Array(drivers);
         }
+        if !asked.is_empty() {
+            header["histograms"] = json!(asked);
+        }
         self.check_cancel()?;
         let started = Instant::now();
         let cancel = self.cooker.cancel.clone();
-        let (_reply, out) =
+        let (reply, out) =
             self.cooker
                 .link
                 .request(header.clone(), &payload, timeout, cancel.as_ref())?;
@@ -806,6 +1221,25 @@ impl Run<'_> {
                 "the sidecar gave {} bytes for a {width} x {height} picture",
                 out.len()
             )));
+        }
+        // each entry's `modifierIndex` is an index into this request's modifiers; one that
+        // names no asking modifier, or isn't 256 counts in four channels, is dropped
+        for entry in reply
+            .get("histograms")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let Some(i) = entry.get("modifierIndex").and_then(Json::as_u64) else {
+                continue;
+            };
+            let Some(m) = asked.contains(&(i as usize)).then(|| &run[i as usize]) else {
+                continue;
+            };
+            if let Some(counts) = histogram_from_wire(entry) {
+                histograms.retain(|(id, _)| *id != m.id);
+                histograms.push((m.id.clone(), counts));
+            }
         }
         Ok(out)
     }
@@ -945,4 +1379,18 @@ fn shift(path: &VectorPath, by: Point) -> VectorPath {
             })
             .collect(),
     }
+}
+
+/// A histogram entry of a cook reply as the panel reads it: `luma`, `r`, `g` and `b`, 256
+/// counts each. Anything else is dropped.
+fn histogram_from_wire(entry: &Json) -> Option<Json> {
+    let mut out = Map::new();
+    for channel in ["luma", "r", "g", "b"] {
+        let counts = entry.get(channel)?.as_array()?;
+        if counts.len() != 256 || !counts.iter().all(Json::is_number) {
+            return None;
+        }
+        out.insert(channel.to_string(), Json::Array(counts.clone()));
+    }
+    Some(Json::Object(out))
 }

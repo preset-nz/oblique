@@ -349,6 +349,7 @@ fn blur_catalogue() -> Catalogue {
             hard_max: false,
         }],
         backend: "python".to_string(),
+        histogram: false,
     }])
 }
 
@@ -601,6 +602,7 @@ fn levels_catalogue() -> Catalogue {
                 float("out_white", "Output white", 255.0, 0.0, 255.0),
             ],
             backend: "python".to_string(),
+            histogram: false,
         },
         Op {
             name: "invert".into(),
@@ -610,6 +612,7 @@ fn levels_catalogue() -> Catalogue {
             drivers: vec![],
             params: vec![],
             backend: "python".to_string(),
+            histogram: false,
         },
     ])
 }
@@ -726,6 +729,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
             category: Some("distort".into()),
             drivers: vec![],
             backend: "python".into(),
+            histogram: false,
             params: vec![
                 number("progress", "Progress", "float", json!(0.35), 0.0, 1.0),
                 number("colonies", "Colonies", "int", json!(3), 1.0, 12.0),
@@ -779,6 +783,7 @@ fn jpeg_corrupt_catalogue() -> Catalogue {
             category: Some("colour".into()),
             drivers: vec![],
             backend: "python".into(),
+            histogram: false,
             params: vec![number("amount", "Amount", "float", json!(1.0), 0.0, 1.0)],
         },
     ])
@@ -890,6 +895,7 @@ fn solid_colour_catalogue() -> Catalogue {
                 param("opacity", "Opacity", "float", json!(1.0), Some((0.0, 1.0))),
             ],
             backend: "python".to_string(),
+            histogram: false,
         },
         Op {
             name: "invert".into(),
@@ -899,6 +905,7 @@ fn solid_colour_catalogue() -> Catalogue {
             drivers: vec![],
             params: vec![],
             backend: "python".to_string(),
+            histogram: false,
         },
     ])
 }

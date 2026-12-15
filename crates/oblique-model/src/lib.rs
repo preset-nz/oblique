@@ -114,6 +114,10 @@ pub struct Op {
     /// sidecar had no other.
     #[serde(default = "default_backend")]
     pub backend: String,
+    /// The op draws a histogram of the picture reaching it, which a draft cook asks for
+    /// (`@op(histogram=True)`, levels). Absent on the wire means it doesn't.
+    #[serde(default)]
+    pub histogram: bool,
 }
 
 fn default_backend() -> String {

@@ -16,12 +16,16 @@ use std::time::Duration;
 
 mod cook;
 pub mod frame;
+pub mod keys;
+pub mod prefix;
 pub mod scene;
 pub mod shared;
 pub mod sidecar;
+pub mod sources;
 
 pub use cook::{
-    js_json, resolve_source_path, Cooked, CookedLayer, Cooker, Override, Tap, Tapped, BAKED_TIMEOUT,
+    js_json, resolve_source_path, Caches, Cooked, CookedLayer, Cooker, LayerCook, Override, Placed,
+    Tap, Tapped, BAKED_TIMEOUT,
 };
 pub use oblique_model::{Level, Rgba8};
 pub use oblique_raster::RasterRect;
@@ -138,6 +142,11 @@ impl fmt::Display for CookError {
                 path,
                 reason,
             } => match reason {
+                // the same, once its bytes are asked for and not held
+                SourceFailure::NotFound if path.starts_with("pending://") => write!(
+                    f,
+                    "\"{label}\": this layer's file is only in memory until the document is saved: save it first"
+                ),
                 SourceFailure::NotFound => write!(f, "\"{label}\": {path} not found"),
                 // Create Depth Map in an Untitled document: its file is held in memory until Save
                 SourceFailure::Scheme if path.starts_with("pending://") => write!(

@@ -161,6 +161,7 @@ fn op(name: &str, params: Vec<OpParam>, drivers: &[&str]) -> Op {
             })
             .collect(),
         backend: "python".into(),
+        histogram: false,
     }
 }
 

@@ -60,6 +60,7 @@ fn catalogue() -> Arc<Catalogue> {
             param("on", "bool", json!(true), None, None),
         ],
         backend: "python".to_string(),
+        histogram: false,
     }]))
 }
 
