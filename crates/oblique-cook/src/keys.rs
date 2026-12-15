@@ -45,8 +45,10 @@ pub enum SourceKey {
     /// can't be resolved (a relative one in an Untitled document) is the stored string with a
     /// zero stamp; nothing ever reads it.
     Picture { path: PathBuf, stamp: (u64, i128) },
-    /// A `pending://` file; its bytes never change.
-    Pending { path: String },
+    /// A `pending://` file. `version` counts the times its bytes were put under that name
+    /// (`Caches::set_pending`): [`picture_key`] gives 0, and `Caches::key_for` fills it in, so a
+    /// file put again under the same name is a different source.
+    Pending { path: String, version: u64 },
     /// The generator is step 0.
     Generator,
     /// Paths, fill rule, document size.
@@ -143,6 +145,7 @@ pub fn picture_key(stored: &str, project: Option<&Path>) -> SourceKey {
     if stored.starts_with("pending://") {
         return SourceKey::Pending {
             path: stored.to_string(),
+            version: 0,
         };
     }
     match resolve_source_path(stored, project) {
@@ -904,7 +907,8 @@ mod tests {
         assert_eq!(
             picture_key("pending://depth/a.png", None),
             SourceKey::Pending {
-                path: "pending://depth/a.png".into()
+                path: "pending://depth/a.png".into(),
+                version: 0
             }
         );
         assert_eq!(

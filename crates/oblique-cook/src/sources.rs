@@ -91,6 +91,12 @@ impl Sources {
         self.slots.clear();
     }
 
+    /// Drops the picture held under `path` (a `pending://` name whose bytes were replaced, say),
+    /// so the next ask decodes again.
+    pub fn forget(&mut self, path: &std::path::Path) {
+        self.slots.remove(path);
+    }
+
     /// How many pictures are held.
     pub fn len(&self) -> usize {
         self.slots.len()
@@ -131,7 +137,7 @@ impl Sources {
             return Ok(full);
         }
         let bytes = match key {
-            SourceKey::Pending { path } => pending
+            SourceKey::Pending { path, .. } => pending
                 .get(path)
                 .map(|b| b.as_ref().clone())
                 .ok_or(SourceFailure::NotFound)?,
@@ -162,7 +168,7 @@ impl Sources {
 fn locate(key: &SourceKey) -> Result<(PathBuf, (u64, i128)), SourceFailure> {
     match key {
         SourceKey::Picture { path, stamp } => Ok((path.clone(), *stamp)),
-        SourceKey::Pending { path } => Ok((PathBuf::from(path), (0, 0))),
+        SourceKey::Pending { path, .. } => Ok((PathBuf::from(path), (0, 0))),
         other => Err(SourceFailure::Unreadable(format!(
             "{other:?} is not a picture"
         ))),
@@ -296,6 +302,7 @@ mod tests {
     fn a_pending_file_reads_from_its_bytes_and_is_not_found_until_they_arrive() {
         let key = SourceKey::Pending {
             path: "pending://depth/a.png".into(),
+            version: 0,
         };
         let mut s = Sources::default();
         let mut pending = Pending::new();
