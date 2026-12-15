@@ -103,6 +103,9 @@ fn supervise(app: AppHandle) {
         shared.attach(stdin, stdout, Arc::clone(&stderr_tail));
 
         emit_status(&app, true, None);
+        // The cook loop builds its `Cooker` on this sidecar, and cooks what is stale (it has
+        // nothing to cook until the webview subscribes).
+        app.state::<crate::cook::CookState>().cook.sidecar_up();
 
         // Blocks until the child exits (killed externally, crashed, or quit).
         let exit_status = child.wait();

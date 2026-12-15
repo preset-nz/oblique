@@ -1,3 +1,4 @@
+mod cook;
 mod document;
 // For the docs crate (docs/gen, `just docs`), which builds the registry without a window.
 pub use document::{sidecar_catalogue, Catalogue, Oblique};
@@ -42,6 +43,9 @@ pub fn run() {
             text_cmd::text_outlines,
             sidecar::sidecar_send,
             sidecar::sidecar_subscribe,
+            cook::cook_subscribe,
+            cook::cook_pending_put,
+            cook::cook_layer_full,
             export::export_run,
             export::export_cancel,
             document::document_init,
@@ -81,7 +85,13 @@ pub fn run() {
             // arrives with `document_init`, once the sidecar's op catalogue is in.
             let document = document::DocumentHost::new();
             document.refresh_on_change(app.handle().clone());
+            // The cook loop (Epic 29 story 5b): it reads the document through the host and
+            // cooks nothing until the webview subscribes. Managed here, before the sidecar
+            // starts, because `supervise` tells it each time a sidecar is up.
+            let cook = cook::CookState::start(app.handle());
+            cook.listen_to(&document);
             app.manage(document);
+            app.manage(cook);
             // Dev only: the parity dump opens its document and keeps the window on screen.
             if let Some(dump) = render_dump::plan() {
                 use preset_app_kit::Document as _;
