@@ -56,6 +56,7 @@ fn catalogue() -> Arc<Catalogue> {
                 param("on", "bool", json!(true), None, None),
             ],
             backend: "python".to_string(),
+            histogram: false,
         },
     ]))
 }
@@ -77,6 +78,7 @@ fn solid_op() -> Op {
             },
         ],
         backend: "python".to_string(),
+        histogram: false,
     }
 }
 
@@ -751,6 +753,7 @@ fn an_op_param_named_enabled_cannot_clash_with_the_modifiers_switch() {
             drivers: vec![],
             params: vec![param("enabled", "bool", json!(false), None, None)],
             backend: "python".to_string(),
+            histogram: false,
         }])),
         MemoryStore::default(),
         IdSource::sequential(),
@@ -2313,6 +2316,7 @@ fn labelled() -> Document<Oblique> {
             drivers: vec![],
             params: vec![radius],
             backend: "python".to_string(),
+            histogram: false,
         }])),
         MemoryStore::default(),
         IdSource::sequential(),
@@ -4087,6 +4091,7 @@ fn a_param_with_only_a_min_keeps_it_and_is_unbounded_above() {
             param("count", "int", json!(2), Some(1.0), None),
         ],
         backend: "python".to_string(),
+        histogram: false,
     };
     let mut d = Document::<Oblique>::new_in(
         Arc::new(Catalogue(vec![ops])),
@@ -4258,6 +4263,7 @@ fn described() -> Document<Oblique> {
                 drivers: vec![],
                 params: vec![radius, edge],
                 backend: "python".to_string(),
+                histogram: false,
             },
             Op {
                 name: "plain".into(),
@@ -4267,6 +4273,7 @@ fn described() -> Document<Oblique> {
                 drivers: vec![],
                 params: vec![bare],
                 backend: "python".to_string(),
+                histogram: false,
             },
         ])),
         MemoryStore::default(),
@@ -4800,6 +4807,7 @@ fn an_op_that_offers_no_driver_refuses_one_and_says_which() {
             drivers: vec![],
             params: vec![],
             backend: "python".to_string(),
+            histogram: false,
         }])),
         MemoryStore::default(),
         IdSource::sequential(),
@@ -4946,6 +4954,7 @@ fn a_saved_driver_is_dropped_with_a_reason_when_the_op_has_no_driver_slot() {
         drivers: vec![],
         params: catalogue().0[0].params.clone(),
         backend: "python".to_string(),
+        histogram: false,
     }]));
     let (back, report) = Document::<Oblique>::open_in(
         without,
@@ -5267,4 +5276,16 @@ fn a_generator_layer_has_no_image_to_replace() {
         &json!({"at": "/layers/fill", "sourcePath": "x.png"}),
     );
     assert!(r.is_err());
+}
+
+#[test]
+fn an_op_says_whether_it_draws_a_histogram_and_absent_means_it_does_not() {
+    let wire = |extra: Json| {
+        let mut op = json!({"name": "levels", "params": [], "drivers": [], "backend": "python"});
+        op.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        serde_json::from_value::<Op>(op).unwrap()
+    };
+    assert!(wire(json!({"histogram": true})).histogram);
+    assert!(!wire(json!({"histogram": false})).histogram);
+    assert!(!wire(json!({})).histogram);
 }
