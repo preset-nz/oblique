@@ -1,8 +1,8 @@
 import { useDocument } from '@preset.nz/app-kit/core';
 import { Icons, Tooltip, TooltipContent, TooltipTrigger } from '@preset.nz/ux-kit';
+import { formatCookMs, SLOW_COOK_MS, useLastCookStore } from '@/app/lastCook';
 import { SidecarStatusDot } from '@/app/SidecarStatusDot';
 import { useViewTransformStore } from '@/canvas/viewTransform';
-import { formatCookMs, SLOW_COOK_MS, useLastCookStore } from '@/cook/lastCook';
 
 const ZOOM_BUTTON_CLASS =
   'inline-flex h-4 items-center justify-center rounded px-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100';
@@ -34,7 +34,7 @@ function ZoomButton(props: {
   );
 }
 
-/** Last successful cook's total time; amber from 250 ms. Reads `cook/` through its store only. */
+/** Last successful cook's total time; amber from 250 ms. Reads the cook readout through its store only. */
 function CookReadout() {
   const last = useLastCookStore((state) => state.last);
   if (!last) return <span className="text-neutral-500">Cook —</span>;

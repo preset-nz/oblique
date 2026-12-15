@@ -1,0 +1,182 @@
+import { notify } from '@preset.nz/ux-kit';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { useLastCookStore } from '@/app/lastCook';
+import * as cache from '@/scene/cache';
+import { histogramFromWire, histogramKey, setHistogram } from '@/scene/histograms';
+import type { RasterRect } from '@/scene/rasterRect';
+import { encodeFrame, type Frame, tryDecodeFrame } from '@/sidecar/frame';
+
+/**
+ * What Rust's cook loop sends the webview (Epic 29 story 5b, guidance
+ * features/29-render-cli/app-cook-in-rust.md, "The IPC shape"). The loop (`oblique_cook::live`)
+ * watches the document and cooks stale layers over the one sidecar; this is the end that files
+ * the results where the compositor reads them:
+ *
+ * - `layer`: a cooked bitmap, into `cache.set` with the rect it was cooked over;
+ * - `stale`: every layer that is stale at some level (`cache.setStale`), which the compositor's
+ *   freshness rule reads instead of a dirty flag;
+ * - `histograms`: the bins under each modifier that asked for them;
+ * - `lastCook`: the status bar's readout;
+ * - `failed`: one toast per burst of failures (Rust counts the burst).
+ *
+ * Every message is one frame in the sidecar's format on a raw `Channel`, so no byte crosses the
+ * bridge as a JSON number array. They are applied one at a time, in the order they were sent:
+ * a `layer`'s bitmap is made asynchronously, and the `stale` that follows it must not overtake it.
+ *
+ * Module scope, outside the scene and outside React, like `sidecar/singleton.ts`: React 19
+ * StrictMode double-invokes effects, and a second subscription would replace the first.
+ */
+
+type Level = 'draft' | 'working' | 'baked';
+const LEVELS: readonly Level[] = ['draft', 'working', 'baked'];
+
+const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);
+
+function toBytes(message: unknown): Uint8Array {
+  if (message instanceof ArrayBuffer) return new Uint8Array(message);
+  if (message instanceof Uint8Array) return message;
+  return new Uint8Array(message as number[]); // defensive: JSON fallback shape
+}
+
+/** The bitmap of a `layer` frame, and the rect it was cooked over (absent for a pixel layer). */
+async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
+  const { width, height, rect } = frame.header as {
+    width?: unknown;
+    height?: unknown;
+    rect?: Partial<RasterRect>;
+  };
+  if (typeof width !== 'number' || typeof height !== 'number') {
+    throw new Error('a layer frame without a size');
+  }
+  const { payload } = frame;
+  if (payload.byteLength !== width * height * 4) {
+    throw new Error(`a ${width}x${height} layer frame carries ${payload.byteLength} bytes`);
+  }
+  // a view over the message, no copy: the bytes are straight-alpha RGBA8, as the sidecar sends them
+  const data = new Uint8ClampedArray(
+    payload.buffer as ArrayBuffer,
+    payload.byteOffset,
+    payload.byteLength,
+  );
+  const bitmap = await createImageBitmap(new ImageData(data, width, height));
+  const placed: cache.PlacedBitmap = { bitmap };
+  if (rect)
+    placed.rect = { x: rect.x ?? 0, y: rect.y ?? 0, w: rect.w ?? width, h: rect.h ?? height };
+  return placed;
+}
+
+async function apply(frame: Frame): Promise<void> {
+  const h = frame.header;
+  switch (h.kind) {
+    case 'layer': {
+      if (typeof h.id !== 'string' || !isLevel(h.level)) return;
+      const { bitmap, rect } = await placedFrom(frame);
+      cache.set(h.id, h.level, bitmap, rect);
+      return;
+    }
+    case 'stale': {
+      const layers = (h.layers ?? {}) as Record<string, unknown[]>;
+      cache.setStale(
+        Object.entries(layers).map(([id, levels]) => [id, levels.filter(isLevel)] as const),
+      );
+      return;
+    }
+    case 'histograms': {
+      for (const e of (h.entries ?? []) as {
+        layer?: unknown;
+        modifier?: unknown;
+        bins?: unknown;
+      }[]) {
+        const bins = histogramFromWire(e.bins);
+        if (typeof e.layer === 'string' && typeof e.modifier === 'string' && bins) {
+          setHistogram(histogramKey(e.layer, e.modifier), bins);
+        }
+      }
+      return;
+    }
+    case 'lastCook': {
+      if (!isLevel(h.level)) return;
+      useLastCookStore.getState().publish({
+        nodeLabel: String(h.nodeLabel ?? ''),
+        level: h.level,
+        totalMs: Number(h.totalMs),
+        sidecarMs: Number(h.sidecarMs),
+        width: Number(h.width),
+        height: Number(h.height),
+      });
+      return;
+    }
+    case 'failed': {
+      notify({ message: 'Cook failed', kind: 'error', description: String(h.message ?? '') });
+      return;
+    }
+  }
+}
+
+let queue: Promise<void> = Promise.resolve();
+let paused = false;
+
+/**
+ * Takes one message off the channel. They are applied in arrival order; one that can't be
+ * decoded or applied is logged and the ones after it still land.
+ */
+export function receive(message: unknown): Promise<void> {
+  queue = queue.then(async () => {
+    if (paused) return;
+    try {
+      const decoded = tryDecodeFrame(toBytes(message));
+      if (decoded) await apply(decoded.frame);
+    } catch (err) {
+      console.error('[cookFeed]', err);
+    }
+  });
+  return queue;
+}
+
+/**
+ * Stops filing what Rust sends. The parity dump (`dev/renderDump.ts`) runs today's TypeScript
+ * cook as its reference and can't have Rust's bitmaps land over it.
+ */
+export function pauseCookFeed(): void {
+  paused = true;
+}
+
+/** Registers the webview's channel with Rust's cook loop; a second call (a reload) replaces the first. */
+export async function subscribeCookFeed(): Promise<void> {
+  const channel = new Channel<ArrayBuffer>();
+  channel.onmessage = (message) => {
+    void receive(message);
+  };
+  await invoke('cook_subscribe', { channel });
+}
+
+/**
+ * The bytes of a `pending://` file, which only the webview holds (Create Depth Map in an Untitled
+ * document), to Rust's cook: one raw frame, header `{path}`, payload the PNG. Not awaited by the
+ * caller: the loop cooks nothing from the layer until it has them, and says nothing.
+ */
+export async function putPendingFile(path: string, bytes: Uint8Array): Promise<void> {
+  await invoke('cook_pending_put', encodeFrame({ path }, bytes));
+}
+
+/**
+ * One layer cooked at its full size, ahead of everything queued (Lock & Bake, Create Depth Map).
+ * Rejects with the cook's own words, which name the layer.
+ */
+export async function cookLayerFull(layer: string): Promise<cache.PlacedBitmap> {
+  let reply: unknown;
+  try {
+    reply = await invoke('cook_layer_full', { layer });
+  } catch (err) {
+    throw new Error(
+      typeof err === 'string' ? err : err instanceof Error ? err.message : String(err),
+    );
+  }
+  const frame = tryDecodeFrame(toBytes(reply))?.frame;
+  if (frame?.header.kind !== 'layer') {
+    throw new Error(`the cook of "${layer}" came back as something else than a layer`);
+  }
+  return placedFrom(frame);
+}
+
+subscribeCookFeed().catch((err) => console.error('[cookFeed] could not subscribe', err));

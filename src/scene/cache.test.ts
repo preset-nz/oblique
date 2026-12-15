@@ -119,3 +119,52 @@ describe('the raster rect beside the bitmap (layer-overflow.md)', () => {
     expect(cache.getRect('u', 'baked')).toBeUndefined();
   });
 });
+
+describe('what Rust says is stale (Epic 29 story 5b)', () => {
+  const version = () => useCacheVersionStore.getState().cacheVersion;
+
+  it('nothing is stale until it is said to be, and BAKED never is', () => {
+    expect(cache.isStale('a', 'working')).toBe(false);
+    cache.setStale([['a', ['working']]]);
+    expect(cache.isStale('a', 'working')).toBe(true);
+    expect(cache.isStale('a', 'draft')).toBe(false);
+    expect(cache.isStale('a', 'baked')).toBe(false);
+  });
+
+  it('each message replaces the last, and a layer with no levels is fresh', () => {
+    cache.setStale([
+      ['a', ['draft', 'working']],
+      ['b', ['working']],
+    ]);
+    cache.setStale([
+      ['a', []],
+      ['b', ['draft']],
+    ]);
+    expect(cache.isStale('a', 'draft')).toBe(false);
+    expect(cache.isStale('b', 'working')).toBe(false);
+    expect(cache.isStale('b', 'draft')).toBe(true);
+  });
+
+  it('bumps the cache version only when something changed', () => {
+    cache.setStale([['a', ['working']]]);
+    const v = version();
+    cache.setStale([['a', ['working']]]);
+    expect(version()).toBe(v);
+    cache.setStale([['a', ['draft']]]);
+    expect(version()).toBe(v + 1);
+    cache.setStale([]);
+    expect(version()).toBe(v + 2);
+  });
+
+  it('is dropped with the layer, and with everything on clearAll', () => {
+    cache.setStale([
+      ['a', ['working']],
+      ['b', ['working']],
+    ]);
+    cache.clearNode('a');
+    expect(cache.isStale('a', 'working')).toBe(false);
+    expect(cache.isStale('b', 'working')).toBe(true);
+    cache.clearAll();
+    expect(cache.isStale('b', 'working')).toBe(false);
+  });
+});

@@ -1,5 +1,6 @@
 import { Icons, notify, Tooltip, TooltipContent, TooltipTrigger } from '@preset.nz/ux-kit';
 import { useEffect, useRef } from 'react';
+import { cookLayerFull } from '@/app/cookFeed';
 import {
   Select,
   SelectContent,
@@ -9,7 +10,6 @@ import {
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
 import { type SpanRole, spanRoles } from '@/compositor/composite';
-import { cookNodeFullRes } from '@/cook/cook';
 import { missingFontTooltip, useMissingFont } from '@/fonts/missingFonts';
 import * as cache from '@/scene/cache';
 import { useCacheVersionStore } from '@/scene/cache';
@@ -173,7 +173,7 @@ function LayerRow({
       unlockNode(node.id);
       return;
     }
-    lockNode(node.id, cookNodeFullRes).catch((err) => {
+    lockNode(node.id, cookLayerFull).catch((err) => {
       // Same posture as export's own cook-failure surface (project/export.ts).
       notify({
         message: 'Lock failed',

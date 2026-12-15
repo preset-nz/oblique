@@ -1,8 +1,8 @@
 import { ModelDeclined, useModelGate } from '@preset.nz/app-kit/models';
 import { notify } from '@preset.nz/ux-kit';
 import { mkdir, writeFile } from '@tauri-apps/plugin-fs';
+import { cookLayerFull } from '@/app/cookFeed';
 import { productionSelectPayloadDeps } from '@/canvas/selectShared/payload';
-import { cookNodeFullRes } from '@/cook/cook';
 import { depthDir, depthRelativePath, pendingDepthPath } from '@/project/depthFiles';
 import { tauriImportDeps } from '@/project/import';
 import { setPending } from '@/project/pendingFiles';
@@ -72,7 +72,7 @@ async function readRasterFromCooks(nodeId: string) {
   const baked = node?.state === 'locked' ? cache.get(nodeId, 'baked') : undefined;
   const { bitmap, rect } = baked
     ? { bitmap: baked, rect: cache.getRect(nodeId, 'baked') }
-    : await cookNodeFullRes(nodeId);
+    : await cookLayerFull(nodeId);
   try {
     // The depth layer is placed over the source's logical frame (the page, for text and
     // vector), so a raster that reaches past the page (layer-overflow.md) is cut back to it.

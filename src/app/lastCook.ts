@@ -5,9 +5,9 @@ export interface LastCook {
   nodeLabel: string;
   /** The cook level, or `'baked'` for a full-resolution lock/export cook. */
   level: 'draft' | 'working' | 'baked';
-  /** Wall time of the whole cook, downscale through encode. */
+  /** Wall time of the whole cook, source read through the result. */
   totalMs: number;
-  /** Sidecar round trip (including IPC and mask rasterisation), as `cookNode` measures it. */
+  /** Sidecar round trip (including IPC and mask rasterisation), as the cook measures it. */
   sidecarMs: number;
   width: number;
   height: number;

@@ -14,6 +14,7 @@ import {
   resolutionFactorFor,
   spanRoles,
   splitIntoSpans,
+  staleLookupFor,
 } from './composite';
 
 function makeNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
@@ -222,9 +223,10 @@ describe('pickBestAvailable', () => {
 });
 
 describe('compositeScene staleness (architecture.md §Compositor step 3)', () => {
-  it('draws the fresh DRAFT bitmap for a node dirty at WORKING (canvas updates mid-scrub)', () => {
+  it('draws the fresh DRAFT bitmap for a node Rust says is stale at WORKING (canvas updates mid-scrub)', () => {
     const ctx = fakeCtx();
-    const node = makeNode('n1', { dirty: { draft: false, working: true } });
+    const node = makeNode('n1');
+    cache.setStale([['n1', ['working']]]);
     const working = fakeBitmap();
     const draft = fakeBitmap();
     cache.set('n1', 'working', working);
@@ -237,9 +239,11 @@ describe('compositeScene staleness (architecture.md §Compositor step 3)', () =>
     expect(ctx.calls).toEqual([expect.objectContaining({ src: draft, destW: 100, destH: 50 })]);
   });
 
-  it('draws the WORKING bitmap once nothing is dirty (the settled canvas)', () => {
+  it('draws the WORKING bitmap once nothing is stale (the settled canvas)', () => {
     const ctx = fakeCtx();
-    const node = makeNode('n1', { dirty: { draft: false, working: false } });
+    const node = makeNode('n1');
+    cache.setStale([['n1', ['working']]]);
+    cache.setStale([]);
     const working = fakeBitmap();
     cache.set('n1', 'draft', fakeBitmap());
     cache.set('n1', 'working', working);
@@ -247,6 +251,26 @@ describe('compositeScene staleness (architecture.md §Compositor step 3)', () =>
     compositeScene(ctx, makeScene([node]), 'working');
 
     expect(ctx.calls).toEqual([expect.objectContaining({ src: working })]);
+  });
+});
+
+describe('staleLookupFor', () => {
+  it('reads the levels Rust said are stale, and never calls BAKED stale', () => {
+    cache.setStale([
+      ['a', ['draft', 'working']],
+      ['b', ['working']],
+    ]);
+    const stale = staleLookupFor();
+    expect(stale('a', 'draft')).toBe(true);
+    expect(stale('b', 'draft')).toBe(false);
+    expect(stale('b', 'working')).toBe(true);
+    expect(stale('a', 'baked')).toBe(false);
+    expect(stale('unknown', 'working')).toBe(false);
+  });
+
+  it('ignores the node dirty flags, which nothing clears any more', () => {
+    const node = makeNode('n1', { dirty: { draft: true, working: true } });
+    expect(staleLookupFor()(node.id, 'working')).toBe(false);
   });
 });
 

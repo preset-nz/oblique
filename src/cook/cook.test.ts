@@ -17,6 +17,7 @@ vi.mock('@preset.nz/ux-kit', async (importOriginal) => ({
 }));
 
 import { notify } from '@preset.nz/ux-kit';
+import { useLastCookStore } from '@/app/lastCook';
 import {
   buildCookModifiers,
   type CookDeps,
@@ -32,7 +33,6 @@ import {
   resolutionFactor,
   withHistograms,
 } from './cook';
-import { useLastCookStore } from './lastCook';
 import type { PrefixEntry } from './prefixCache';
 
 function fakeBitmap(): ImageBitmap {

@@ -143,17 +143,13 @@ export function pickBestAvailable(
 }
 
 /**
- * The compositor's staleness source: a node's own dirty flags. BAKED is
- * never stale — it's only ever written by a lock and only ever cleared by
- * an unlock (architecture.md §Scene state), so it carries no dirty flag to
- * read.
+ * The compositor's staleness source: what Rust's cook says is stale (`cache.isStale`, filled by
+ * `app/cookFeed.ts` from the keys the cook runs by). BAKED is never stale: it's only ever written
+ * by a lock and only ever cleared by an unlock (architecture.md §Scene state), so no key stands
+ * behind it. Until Story 6 draws on the GPU this is the one place the webview asks.
  */
-export function staleLookupFor(scene: Scene): StaleLookup {
-  const nodeById = new Map(scene.nodes.map((n) => [n.id, n]));
-  return (nodeId, level) => {
-    if (level === 'baked') return false;
-    return nodeById.get(nodeId)?.dirty[level] ?? false;
-  };
+export function staleLookupFor(): StaleLookup {
+  return (nodeId, level) => level !== 'baked' && cache.isStale(nodeId, level);
 }
 
 /** Diagonal-stripe placeholder for a pixel node whose source file couldn't be re-decoded on load. */
@@ -583,10 +579,10 @@ export function compositeScene(
     }
   }
 
-  // Built once per composite, not per span: a node's dirty flags are what
+  // Built once per composite, not per span: Rust's stale levels are what
   // tell `pickBestAvailable` that a cached bitmap has been outrun by the
   // params it was cooked from.
-  const isStale = staleLookupFor(scene);
+  const isStale = staleLookupFor();
 
   for (const span of splitIntoSpans(scene.nodes)) {
     drawSpan(ctx, span, level, scene, getCache, isStale, createScratch, getRect);
