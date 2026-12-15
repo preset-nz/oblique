@@ -559,6 +559,115 @@ fn the_change_hook_may_be_scheduled_while_the_document_is_locked() {
     assert!(host.is_unsaved());
 }
 
+/// A hook that counts, and the count.
+fn counting() -> (Arc<AtomicU32>, impl Fn() + Send + Sync + 'static) {
+    let n = Arc::new(AtomicU32::new(0));
+    let seen = n.clone();
+    (n, move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    })
+}
+
+#[test]
+fn every_change_hook_runs_on_a_commit_and_none_touches_the_pom() {
+    // the cook loop's hook and the history refresh's both hang on commits: the second must not
+    // replace the first (it did, when there was one slot)
+    let app = mock_app();
+    let (host, transport) = ready(&MemoryStore::default());
+    host.refresh_on_change(app.handle().clone());
+    let (first, f) = counting();
+    let (second, g) = counting();
+    host.on_change(f);
+    host.on_change(g);
+    add_layer(&transport, "a");
+    assert!(first.load(Ordering::SeqCst) >= 1);
+    assert_eq!(
+        first.load(Ordering::SeqCst),
+        second.load(Ordering::SeqCst),
+        "each hook hears each commit"
+    );
+}
+
+#[test]
+fn a_gesture_that_commits_nothing_is_no_change_to_the_cook() {
+    // `begin` and `end` change the status and commit nothing: the history refresh wants them
+    // (`on_status`), and the cook, hung on `on_change`, must not hear of them
+    let (host, transport) = ready(&MemoryStore::default());
+    let (changes, f) = counting();
+    let (statuses, g) = counting();
+    host.on_change(f);
+    host.on_status(g);
+    let h = transport.host();
+    let (token, _) = h.begin("Move").unwrap();
+    h.end(token).unwrap();
+    assert!(
+        statuses.load(Ordering::SeqCst) >= 1,
+        "the status hook hears a gesture"
+    );
+    assert_eq!(
+        changes.load(Ordering::SeqCst),
+        0,
+        "and the change hook does not"
+    );
+    add_layer(&transport, "a");
+    assert!(changes.load(Ordering::SeqCst) >= 1);
+}
+
+#[test]
+fn the_replaced_hooks_run_after_the_swap_and_before_the_event() {
+    let (app, heard) = app_hearing();
+    let store = MemoryStore::default();
+    let (host, transport) = ready(&store);
+    add_layer(&transport, "a");
+    let (n, f) = counting();
+    // what the cook loop's reset does not: it reads the new document at once
+    let saw = Arc::new(Mutex::new(Vec::<(bool, Vec<String>)>::new()));
+    let (seen, told) = (saw.clone(), heard.clone());
+    let reads = Arc::new(host);
+    let reader = reads.clone();
+    reads.on_replaced(move || {
+        f();
+        let has_a = reader
+            .read(|tree, _| tree.at("/layers/a").is_some())
+            .unwrap();
+        seen.lock().unwrap().push((has_a, names(&told)));
+    });
+    use preset_app_kit::Document as _;
+    // the probe sees a layer where there is one
+    assert!(reads
+        .read(|tree, _| tree.at("/layers/a").is_some())
+        .unwrap());
+    reads.new_document(app.handle(), 2).unwrap();
+    assert_eq!(n.load(Ordering::SeqCst), 1);
+    let saw = saw.lock().unwrap();
+    assert!(!saw[0].0, "the new document is what the hook reads");
+    assert!(
+        !saw[0].1.contains(&DOCUMENT_OPENED.to_string()),
+        "before the webview hears of it: {:?}",
+        saw[0].1
+    );
+    assert!(names(&heard).contains(&DOCUMENT_OPENED.to_string()));
+}
+
+#[test]
+fn a_failed_open_tells_the_replaced_hooks_nothing() {
+    let (app, _heard) = app_hearing();
+    let (host, _transport) = ready(&MemoryStore::default());
+    let (n, f) = counting();
+    host.on_replaced(f);
+    use preset_app_kit::Document as _;
+    assert!(host
+        .open(app.handle(), Path::new("/definitely/not/here.oblique"))
+        .is_err());
+    assert_eq!(n.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn reading_the_document_is_none_before_init() {
+    let host = DocumentHost::new();
+    assert!(host.read(|_, _| ()).is_none());
+}
+
 // ---- AI off (platform-support.md): a document made where AI runs opens where it doesn't ----
 
 /// A fixture the window checks open (`tests/window/fixtures/`).

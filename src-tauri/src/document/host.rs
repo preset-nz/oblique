@@ -29,6 +29,8 @@
 //!   ([`DocumentOpened`]), what the load could not take as written and the file it came from
 //!   (none for a new document). The webview rebuilds its store on this event and on no other:
 //!   the status events that precede it only tell it a replacement is in flight.
+//! - The replaced hooks ([`DocumentHost::on_replaced`]) run first of all, as soon as the swap is
+//!   done and before any of the events above: the cook loop drops its caches there.
 //! - [`DOCUMENT_SAVED`] after a save, after the status events: `{previous, path}`
 //!   ([`Saved`]), so the webview can write the baked bitmaps beside the file and re-check
 //!   relative sources when the folder changed.
@@ -85,6 +87,16 @@ pub struct Saved {
 
 type Hook = Box<dyn Fn() + Send + Sync>;
 
+/// Hooks, run in the order they were added. Locked briefly by whoever adds one and by the
+/// commit hook that runs them, so nothing in a hook may add another.
+type Hooks = Arc<Mutex<Vec<Hook>>>;
+
+fn run_hooks(hooks: &Hooks) {
+    for f in hooks.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        f();
+    }
+}
+
 /// The open document as it was at one moment, for work that takes longer than a lock should be
 /// held (an export's cook, which can take minutes): an owned copy of the tree, its file, and
 /// whether it had unsaved changes. All three are read in one call, so they describe the same
@@ -105,8 +117,14 @@ pub struct DocumentHost {
     /// Which "Untitled N" the document is, while it has no file. app-kit counts and tells us;
     /// the first is 1.
     untitled_number: AtomicU32,
-    /// Told after every change, under the document's lock. Unset: nothing.
-    changed: Arc<OnceLock<Hook>>,
+    /// Told after every commit, under the document's lock. See [`DocumentHost::on_change`].
+    changed: Hooks,
+    /// Told after every status change, under the document's lock: a commit's, and a gesture's
+    /// end, which commits nothing. See [`DocumentHost::on_status`].
+    status: Hooks,
+    /// Told once the document has been replaced (open, new), without its lock. See
+    /// [`DocumentHost::on_replaced`].
+    replaced_hooks: Hooks,
 }
 
 impl Default for DocumentHost {
@@ -122,8 +140,19 @@ impl DocumentHost {
             pom: OnceLock::new(),
             held: Mutex::new(None),
             untitled_number: AtomicU32::new(1),
-            changed: Arc::default(),
+            changed: Hooks::default(),
+            status: Hooks::default(),
+            replaced_hooks: Hooks::default(),
         }
+    }
+
+    /// Reads the open document under its lock: `f` gets the tree and the file it came from.
+    /// `None` until the op catalogue has arrived. For work that only reads and takes as long as a
+    /// lock should be held (the cook loop reading a scene): not a cook, and not a call back into
+    /// the `Pom`.
+    pub fn read<T>(&self, f: impl FnOnce(&Tree, Option<&Path>) -> T) -> Option<T> {
+        let pom = self.pom.get()?;
+        Some(pom.read(|d| f(d.tree(), d.path())))
     }
 
     /// Whether the document exists (the op catalogue has arrived).
@@ -167,22 +196,15 @@ impl DocumentHost {
     /// A path held by `open` is not applied here: call [`apply_held`](Self::apply_held) once
     /// the [`PomHost`] is managed, because applying it emits.
     pub fn init(&self, pom: Pom<Oblique>) -> Option<PomHost> {
-        let hook = self.changed.clone();
+        let changed = self.changed.clone();
         // Runs with the document locked, on every commit (a drag frame included): it only
-        // hands over to whoever set `on_change`, and that must not call back into the Pom.
-        // `on_status` also sees a gesture's end, which changes the history but commits nothing.
-        let status_hook = hook.clone();
+        // hands over to whoever called `on_change`, and that must not call back into the Pom.
+        // `on_status` also sees a gesture's end, which changes the history but commits nothing:
+        // that is the hooks of `DocumentHost::on_status`, and not those of `on_change`.
+        let status = self.status.clone();
         let pom = Arc::new(
-            pom.on_change(move |_doc| {
-                if let Some(f) = hook.get() {
-                    f();
-                }
-            })
-            .on_status(move |_status| {
-                if let Some(f) = status_hook.get() {
-                    f();
-                }
-            }),
+            pom.on_change(move |_doc| run_hooks(&changed))
+                .on_status(move |_status| run_hooks(&status)),
         );
         let transport = PomHost::new(pom.clone());
         // Under `held`'s lock, so an `open` either sees the Pom or leaves its path for
@@ -216,10 +238,35 @@ impl DocumentHost {
         }
     }
 
-    /// Sets what is told after every change. Once; a second call is ignored. Runs under the
-    /// document's lock: it must not touch the `Pom`.
+    /// Adds what is told after every commit, a drag frame included. Hooks run in the order they
+    /// were added, under the document's lock: they must not touch the `Pom`, and must only hand
+    /// over (a send, a flag).
     pub fn on_change(&self, f: impl Fn() + Send + Sync + 'static) {
-        let _ = self.changed.set(Box::new(f));
+        self.changed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(f));
+    }
+
+    /// Adds what is told after every change of the document's status: a commit's, and a
+    /// gesture's end, which changes the history and commits nothing. Under the document's lock,
+    /// as [`on_change`](Self::on_change)'s are. The cook is told by `on_change` only: a gesture's
+    /// end is no edit.
+    pub fn on_status(&self, f: impl Fn() + Send + Sync + 'static) {
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(f));
+    }
+
+    /// Adds what is told once the open document has been replaced (an open, a new document),
+    /// before the webview hears of it, and without the document's lock. After the swap, not
+    /// before: whoever it tells may read the new document at once.
+    pub fn on_replaced(&self, f: impl Fn() + Send + Sync + 'static) {
+        self.replaced_hooks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::new(f));
     }
 
     /// After every change, re-reads the history for app-kit's menu and window title
@@ -235,7 +282,7 @@ impl DocumentHost {
     /// Until app-kit is installed `refresh_history` finds no state and does nothing.
     pub fn refresh_on_change<R: Runtime>(&self, app: AppHandle<R>) {
         let pending = Arc::new(AtomicBool::new(false));
-        self.on_change(move || {
+        let refresh = Arc::new(move || {
             if pending.swap(true, Ordering::SeqCst) {
                 return;
             }
@@ -250,6 +297,10 @@ impl DocumentHost {
                 let _ = sent;
             });
         });
+        // a commit, and a gesture's end (which changes the history and commits nothing)
+        let on_status = Arc::clone(&refresh);
+        self.on_change(move || refresh());
+        self.on_status(move || on_status());
     }
 
     /// Runs `edit.undo` or `edit.redo` through the host, so the commit reaches the webview's
@@ -284,6 +335,8 @@ impl DocumentHost {
         events: Vec<rhizome_pom::Event>,
         opened: DocumentOpened,
     ) {
+        // after the swap and before the webview hears of it
+        run_hooks(&self.replaced_hooks);
         emit(app, events);
         let _ = app.emit(DOCUMENT_OPENED, opened);
     }

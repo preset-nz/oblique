@@ -1,0 +1,406 @@
+//! The app's cook loop (Epic 29, story 5b): `oblique_cook::live::CookLoop` started over the app's
+//! one sidecar, and the three commands the webview reaches it by.
+//!
+//! The loop knows nothing of Tauri. This module gives it what the app has:
+//!
+//! - **What it reads.** The open document, through [`DocumentHost::read`], one [`Scene`] per tick.
+//!   The loop never holds the document's lock while it cooks.
+//! - **Who it tells.** The commit hook (`DocumentHost::on_change`, not the status one: a gesture's
+//!   end is no edit), the replaced hook (open and new, after the swap) and `supervise` once a
+//!   sidecar is up (`sidecar.rs`).
+//! - **Where it sends.** Every [`Out`] is one frame in the sidecar's format ([`encode`]) down the
+//!   subscribed `Channel`, as raw bytes: no JSON number array on any path.
+//!
+//! **It cooks nothing until [`cook_subscribe`].** Until then the window behaves as it did before
+//! the loop existed; the only thing the loop does on its own is build its `Cooker` when a sidecar
+//! comes up, which asks that sidecar for `list_ops` once.
+//!
+//! See `guidance/projects/oblique/features/29-render-cli/app-cook-in-rust.md`, "The IPC shape".
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use oblique_cook::frame::{encode_frame, try_decode_frame};
+use oblique_cook::live::{CookLoop, Out};
+use oblique_cook::scene::read_scene_lenient;
+use oblique_cook::{Level, Placed};
+use serde_json::{json, Map, Value};
+use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request as IpcRequest, Response};
+use tauri::{AppHandle, Manager, State};
+
+use crate::document::DocumentHost;
+use crate::sidecar::SidecarState;
+
+type Sink = Arc<Mutex<Option<Channel<InvokeResponseBody>>>>;
+
+/// The cook loop, and the channel it sends to. Managed at launch (`lib.rs`), before the sidecar
+/// is started: `supervise` finds it with `app.state`.
+pub struct CookState {
+    pub cook: CookLoop,
+    /// The webview's channel; `None` until it subscribes. A second subscription (a reload)
+    /// replaces it.
+    sink: Sink,
+}
+
+impl CookState {
+    /// Starts the loop's thread over the app's sidecar and document. Both states must be managed
+    /// already (`SidecarState` by the builder, `DocumentHost` in `setup`).
+    pub fn start(app: &AppHandle) -> CookState {
+        let shared = app.state::<SidecarState>().shared.clone();
+        let sink = Sink::default();
+        let to = Arc::clone(&sink);
+        let reading = app.clone();
+        // a document the cook can't read is said once, until a read works again
+        let said = AtomicBool::new(false);
+        let cook = CookLoop::start(
+            shared,
+            move || {
+                let host = reading.try_state::<DocumentHost>()?;
+                // `None`: no document yet (the op catalogue hasn't arrived)
+                let (scene, path) = host.read(|tree, path| {
+                    (
+                        read_scene_lenient(tree),
+                        path.map(std::path::Path::to_path_buf),
+                    )
+                })?;
+                match scene {
+                    Ok(scene) => {
+                        said.store(false, Ordering::Relaxed);
+                        Some((scene, path))
+                    }
+                    Err(e) => {
+                        if !said.swap(true, Ordering::Relaxed) {
+                            eprintln!("[cook] the document can't be read for a cook: {e}");
+                        }
+                        None
+                    }
+                }
+            },
+            move |out| {
+                let bytes = encode(&out);
+                if let Some(channel) = to.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    // the webview is gone (closing, or reloading): the next subscribe says all again
+                    let _ = channel.send(InvokeResponseBody::Raw(bytes));
+                }
+            },
+        );
+        CookState { cook, sink }
+    }
+
+    /// Tells the loop what the document host does: a commit is an edit, and an open or new
+    /// document drops every cache. (`sidecar_up` is `supervise`'s to say.)
+    pub fn listen_to(&self, host: &DocumentHost) {
+        let cook = self.cook.clone();
+        host.on_change(move || cook.changed());
+        let cook = self.cook.clone();
+        host.on_replaced(move || cook.reset());
+    }
+}
+
+/// The wire form of a layer's bitmap: the header the webview's `cookFeed` reads, then
+/// `width * height * 4` bytes of straight-alpha RGBA8.
+fn layer_frame(id: &str, level: Level, placed: &Placed) -> Vec<u8> {
+    let mut header = Map::new();
+    header.insert("kind".into(), json!("layer"));
+    header.insert("id".into(), json!(id));
+    header.insert("level".into(), json!(level.name()));
+    header.insert("width".into(), json!(placed.bitmap.width));
+    header.insert("height".into(), json!(placed.bitmap.height));
+    // a pixel layer sits on the page and has no rect: the key is left out, not null
+    if let Some(r) = placed.rect {
+        header.insert(
+            "rect".into(),
+            json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}),
+        );
+    }
+    encode_frame(&Value::Object(header), &placed.bitmap.data)
+}
+
+/// One [`Out`] as one frame, in the sidecar's format (`[u32 LE header_len][JSON header][payload]`).
+/// Only `layer` has a payload.
+pub fn encode(out: &Out) -> Vec<u8> {
+    match out {
+        Out::Layer { id, level, placed } => layer_frame(id, *level, placed),
+        Out::Stale(layers) => {
+            let layers: Map<String, Value> = layers
+                .iter()
+                .map(|(id, levels)| {
+                    let names: Vec<&str> = levels.iter().map(|l| l.name()).collect();
+                    (id.clone(), json!(names))
+                })
+                .collect();
+            encode_frame(&json!({"kind": "stale", "layers": layers}), &[])
+        }
+        Out::Histograms(entries) => {
+            let entries: Vec<Value> = entries
+                .iter()
+                .map(|(layer, modifier, bins)| {
+                    json!({"layer": layer, "modifier": modifier, "bins": bins})
+                })
+                .collect();
+            encode_frame(&json!({"kind": "histograms", "entries": entries}), &[])
+        }
+        Out::LastCook {
+            label,
+            level,
+            total_ms,
+            sidecar_ms,
+            width,
+            height,
+        } => encode_frame(
+            &json!({
+                "kind": "lastCook",
+                "nodeLabel": label,
+                "level": level.name(),
+                "totalMs": total_ms,
+                "sidecarMs": sidecar_ms,
+                "width": width,
+                "height": height,
+            }),
+            &[],
+        ),
+        Out::Failed(message) => encode_frame(&json!({"kind": "failed", "message": message}), &[]),
+    }
+}
+
+/// The webview is listening: register its channel, then let the loop cook. The loop sends what
+/// it holds again to the new channel, and cooks the rest. A second call (the webview reloaded)
+/// replaces the first channel.
+#[tauri::command]
+pub fn cook_subscribe(
+    state: State<CookState>,
+    channel: Channel<InvokeResponseBody>,
+) -> Result<(), String> {
+    // the channel first, so what the loop sends on subscribing has somewhere to go
+    *state.sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(channel);
+    state.cook.subscribe(true);
+    Ok(())
+}
+
+/// The bytes of a `pending://` file (Create Depth Map in an Untitled document), which only the
+/// webview holds. One raw body: a frame whose header is `{path}` and whose payload is the PNG.
+#[tauri::command]
+pub fn cook_pending_put(state: State<CookState>, request: IpcRequest<'_>) -> Result<(), String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("cook_pending_put expects a raw byte body".to_string());
+    };
+    let (path, payload) = decode_pending(bytes)?;
+    state.cook.put_pending(path, payload);
+    Ok(())
+}
+
+/// The `path` and PNG bytes of a `cook_pending_put` body.
+fn decode_pending(bytes: &[u8]) -> Result<(String, Vec<u8>), String> {
+    let (frame, _) = try_decode_frame(bytes)
+        .map_err(|e| e.to_string())?
+        .ok_or("cook_pending_put: the frame is cut short")?;
+    let path = frame
+        .header
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or("cook_pending_put: the header has no path")?;
+    Ok((path.to_string(), frame.payload))
+}
+
+/// One layer cooked at full size, ahead of everything queued (Lock & Bake, Create Depth Map):
+/// one `layer` frame at `baked`, or the cook's own words, naming the layer. The wait is on the
+/// blocking pool, not the main thread.
+#[tauri::command]
+pub async fn cook_layer_full(
+    state: State<'_, CookState>,
+    layer: String,
+) -> Result<Response, String> {
+    let reply = state.cook.cook_full(layer);
+    let full = tauri::async_runtime::spawn_blocking(move || reply.recv())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|_| "the cook loop has stopped".to_string())??;
+    Ok(Response::new(layer_frame(
+        &full.layer,
+        Level::Baked,
+        &full.placed,
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oblique_cook::{RasterRect, Rgba8};
+
+    /// A frame taken apart by hand, so the test doesn't lean on the decoder it feeds.
+    fn split(bytes: &[u8]) -> (Value, &[u8]) {
+        let n = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let header: Value = serde_json::from_slice(&bytes[4..4 + n]).unwrap();
+        (header, &bytes[4 + n..])
+    }
+
+    fn placed(w: u32, h: u32, rect: Option<RasterRect>) -> Arc<Placed> {
+        let data = (0..w * h * 4).map(|i| (i % 251) as u8).collect();
+        Arc::new(Placed {
+            bitmap: Rgba8 {
+                width: w,
+                height: h,
+                data,
+            },
+            rect,
+        })
+    }
+
+    #[test]
+    fn a_pixel_layer_is_a_header_and_its_rgba_with_no_rect() {
+        let p = placed(3, 2, None);
+        let bytes = encode(&Out::Layer {
+            id: "a".into(),
+            level: Level::Draft,
+            placed: Arc::clone(&p),
+        });
+        let (header, payload) = split(&bytes);
+        assert_eq!(header["kind"], "layer");
+        assert_eq!(header["id"], "a");
+        assert_eq!(header["level"], "draft");
+        assert_eq!(header["width"], 3);
+        assert_eq!(header["height"], 2);
+        assert_eq!(header["payload_bytes"], 24);
+        assert!(header.get("rect").is_none(), "left out, not null: {header}");
+        assert_eq!(payload, p.bitmap.data.as_slice());
+    }
+
+    #[test]
+    fn a_placed_layer_carries_its_rect_and_the_level_is_named() {
+        let rect = RasterRect {
+            x: -10.0,
+            y: 5.5,
+            w: 120.0,
+            h: 80.0,
+        };
+        let bytes = encode(&Out::Layer {
+            id: "t".into(),
+            level: Level::Baked,
+            placed: placed(2, 2, Some(rect)),
+        });
+        let (header, payload) = split(&bytes);
+        assert_eq!(header["level"], "baked");
+        assert_eq!(
+            header["rect"],
+            json!({"x": -10.0, "y": 5.5, "w": 120.0, "h": 80.0})
+        );
+        assert_eq!(payload.len(), 16);
+    }
+
+    #[test]
+    fn working_is_named_working() {
+        let bytes = encode(&Out::Layer {
+            id: "a".into(),
+            level: Level::Working,
+            placed: placed(1, 1, None),
+        });
+        assert_eq!(split(&bytes).0["level"], "working");
+    }
+
+    #[test]
+    fn stale_lists_each_layers_levels_and_has_no_payload() {
+        let bytes = encode(&Out::Stale(vec![
+            ("a".into(), vec![Level::Draft, Level::Working]),
+            ("b".into(), vec![Level::Working]),
+        ]));
+        let (header, payload) = split(&bytes);
+        assert_eq!(header["kind"], "stale");
+        assert_eq!(
+            header["layers"],
+            json!({"a": ["draft", "working"], "b": ["working"]})
+        );
+        assert_eq!(header["payload_bytes"], 0);
+        assert!(payload.is_empty());
+    }
+
+    #[test]
+    fn nothing_stale_is_an_empty_map() {
+        let bytes = encode(&Out::Stale(vec![]));
+        let (header, _) = split(&bytes);
+        assert_eq!(header["layers"], json!({}));
+    }
+
+    #[test]
+    fn histograms_are_entries_of_layer_modifier_and_bins() {
+        let bins = json!({"luma": [1, 2], "r": [3], "g": [4], "b": [5]});
+        let bytes = encode(&Out::Histograms(vec![(
+            "a".into(),
+            "m1".into(),
+            bins.clone(),
+        )]));
+        let (header, payload) = split(&bytes);
+        assert_eq!(header["kind"], "histograms");
+        assert_eq!(
+            header["entries"],
+            json!([{"layer": "a", "modifier": "m1", "bins": bins}])
+        );
+        assert!(payload.is_empty());
+    }
+
+    #[test]
+    fn the_last_cook_readout_is_camel_cased() {
+        let bytes = encode(&Out::LastCook {
+            label: "Photo".into(),
+            level: Level::Working,
+            total_ms: 12.5,
+            sidecar_ms: 8.0,
+            width: 640,
+            height: 480,
+        });
+        let (header, payload) = split(&bytes);
+        assert_eq!(
+            header,
+            json!({
+                "kind": "lastCook",
+                "nodeLabel": "Photo",
+                "level": "working",
+                "totalMs": 12.5,
+                "sidecarMs": 8.0,
+                "width": 640,
+                "height": 480,
+                "payload_bytes": 0,
+            })
+        );
+        assert!(payload.is_empty());
+    }
+
+    #[test]
+    fn a_failure_is_its_message() {
+        let bytes = encode(&Out::Failed("the sidecar exited".into()));
+        let (header, payload) = split(&bytes);
+        assert_eq!(header["kind"], "failed");
+        assert_eq!(header["message"], "the sidecar exited");
+        assert!(payload.is_empty());
+    }
+
+    #[test]
+    fn what_encode_makes_the_sidecars_decoder_reads_back() {
+        let p = placed(4, 4, None);
+        let bytes = encode(&Out::Layer {
+            id: "a".into(),
+            level: Level::Draft,
+            placed: Arc::clone(&p),
+        });
+        let (frame, used) = try_decode_frame(&bytes).unwrap().unwrap();
+        assert_eq!(used, bytes.len());
+        assert_eq!(frame.payload, p.bitmap.data);
+    }
+
+    #[test]
+    fn a_pending_put_is_a_path_and_the_png_bytes() {
+        let body = encode_frame(&json!({"path": "pending://depth/x.png"}), b"\x89PNG....");
+        let (path, bytes) = decode_pending(&body).unwrap();
+        assert_eq!(path, "pending://depth/x.png");
+        assert_eq!(bytes, b"\x89PNG....");
+    }
+
+    #[test]
+    fn a_pending_put_without_a_path_or_cut_short_is_refused() {
+        let no_path = encode_frame(&json!({"name": "x"}), b"png");
+        assert!(decode_pending(&no_path).unwrap_err().contains("no path"));
+        let whole = encode_frame(&json!({"path": "pending://x.png"}), b"png-bytes");
+        let cut = &whole[..whole.len() - 3];
+        assert!(decode_pending(cut).unwrap_err().contains("cut short"));
+        assert!(decode_pending(&[1, 2]).is_err());
+    }
+}
