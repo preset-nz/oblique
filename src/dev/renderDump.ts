@@ -46,6 +46,7 @@
  * committed ones, and they are the pinned baseline `oblique-render`'s proof tests are held to.
  */
 import { invoke } from '@tauri-apps/api/core';
+import { pauseCookFeed } from '@/app/cookFeed';
 import { computeBufferSize, ensureBuffer, recompositeBuffer } from '@/canvas/paintScene';
 import { pickBestAvailable, staleLookupFor } from '@/compositor/composite';
 import {
@@ -657,7 +658,7 @@ async function captureBaked(): Promise<Captured> {
 function capture(): Captured {
   const level: Resolution = 'working';
   const scene = useSceneStore.getState().scene;
-  const isStale = staleLookupFor(scene);
+  const isStale = staleLookupFor();
   const files = new Map<string, Uint8Array>();
   const nodes = scene.nodes.map((n) => {
     const missing = n.type === 'pixel' && sources.isSourceMissing(n.id);
@@ -747,6 +748,10 @@ export async function maybeRenderDump(): Promise<void> {
     return;
   }
   const plan = JSON.parse(text) as DumpPlan;
+  // The dump holds Rust to today's webview cook, so that cook runs here and Rust's results don't
+  // land over it (Epic 29 story 5b: the app itself no longer starts the TypeScript scheduler).
+  pauseCookFeed();
+  await import('@/cook/singleton');
   let code = 0;
   try {
     await settle();

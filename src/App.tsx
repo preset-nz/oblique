@@ -12,10 +12,10 @@ import { loadFontPreferences } from './fonts/preferences';
 import { projectDocumentEvents } from './project/io';
 import { installRhizome } from './rhizome/rhizome';
 import { onDocumentNote } from './rhizome/transport';
-// Side-effecting import: wires up the app-wide cook scheduler singleton
-// (store subscriptions + debounce/idle timers) the first time this module
-// loads. Safe to import more than once — it's a singleton.
-import './cook/singleton';
+// Side-effecting import: subscribes to Rust's cook loop (Epic 29 story 5b) the first time this
+// module loads, and files what it cooks in the cache the compositor reads. Module scope, so
+// React StrictMode's double-invoked effects can't subscribe twice.
+import './app/cookFeed';
 
 /**
  * The native menu bar is app-kit's (Epic 22 slice b): this binds each command id to what it

@@ -45,7 +45,17 @@ function seqKey(nodeId: string, level: CacheLevel): string {
  */
 const rectMap = new Map<string, RasterRect>();
 
-/** A cooked bitmap and the rect it was cooked over (`cookNodeFullRes`'s result; absent rect = the logical frame). */
+/**
+ * Which levels of each layer Rust's cook says are stale (Epic 29 story 5b): every layer that is
+ * stale at some level, replaced wholesale by each `stale` message (`app/cookFeed.ts`). The
+ * compositor's freshness rule reads it (`staleLookupFor`), so it follows the keys Rust cooks by
+ * and no dirty flag is read. A layer Rust hasn't mentioned is fresh: nothing is stale until it is
+ * said to be, so for at most one draft tick after an edit the compositor may trust the bitmap it
+ * would have shown anyway.
+ */
+const staleMap = new Map<string, ReadonlySet<CacheLevel>>();
+
+/** A cooked bitmap and the rect it was cooked over (the full-size cook's result; absent rect = the logical frame). */
 export interface PlacedBitmap {
   bitmap: ImageBitmap;
   rect?: RasterRect;
@@ -100,6 +110,37 @@ export function set(
   useCacheVersionStore.getState().bump();
 }
 
+/** True when Rust's cook says `level` of the node is stale. BAKED is never stale: no key stands behind it. */
+export function isStale(nodeId: string, level: CacheLevel): boolean {
+  return level !== 'baked' && (staleMap.get(nodeId)?.has(level) ?? false);
+}
+
+/**
+ * Replaces what is stale with Rust's latest word on it (`[layer, levels]` pairs; a layer with no
+ * levels is fresh). A change bumps the cache version: which bitmap the compositor draws can
+ * depend on it, with no bitmap written.
+ */
+export function setStale(entries: Iterable<readonly [string, readonly CacheLevel[]]>): void {
+  const next = new Map<string, ReadonlySet<CacheLevel>>();
+  for (const [id, levels] of entries) {
+    if (levels.length > 0) next.set(id, new Set(levels));
+  }
+  let same = next.size === staleMap.size;
+  if (same) {
+    for (const [id, levels] of next) {
+      const was = staleMap.get(id);
+      if (!was || was.size !== levels.size || [...levels].some((l) => !was.has(l))) {
+        same = false;
+        break;
+      }
+    }
+  }
+  if (same) return;
+  staleMap.clear();
+  for (const [id, levels] of next) staleMap.set(id, levels);
+  useCacheVersionStore.getState().bump();
+}
+
 /** Evict and close a single level's bitmap for a node. */
 export function clearLevel(nodeId: string, level: CacheLevel): void {
   const entry = cacheMap.get(nodeId);
@@ -113,6 +154,7 @@ export function clearLevel(nodeId: string, level: CacheLevel): void {
 
 /** Evict and close every level's bitmap for a node, then drop the entry. */
 export function clearNode(nodeId: string): void {
+  staleMap.delete(nodeId);
   const entry = cacheMap.get(nodeId);
   if (!entry) return;
   closeBitmap(entry.draft);
@@ -128,5 +170,6 @@ export function clearNode(nodeId: string): void {
 
 /** Test-only escape hatch: drop everything without a version bump per-call. */
 export function clearAll(): void {
+  staleMap.clear();
   for (const nodeId of cacheMap.keys()) clearNode(nodeId);
 }

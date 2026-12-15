@@ -1,5 +1,5 @@
 import { notify } from '@preset.nz/ux-kit';
-import { useLastCookStore } from '@/cook/lastCook';
+import { useLastCookStore } from '@/app/lastCook';
 import * as prefixCache from '@/cook/prefixCache';
 import { fontCatalogueSettled } from '@/fonts/catalogue';
 import type { TextGeometry } from '@/fonts/textGeometry';

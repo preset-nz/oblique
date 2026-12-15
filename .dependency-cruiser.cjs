@@ -33,9 +33,14 @@ module.exports = {
     {
       name: 'engine-does-not-know-ui',
       severity: 'error',
-      comment: 'src/compositor/ and src/cook/ are engine layers; they never import UI.',
+      comment:
+        'src/compositor/ and src/cook/ are engine layers; they never import UI. ' +
+        '2026-12-16, Epic 29 story 5b: the one exception is `app/lastCook.ts`, the status ' +
+        "bar's cook readout, which moved there from `cook/` because Rust's cook now fills it " +
+        "and the webview cook (`cook/cook.ts`, kept only for the dev dumps) still publishes to it. " +
+        'Story 6 deletes `src/cook/` and this exception with it.',
       from: { path: '^src/(compositor|cook)/' },
-      to: { path: '^src/(panels|app)/' },
+      to: { path: '^src/(panels|app)/', pathNot: '^src/app/lastCook\\.ts$' },
     },
     {
       name: 'panels-canvas-meet-via-stores',
@@ -70,9 +75,12 @@ module.exports = {
         '2026-11-29, Epic 29 story 2: `dev/renderDump.ts` is the fifth (the dev-only parity dump); ' +
         'not frame IPC, and never in a release build. ' +
         '2026-12-11, Epic 29 story 7: `project/exportIpc.ts` is the sixth (`export_run` and ' +
-        '`export_cancel`, the export that runs in Rust); not frame IPC.',
+        '`export_cancel`, the export that runs in Rust); not frame IPC. ' +
+        '2026-12-16, Epic 29 story 5b: `app/cookFeed.ts` is the seventh (`cook_subscribe`, ' +
+        '`cook_pending_put` and `cook_layer_full`, the cook that runs in Rust); not sidecar frame ' +
+        'IPC, though its messages share the frame format.',
       from: {
-        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|dev/renderDump|project/exportIpc)\\.ts$',
+        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|dev/renderDump|project/exportIpc|app/cookFeed)\\.ts$',
       },
       to: { path: 'node_modules/@tauri-apps/api/(core|event)' },
     },
