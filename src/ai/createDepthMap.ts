@@ -1,13 +1,12 @@
 import { ModelDeclined, useModelGate } from '@preset.nz/app-kit/models';
 import { notify } from '@preset.nz/ux-kit';
 import { mkdir, writeFile } from '@tauri-apps/plugin-fs';
-import { cookLayerFull } from '@/app/cookFeed';
-import { productionSelectPayloadDeps } from '@/canvas/selectShared/payload';
+import { cookLayerBitmap, cookLayerFull } from '@/app/cookFeed';
+import { readBitmap } from '@/canvas/selectShared/payload';
 import { depthDir, depthRelativePath, pendingDepthPath } from '@/project/depthFiles';
 import { tauriImportDeps } from '@/project/import';
 import { setPending } from '@/project/pendingFiles';
 import { useProjectMetaStore } from '@/project/projectMeta';
-import * as cache from '@/scene/cache';
 import { logicalFrameFor, sameRect } from '@/scene/rasterRect';
 import { useSelectionStore } from '@/scene/selection';
 import * as sources from '@/scene/sources';
@@ -68,11 +67,11 @@ export function canCreateDepthMap(node: SceneNode | undefined): boolean {
 async function readRasterFromCooks(nodeId: string) {
   const { scene } = useSceneStore.getState();
   const node = scene.nodes.find((n) => n.id === nodeId);
-  // A locked layer's frozen bake is its raster (as export reads it); else cook at full size.
-  const baked = node?.state === 'locked' ? cache.get(nodeId, 'baked') : undefined;
-  const { bitmap, rect } = baked
-    ? { bitmap: baked, rect: cache.getRect(nodeId, 'baked') }
-    : await cookLayerFull(nodeId);
+  // A locked layer's frozen bake is its raster (as export reads it): Rust holds it and says it
+  // (waiting for a rehydrate that hasn't finished, or rejecting in words naming the layer);
+  // else cook at full size.
+  const { bitmap, rect } =
+    node?.state === 'locked' ? await cookLayerBitmap(nodeId, 'baked') : await cookLayerFull(nodeId);
   try {
     // The depth layer is placed over the source's logical frame (the page, for text and
     // vector), so a raster that reaches past the page (layer-overflow.md) is cut back to it.
@@ -81,12 +80,12 @@ async function readRasterFromCooks(nodeId: string) {
       return readIntoFrame(bitmap, rect, frame);
     }
     return {
-      image: productionSelectPayloadDeps.readBitmap(bitmap),
+      image: readBitmap(bitmap),
       width: bitmap.width,
       height: bitmap.height,
     };
   } finally {
-    if (!baked) bitmap.close();
+    bitmap.close();
   }
 }
 

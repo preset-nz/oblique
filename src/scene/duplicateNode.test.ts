@@ -18,7 +18,6 @@ function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 0.8,
-    dirty: { draft: false, working: false },
     sourcePath: '/tmp/eye.png',
     sourceSize: [100, 60],
     ...overrides,
@@ -37,7 +36,6 @@ function vectorNode(id: string, overrides: Partial<VectorNode> = {}): VectorNode
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     paths: [
       {
         closed: true,
@@ -64,7 +62,6 @@ function textNode(id: string, overrides: Partial<TextNode> = {}): TextNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     content: 'Hello',
     font: {
       family: 'Inter',
@@ -141,7 +138,6 @@ describe('store.duplicateNode', () => {
     expect(copy.id).not.toBe('a');
     expect(copy.label).toBe('Eye copy');
     expect(copy.state).toBe('active');
-    expect(copy.dirty).toEqual({ draft: true, working: true });
     // in place, on the original's transform (triage 14), as an object of its own
     expect(copy.transform2d).toEqual({
       x: 4,
@@ -156,7 +152,6 @@ describe('store.duplicateNode', () => {
     // The original is untouched: still locked, not re-dirtied, no transform added.
     const original = nodes().find((n) => n.id === 'a') as PixelNode;
     expect(original.state).toBe('locked');
-    expect(original.dirty).toEqual({ draft: false, working: false });
     expect(original.transform2d?.x).toBe(4);
     expect(copy.transform2d).not.toBe(original.transform2d);
   });

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CookScheduler } from '@/cook/scheduler';
 import { useFontCatalogueStore } from '@/fonts/catalogue';
 import { importFile } from '@/project/import';
 import * as backgroundSource from '@/scene/backgroundSource';
@@ -32,8 +31,6 @@ const emptyScene = (nodes: SceneNode[] = []): Scene => ({
   documentSize: [0, 0],
 });
 
-const clean = { draft: false, working: false };
-
 const pixel = (id: string, over: Partial<PixelNode> = {}): PixelNode => ({
   id,
   label: 'Layer',
@@ -45,7 +42,6 @@ const pixel = (id: string, over: Partial<PixelNode> = {}): PixelNode => ({
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: clean,
   sourcePath: `/tmp/${id}.png`,
   sourceSize: [100, 100],
   ...over,
@@ -139,33 +135,6 @@ describe('commands first', () => {
       ],
     });
     expect(node('a')?.transform2d).toEqual(T(7));
-    expect(node('a')?.dirty).toEqual(clean); // dirty rule 4: a move recooks nothing
-  });
-
-  it("applies through the store's own action, so its dirty rules hold", async () => {
-    const vector: VectorNode = {
-      ...(pixel('v') as unknown as VectorNode),
-      type: 'vector',
-      paths: [],
-      fillRule: 'nonzero',
-    };
-    delete (vector as unknown as Partial<PixelNode>).sourcePath;
-    delete (vector as unknown as Partial<PixelNode>).sourceSize;
-    const masked = pixel('m', {
-      modifiers: [{ id: 'mod', type: 'blur', enabled: true, params: {}, maskId: 'r' }],
-    });
-    await setup([masked, vector]);
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        maskRefs: { r: { id: 'r', nodeId: 'v', featherPx: 0, expand: 0, invert: false } },
-      },
-    }));
-    // the host's rows need the same mask for the compare; only the dirty rule is checked here
-    state().setNodeTransform('m', T(3));
-    await settle();
-    expect(node('m')?.dirty).toEqual({ draft: true, working: true }); // a document-pinned mask
-    expect(node('v')?.dirty).toEqual(clean);
   });
 
   it('sends nothing for a locked layer', async () => {
@@ -316,7 +285,6 @@ describe('replace image (layer.set_source)', () => {
     expect(a.sourcePath).toBe('/new/b.png');
     expect(a.sourceSize).toEqual([400, 200]);
     expect(a.transform2d).toEqual(decided);
-    expect(a.dirty).toEqual({ draft: true, working: true });
     expect(state().scene.maskRefs?.r.attachTransform).toEqual(decided);
     // no frame with the new transform over the old size, or the other way round
     for (const n of seen as PixelNode[]) {
@@ -339,12 +307,10 @@ describe('replace image (layer.set_source)', () => {
 
   it('the same path and size (a missing file back as it was) sends nothing but still repaints', async () => {
     await setup([pixel('a', { transform2d: node1 })]);
-    expect(node('a')?.dirty).toEqual(clean);
     state().setPixelSource('a', '/tmp/a.png', [100, 100]);
     state().setPixelSource('a', '/tmp/a.png');
     await settle();
     expect(host.runs).toHaveLength(0);
-    expect(node('a')?.dirty).toEqual({ draft: true, working: true });
     expect(node('a')?.transform2d).toEqual(node1);
     await expect(rhizome.reconcile()).resolves.toBe('same');
   });
@@ -400,9 +366,7 @@ describe('local first', () => {
     expect(host.runs[0].id).toBe('layer.add');
     const sent = (host.runs[0].payload as { node: Record<string, unknown> }).node;
     expect(sent.id).toBe(id);
-    expect(sent).not.toHaveProperty('dirty'); // cook state stays local
     expect(rhizome.mirror.byPath(`/layers/${id}`)).toBeDefined();
-    expect(node(id)?.dirty).toEqual({ draft: true, working: true }); // the store's own, kept
     await expect(rhizome.reconcile()).resolves.toBe('same');
   });
 
@@ -958,7 +922,6 @@ const vectorLayer = (id: string, over: Partial<VectorNode> = {}): VectorNode => 
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: clean,
   paths: [],
   fillRule: 'nonzero',
   ...over,
@@ -975,7 +938,6 @@ const textLayer = (id: string): TextNode => ({
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: clean,
   content: 'Hi',
   font,
   fontSize: 72,
@@ -1082,13 +1044,13 @@ describe('layer edits: remove (layer.remove)', () => {
   it('a refusal from the host toasts and leaves the layer, and deleteNode evicts nothing', async () => {
     await setup([pixel('a'), pixel('b')]);
     const bitmap = { width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap;
-    cache.set('a', 'draft', bitmap);
+    cache.setThumb('a', bitmap);
     host.reject.add('layer.remove');
     deleteNode('a');
     await settle();
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }));
     expect(node('a')).toBeDefined();
-    expect(cache.get('a', 'draft')).toBe(bitmap);
+    expect(cache.getThumb('a')).toBe(bitmap);
     expect(bitmap.close).not.toHaveBeenCalled();
     cache.clearAll();
   });
@@ -1096,7 +1058,7 @@ describe('layer edits: remove (layer.remove)', () => {
   it('deleteNode evicts when the update shows the layer gone, not when the command is sent', async () => {
     await setup([pixel('a'), pixel('b')]);
     const bitmap = { width: 1, height: 1, close: vi.fn() } as unknown as ImageBitmap;
-    cache.set('a', 'draft', bitmap);
+    cache.setThumb('a', bitmap);
     sources.set('a', bitmap);
     let release: () => void = () => undefined;
     host.hold = new Promise<void>((r) => {
@@ -1106,12 +1068,12 @@ describe('layer edits: remove (layer.remove)', () => {
     await settle();
     expect(host.runs).toHaveLength(1); // sent, not yet answered
     expect(node('a')).toBeDefined();
-    expect(cache.get('a', 'draft')).toBe(bitmap);
+    expect(cache.getThumb('a')).toBe(bitmap);
     host.hold = null;
     release();
     await settle();
     expect(node('a')).toBeUndefined();
-    expect(cache.get('a', 'draft')).toBeUndefined();
+    expect(cache.getThumb('a')).toBeUndefined();
     expect(sources.get('a')).toBeUndefined();
     expect(bitmap.close).toHaveBeenCalled();
   });
@@ -1193,8 +1155,6 @@ describe('layer edits: reorder (layer.reorder)', () => {
         { id: 'layer.reorder', payload: { at: `/layers/${id}`, to } },
       ]);
       expect(ids()).toEqual(want);
-      // compositing only: nothing is dirtied (dirty rule 4)
-      for (const n of state().scene.nodes) expect(n.dirty).toEqual(clean);
       await expect(rhizome.reconcile()).resolves.toBe('same');
       expect(host.messages.filter((m) => m.startsWith('reconcile:'))).toEqual([]);
     },
@@ -1420,7 +1380,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
       ]);
       // Rust took the defaults from the catalogue: the rows hold them, and the store matches
       await agrees();
-      expect(node('a')?.dirty).toEqual({ draft: true, working: true });
     });
 
     it("sends a modifier's own values when they differ from the defaults (Duplicate Modifier)", async () => {
@@ -1480,7 +1439,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
         { id: 'modifier.remove', payload: { at: '/layers/m/mod2' } },
       ]);
       expect(modifiers('m').map((m) => m.id)).toEqual(['mod1', 'mod3']);
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
       await agrees();
     });
 
@@ -1536,7 +1494,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
         await settle();
         expect(modifiers('m').map((m) => m.id)).toEqual(want);
         expect(host.runs.map((r) => r.payload)).toEqual([{ at: `/layers/m/${id}`, to }]);
-        expect(node('m')?.dirty).toEqual({ draft: true, working: true }); // the order changes the pixels
         await agrees();
       },
     );
@@ -1563,7 +1520,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
         payload: { at: '/layers/m/mod1', key: 'params.radius', value: 30 },
       });
       expect(modifiers('m')[0].params.radius).toBe(30);
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
       await agrees();
     });
 
@@ -1657,7 +1613,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
         }),
       );
       expect(maskRefs().mod2).toEqual(want.maskRefs?.mod2);
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
       await agrees();
     });
 
@@ -1875,7 +1830,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
       await settle();
       expect(node('d')).toBeUndefined();
       expect(modifiers('m')[1].maskId).toBeUndefined();
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
       await agrees();
       await undo();
       expect(node('d')).toBeDefined();
@@ -1920,7 +1874,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
       });
       expect(modifiers('m')[0].driver).toEqual({ nodeId: 'd', ...radius });
       expect(modifiers('m')[0].maskId).toBeUndefined(); // a driver is not a mask
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
       await agrees();
       await undo();
       expect(modifiers('m')[0].driver).toBeUndefined();
@@ -2024,7 +1977,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
       await settle();
       expect(node('d')).toBeUndefined();
       expect(modifiers('m')[0].driver).toBeUndefined();
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
       await agrees();
       await undo();
       expect(node('d')).toBeDefined();
@@ -2041,18 +1993,6 @@ describe('modifiers and masks (modifier.*, mask.*)', () => {
       await settle();
       expect(modifiers(copy)[0].driver).toEqual({ nodeId: 'd', ...radius });
       await agrees();
-    });
-
-    it('moving the driver layer recooks the consumer', async () => {
-      const { nodes, extra } = scene();
-      await withOps(nodes, extra);
-      state().setModifierDriver('m', 'mod1', 'd', radius);
-      await settle();
-      state().clearDirty('m', 'draft');
-      state().clearDirty('m', 'working');
-      state().setNodeTransform('d', T(40));
-      await settle();
-      expect(node('m')?.dirty).toEqual({ draft: true, working: true });
     });
   });
 
@@ -2228,46 +2168,17 @@ describe('vectors and text (vector.*, text.to_outlines)', () => {
     expect(host.messages.filter((m) => m.startsWith('reconcile:'))).toEqual([]);
   };
   const vec = (id: string) => node(id) as VectorNode;
-  const hot = { draft: true, working: true };
 
   describe('Edit Path (vector.set_paths)', () => {
     it('runs the original at once and sends the command after', async () => {
       await setup([vectorLayer('v'), pixel('z')]);
       state().setVectorPaths('v', tri());
       expect(vec('v').paths).toEqual(tri()); // local first: there at once
-      expect(vec('v').dirty).toEqual(hot);
       await settle();
       expect(host.runs.map((r) => ({ id: r.id, payload: r.payload }))).toEqual([
         { id: 'vector.set_paths', payload: { at: '/layers/v', paths: tri() } },
       ]);
       expect(vec('v').paths).toEqual(tri());
-      expect(vec('v').dirty).toEqual(hot); // a raster change: recook
-      expect(node('z')?.dirty).toEqual(clean);
-      await agrees();
-    });
-
-    it("applies through the store's own action: a layer masked by the shape recooks too", async () => {
-      const { nodes, extra } = maskedScene();
-      await setup(nodes, true, extra);
-      state().setVectorPaths('v', tri());
-      expect(node('m')?.dirty).toEqual(hot); // at once, not when the update comes back
-      await settle();
-      expect(node('m')?.dirty).toEqual(hot); // its mask plane is rasterised from these paths
-      expect(node('z')?.dirty).toEqual(clean);
-      await agrees();
-    });
-
-    it('the update that comes back does not dirty anything a second time', async () => {
-      const { nodes, extra } = maskedScene();
-      await setup(nodes, true, extra);
-      state().setVectorPaths('v', tri());
-      for (const id of ['v', 'm']) {
-        state().clearDirty(id, 'draft');
-        state().clearDirty(id, 'working');
-      }
-      await settle(); // the echo of the command lands here
-      expect(vec('v').dirty).toEqual(clean);
-      expect(node('m')?.dirty).toEqual(clean); // no second recook
       await agrees();
     });
 
@@ -2359,30 +2270,19 @@ describe('vectors and text (vector.*, text.to_outlines)', () => {
       await expect(rhizome.reconcile()).resolves.toBe('restored');
       expect(vec('v').paths).toEqual([]);
     });
-
-    it('a transform drag on a vector layer does not rewrite its paths', async () => {
-      await setup([vectorLayer('v', { paths: tri() })]);
-      state().setNodeTransform('v', T(5));
-      await settle();
-      expect(vec('v').dirty).toEqual(clean); // dirty rule 4: a move recooks nothing
-      await agrees();
-    });
   });
 
   describe('Fill Rule (vector.set_fill_rule)', () => {
-    it('runs the original at once, dirtying the consumers, and sends the command after', async () => {
+    it('runs the original at once and sends the command after', async () => {
       const { nodes, extra } = maskedScene();
       await setup(nodes, true, extra);
       state().setVectorFillRule('v', 'evenodd');
       expect(vec('v').fillRule).toBe('evenodd'); // local first
-      expect(node('m')?.dirty).toEqual(hot);
       await settle();
       expect(host.runs.map((r) => ({ id: r.id, payload: r.payload }))).toEqual([
         { id: 'vector.set_fill_rule', payload: { at: '/layers/v', fillRule: 'evenodd' } },
       ]);
       expect(vec('v').fillRule).toBe('evenodd');
-      expect(vec('v').dirty).toEqual(hot);
-      expect(node('m')?.dirty).toEqual(hot);
       await agrees();
     });
 
@@ -2491,8 +2391,6 @@ describe('vectors and text (vector.*, text.to_outlines)', () => {
       expect(state().scene.maskRefs?.cr).toEqual(
         mask({ id: 'cr', nodeId: id, featherPx: 2, invert: false }),
       );
-      expect(node('m')?.dirty).toEqual(hot); // the consumer recooks
-      expect(node('z')?.dirty).toEqual(clean);
     });
 
     it('is one undo step: undo brings the text and its bindings back, redo converts again', async () => {
@@ -2553,7 +2451,6 @@ describe('vectors and text (vector.*, text.to_outlines)', () => {
       await settle();
       expect(sent()).toEqual(['text.to_outlines', 'vector.set_paths', 'vector.set_fill_rule']);
       expect(vec(id).paths).toEqual(tri(3));
-      expect(node('m')?.dirty).toEqual(hot);
       await agrees();
     });
   });
@@ -2773,14 +2670,15 @@ describe('document and lock (document.*, layer.set_state)', () => {
   describe('lock and unlock (layer.set_state)', () => {
     const cook = (b = bitmap()) => vi.fn(async () => ({ bitmap: b }));
 
-    it('lock bakes, fills the baked slot and commits locked, then sends the command', async () => {
+    it('lock cooks full size, commits locked, then sends the command; the webview keeps no bake', async () => {
       await setup([pixel('a'), pixel('z')]);
       const baked = bitmap();
       const run = state().lockNode('a', cook(baked));
       expect(state().bakingNodeIds.has('a')).toBe(true);
       await run;
       expect(node('a')?.state).toBe('locked'); // there before the command is answered
-      expect(cache.get('a', 'baked')).toBe(baked);
+      // Rust's cook loop holds the bake (`last_full`, then its rehydrate); the webview's copy goes
+      expect(baked.close).toHaveBeenCalledTimes(1);
       expect(state().bakingNodeIds.size).toBe(0);
       await settle();
       expect(host.runs.map((r) => ({ id: r.id, payload: r.payload }))).toEqual([
@@ -2800,7 +2698,6 @@ describe('document and lock (document.*, layer.set_state)', () => {
       await settle();
       expect(host.runs).toHaveLength(0);
       expect(node('a')?.state).toBe('active');
-      expect(cache.get('a', 'baked')).toBeUndefined();
       expect(state().bakingNodeIds.size).toBe(0);
     });
 
@@ -2826,9 +2723,8 @@ describe('document and lock (document.*, layer.set_state)', () => {
       expect(sent()).toEqual(['layer.set_state']);
     });
 
-    it('unlock is commands first: the update drops the baked slot and dirties the layer', async () => {
+    it('unlock is commands first: the update unlocks the layer', async () => {
       await setup([pixel('a', { state: 'locked' })]);
-      cache.set('a', 'baked', bitmap());
       state().unlockNode('a');
       expect(node('a')?.state).toBe('locked'); // nothing local yet
       await settle();
@@ -2836,8 +2732,6 @@ describe('document and lock (document.*, layer.set_state)', () => {
         { id: 'layer.set_state', payload: { at: '/layers/a', state: 'active' } },
       ]);
       expect(node('a')?.state).toBe('active');
-      expect(node('a')?.dirty).toEqual({ draft: true, working: true });
-      expect(cache.get('a', 'baked')).toBeUndefined();
       await agrees();
     });
 
@@ -2849,65 +2743,36 @@ describe('document and lock (document.*, layer.set_state)', () => {
       expect(host.runs).toHaveLength(0);
     });
 
-    it('lock, undo, redo leaves a usable layer: the scheduler rehydrates the bake', async () => {
+    it('lock, undo, redo leaves a usable layer: editable after the undo, locked after the redo', async () => {
       await setup([pixel('a')], true, {}, restoring);
-      const rehydrate = vi.fn(async () => ({ bitmap: bitmap() }));
-      const scheduler = new CookScheduler(async () => undefined, rehydrate);
-      scheduler.start();
-      try {
-        const first = bitmap();
-        await state().lockNode('a', cook(first));
-        await settle();
-        expect(cache.get('a', 'baked')).toBe(first);
+      await state().lockNode('a', cook());
+      await settle();
 
-        await undo(); // the lock is taken back: the bake goes, the layer is editable and dirty
-        expect(node('a')?.state).toBe('active');
-        expect(cache.get('a', 'baked')).toBeUndefined();
-        expect(node('a')?.dirty).toEqual({ draft: true, working: true });
-        expect(rehydrate).not.toHaveBeenCalled();
+      await undo(); // the lock is taken back: the layer is editable
+      expect(node('a')?.state).toBe('active');
 
-        await redo(); // locked again, with no bake: the one recovery path cooks it
-        expect(node('a')?.state).toBe('locked');
-        await vi.waitFor(() => expect(cache.get('a', 'baked')).toBeDefined());
-        expect(rehydrate).toHaveBeenCalledTimes(1);
-        expect(rehydrate).toHaveBeenCalledWith('a');
-        expect(cache.get('a', 'baked')).not.toBe(first);
-        await agrees();
-      } finally {
-        scheduler.stop();
-      }
+      await redo(); // locked again; Rust's cook loop rehydrates the bake
+      expect(node('a')?.state).toBe('locked');
+      await agrees();
     });
 
-    it('unlock, undo, redo: undo relocks and the scheduler rehydrates; redo unlocks again', async () => {
+    it('unlock, undo, redo: undo relocks; redo unlocks again', async () => {
       await setup([pixel('a')], true, {}, restoring);
-      const rehydrate = vi.fn(async () => ({ bitmap: bitmap() }));
-      const scheduler = new CookScheduler(async () => undefined, rehydrate);
-      scheduler.start();
-      try {
-        await state().lockNode('a', cook());
-        await settle();
-        state().unlockNode('a');
-        await settle();
-        expect(node('a')?.state).toBe('active');
-        expect(cache.get('a', 'baked')).toBeUndefined();
+      await state().lockNode('a', cook());
+      await settle();
+      state().unlockNode('a');
+      await settle();
+      expect(node('a')?.state).toBe('active');
 
-        await undo(); // the unlock is taken back, but the bake was dropped with it
-        expect(node('a')?.state).toBe('locked');
-        expect(node('a')?.dirty).toEqual(clean); // a locked layer carries no dirty flag
-        await vi.waitFor(() => expect(cache.get('a', 'baked')).toBeDefined());
-        expect(rehydrate).toHaveBeenCalledTimes(1);
+      await undo(); // the unlock is taken back
+      expect(node('a')?.state).toBe('locked');
 
-        await redo();
-        expect(node('a')?.state).toBe('active');
-        expect(cache.get('a', 'baked')).toBeUndefined();
-        expect(node('a')?.dirty).toEqual({ draft: true, working: true });
-        await agrees();
-      } finally {
-        scheduler.stop();
-      }
+      await redo();
+      expect(node('a')?.state).toBe('active');
+      await agrees();
     });
 
-    it('a refusal from the host toasts, and the reconcile unlocks the layer and drops its bake', async () => {
+    it('a refusal from the host toasts, and the reconcile unlocks the layer', async () => {
       await setup([pixel('a')], true, {}, restoring);
       host.reject.add('layer.set_state');
       await state().lockNode('a', cook());
@@ -2915,7 +2780,6 @@ describe('document and lock (document.*, layer.set_state)', () => {
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }));
       await expect(rhizome.reconcile()).resolves.toBe('restored');
       expect(node('a')?.state).toBe('active');
-      expect(cache.get('a', 'baked')).toBeUndefined();
     });
 
     it('the compositing props stay writable on a locked layer', async () => {
@@ -2979,9 +2843,7 @@ describe('a document resize keeps text and vector layers in place, locked ones t
     expect(node('t')?.transform2d).toEqual(placedT);
     expect(state().scene.maskRefs?.r1.attachTransform).toEqual(placedAttach);
     expect(node('t')?.state).toBe('locked');
-    expect(node('t')?.dirty).toEqual(clean); // the bake is drawn at its rect: no recook
     expect(node('u')?.transform2d).toEqual(placedU);
-    expect(node('u')?.dirty).toEqual({ draft: true, working: true }); // redraws over the new page
     await expect(rhizome.reconcile()).resolves.toBe('same');
     expect(host.messages.filter((m) => m.startsWith('reconcile:'))).toEqual([]);
   });
@@ -3028,7 +2890,6 @@ describe('generator layers (Epic 30 story 1)', () => {
       sourceSize: [200, 100],
       label: 'Solid Colour',
     });
-    expect(node(id)?.dirty).toEqual({ draft: true, working: true });
     await settle();
     expect(host.runs.map((r) => r.id)).toEqual(['layer.add']);
     await expect(rhizome.reconcile()).resolves.toBe('same');
@@ -3056,7 +2917,6 @@ describe('generator layers (Epic 30 story 1)', () => {
       payload: { at: `/layers/${id}/${gen}`, key: 'params.opacity', value: 0.2 },
     });
     expect(generated(id)?.params.opacity).toBe(0.2);
-    expect(node(id)?.dirty).toEqual({ draft: true, working: true });
     await expect(rhizome.reconcile()).resolves.toBe('same');
     await undo(); // the whole drag
     expect(generated(id)?.params.opacity).toBe(1);
@@ -3088,8 +2948,6 @@ describe('generator layers (Epic 30 story 1)', () => {
     state().setDocumentSize([300, 150]);
     await settle();
     expect(node(id)).toMatchObject({ sourceSize: [300, 150] });
-    expect(node(id)?.dirty).toEqual({ draft: true, working: true });
-    expect(node('a')?.dirty).toEqual(clean); // a picture is left as it was
     await expect(rhizome.reconcile()).resolves.toBe('same');
   });
 

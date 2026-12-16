@@ -54,7 +54,6 @@ function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'multiply',
     opacity: 0.5,
-    dirty: { draft: false, working: false },
     sourcePath: '/old/a.png',
     sourceSize: [512, 512],
     transform2d: { x: 100, y: 40, scaleX: -1, scaleY: 1, rotation: 0.3 },
@@ -106,8 +105,6 @@ describe('replacePixelSource', () => {
     expect(after.label).toBe('My layer');
     expect(after.blendMode).toBe('multiply');
     expect(after.opacity).toBe(0.5);
-    expect(after.dirty).toEqual({ draft: true, working: true });
-    expect(before.dirty).toEqual({ draft: false, working: false });
     expect(sources.get('a')).toBe(decoded[0]);
     expect(old.close).toHaveBeenCalledTimes(1);
     expect(sources.isSourceMissing('a')).toBe(false);
@@ -259,7 +256,6 @@ describe('store.setPixelSource', () => {
     expect(node().sourcePath).toBe('/elsewhere.png');
     expect(node().sourceSize).toEqual([512, 512]);
     expect(node().transform2d).toEqual({ x: 100, y: 40, scaleX: -1, scaleY: 1, rotation: 0.3 });
-    expect(node().dirty).toEqual({ draft: true, working: true });
   });
 
   it('with a size and what Rust decided, applies them in one mutation and no fit of its own', () => {

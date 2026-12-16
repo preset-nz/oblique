@@ -20,7 +20,6 @@ const base = {
   visible: true,
   blendMode: 'normal' as const,
   opacity: 1,
-  dirty: { draft: false, working: false },
 };
 
 const blur: Modifier = {
@@ -280,7 +279,7 @@ describe('the scene as a rhizome tree', () => {
     const other: Scene = {
       ...scene,
       id: 'another',
-      nodes: scene.nodes.map((n) => ({ ...n, dirty: { draft: true, working: true } })),
+      nodes: scene.nodes.map((n) => ({ ...n })),
     };
     expect(firstDifference(normal(scene), normal(other))).toBeNull();
     const moved: Scene = { ...scene, documentSize: [1, 1] };

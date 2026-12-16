@@ -9,7 +9,7 @@ import { hasSeeds, useColourSelectStore } from './state';
 const DEBOUNCE_MS = 150;
 
 export interface ColourSelectControllerDeps {
-  getPayload: (nodeId: string) => TargetPayload | undefined;
+  getPayload: (nodeId: string) => Promise<TargetPayload | undefined>;
   selectColour: (options: SelectColourOptions) => Promise<SelectColourResult>;
   setMarquee: (marquee: MarqueeShape | null) => void;
 }
@@ -92,13 +92,16 @@ export class ColourSelectController {
     const { targetNodeId, seeds, params } = state;
     if (!targetNodeId || !hasSeeds(state)) return;
 
-    const payload = this.deps.getPayload(targetNodeId);
+    // the generation is taken before Rust is asked for the pixels, so a newer edit or a stop()
+    // that comes while it answers supersedes this one
+    const generation = ++this.generation;
+    const payload = await this.deps.getPayload(targetNodeId);
+    if (this.generation !== generation) return;
     if (!payload) {
       useColourSelectStore.getState().setStatus('error', 'Nothing cooked to select yet');
       return;
     }
 
-    const generation = ++this.generation;
     useColourSelectStore.getState().setStatus('pending');
 
     const bufferSeeds = docPointsToBuffer(seeds, payload.frame).map((p, i) => ({

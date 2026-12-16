@@ -1,10 +1,10 @@
-import { destSizeFor } from '@/compositor/composite';
 import {
   IDENTITY_TRANSFORM_2D,
   type Scene,
   type Transform2D,
   type VectorMaskRef,
 } from '@/scene/types';
+import { destSizeFor } from './bufferGeometry';
 import { localToWorld, type NodeExtent, type Point, worldToLocal } from './transform2d';
 
 /**

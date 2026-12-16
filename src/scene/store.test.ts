@@ -24,7 +24,6 @@ function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     sourcePath: '/tmp/a.png',
     sourceSize: [100, 100],
     ...overrides,
@@ -47,7 +46,6 @@ function vectorNode(id: string, overrides: Partial<VectorNode> = {}): VectorNode
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     paths: [],
     fillRule: 'nonzero',
     ...overrides,
@@ -79,12 +77,6 @@ describe('addPixelNode', () => {
     expect(nodes[0].id).toBe(secondId);
     expect(nodes).toHaveLength(2);
   });
-
-  it('marks the new node dirty at both levels', () => {
-    useSceneStore.getState().addPixelNode({ sourcePath: '/a.png', sourceSize: [10, 10] });
-    const node = useSceneStore.getState().scene.nodes[0];
-    expect(node.dirty).toEqual({ draft: true, working: true });
-  });
 });
 
 const trianglePaths: VectorPath[] = [
@@ -106,12 +98,6 @@ describe('addVectorNode', () => {
     expect(nodes).toHaveLength(2);
   });
 
-  it('marks the new node dirty at both levels', () => {
-    useSceneStore.getState().addVectorNode({ paths: trianglePaths, fillRule: 'nonzero' });
-    const node = useSceneStore.getState().scene.nodes[0];
-    expect(node.dirty).toEqual({ draft: true, working: true });
-  });
-
   it('carries paths/fillRule, no sourcePath/sourceSize', () => {
     const id = useSceneStore
       .getState()
@@ -126,12 +112,10 @@ describe('addVectorNode', () => {
 });
 
 describe('setVectorPaths', () => {
-  it('replaces paths and dirties the node at both levels', () => {
+  it('replaces paths', () => {
     const id = useSceneStore
       .getState()
       .addVectorNode({ paths: trianglePaths, fillRule: 'nonzero' });
-    useSceneStore.getState().clearDirty(id, 'draft');
-    useSceneStore.getState().clearDirty(id, 'working');
 
     const nextPaths: VectorPath[] = [
       {
@@ -147,7 +131,6 @@ describe('setVectorPaths', () => {
 
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node).toMatchObject({ paths: nextPaths });
-    expect(node.dirty).toEqual({ draft: true, working: true });
   });
 
   it('is a no-op on a non-vector node id', () => {
@@ -161,18 +144,15 @@ describe('setVectorPaths', () => {
 });
 
 describe('setVectorFillRule', () => {
-  it('replaces fillRule and dirties the node at both levels', () => {
+  it('replaces fillRule', () => {
     const id = useSceneStore
       .getState()
       .addVectorNode({ paths: trianglePaths, fillRule: 'nonzero' });
-    useSceneStore.getState().clearDirty(id, 'draft');
-    useSceneStore.getState().clearDirty(id, 'working');
 
     useSceneStore.getState().setVectorFillRule(id, 'evenodd');
 
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node).toMatchObject({ fillRule: 'evenodd' });
-    expect(node.dirty).toEqual({ draft: true, working: true });
   });
 
   it('is a no-op on a non-vector node id', () => {
@@ -182,28 +162,6 @@ describe('setVectorFillRule', () => {
     useSceneStore.getState().setVectorFillRule(id, 'evenodd');
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node).not.toHaveProperty('fillRule');
-  });
-
-  it('dirties other nodes whose maskRefs point at this vector node', () => {
-    const vectorId = useSceneStore
-      .getState()
-      .addVectorNode({ paths: trianglePaths, fillRule: 'nonzero' });
-    const pixelId = useSceneStore
-      .getState()
-      .addPixelNode({ sourcePath: '/a.png', sourceSize: [10, 10] });
-    const modId = useSceneStore.getState().addModifier(pixelId, 'gaussian_blur', { radius: 4 });
-    useSceneStore.getState().setModifierVectorMask(pixelId, modId, vectorId, {
-      featherPx: 0,
-      expand: 0,
-      invert: false,
-    });
-    useSceneStore.getState().clearDirty(pixelId, 'draft');
-    useSceneStore.getState().clearDirty(pixelId, 'working');
-
-    useSceneStore.getState().setVectorFillRule(vectorId, 'evenodd');
-
-    const pixelNodeAfter = useSceneStore.getState().scene.nodes.find((n) => n.id === pixelId);
-    expect(pixelNodeAfter?.dirty).toEqual({ draft: true, working: true });
   });
 });
 
@@ -272,11 +230,11 @@ describe('lockNode', () => {
 });
 
 describe('unlockNode', () => {
-  it('sets state: active and dirties both levels', () => {
+  it('sets state: active', () => {
     useSceneStore.setState((s) => ({
       scene: {
         ...s.scene,
-        nodes: [pixelNode('a', { state: 'locked', dirty: { draft: false, working: false } })],
+        nodes: [pixelNode('a', { state: 'locked' })],
       },
     }));
 
@@ -284,20 +242,6 @@ describe('unlockNode', () => {
 
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node.state).toBe('active');
-    expect(node.dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('is a no-op on an already-active node', () => {
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
-    }));
-
-    useSceneStore.getState().unlockNode('a');
-
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({
-      draft: false,
-      working: false,
-    });
   });
 });
 
@@ -307,10 +251,6 @@ describe('mutation guards on a locked node (lock-state-machine.md)', () => {
       scene: { ...s.scene, nodes: [vectorNode('v', { state: 'locked' })] },
     }));
     useSceneStore.getState().setVectorPaths('v', trianglePaths);
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({
-      draft: false,
-      working: false,
-    });
   });
 
   it('setVectorFillRule no-ops', () => {
@@ -470,22 +410,6 @@ describe('reorderNode', () => {
     useSceneStore.getState().reorderNode('c', 0);
     expect(useSceneStore.getState().scene.nodes.map((n) => n.id)).toEqual(['c', 'a', 'b']);
   });
-
-  it('does NOT set any dirty flag (compositing-only, dirty rule 4)', () => {
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: [
-          pixelNode('a', { dirty: { draft: false, working: false } }),
-          pixelNode('b', { dirty: { draft: false, working: false } }),
-        ],
-      },
-    }));
-    useSceneStore.getState().reorderNode('b', 0);
-    for (const node of useSceneStore.getState().scene.nodes) {
-      expect(node.dirty).toEqual({ draft: false, working: false });
-    }
-  });
 });
 
 describe('setNodeProp', () => {
@@ -501,25 +425,13 @@ describe('setNodeProp', () => {
     expect(node.label).toBe('Sky');
   });
 
-  it('does NOT set any dirty flag (compositing-only, dirty rule 4)', () => {
+  it('toggles output image<->mask (mask-span-scoping.md)', () => {
     useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
-    }));
-    useSceneStore.getState().setNodeProp('a', { opacity: 0.2 });
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({
-      draft: false,
-      working: false,
-    });
-  });
-
-  it('toggles output image<->mask without dirtying (mask-span-scoping.md)', () => {
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
+      scene: { ...s.scene, nodes: [pixelNode('a')] },
     }));
     useSceneStore.getState().setNodeProp('a', { output: 'mask' });
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node.output).toBe('mask');
-    expect(node.dirty).toEqual({ draft: false, working: false });
   });
 });
 
@@ -533,22 +445,18 @@ describe('setNodeTransform', () => {
     expect(useSceneStore.getState().scene.nodes[0].transform2d).toEqual(t);
   });
 
-  it('dirties NOTHING in a 5-node stack — dragging fires zero cooks (node-transform-2d.md acceptance)', () => {
-    const clean = { draft: false, working: false } as const;
+  it('a drag of many setNodeTransform calls in a 5-node stack lands on the last one (node-transform-2d.md)', () => {
     useSceneStore.setState((s) => ({
       scene: {
         ...s.scene,
-        nodes: ['a', 'b', 'c', 'd', 'e'].map((id) => pixelNode(id, { dirty: { ...clean } })),
+        nodes: ['a', 'b', 'c', 'd', 'e'].map((id) => pixelNode(id)),
       },
     }));
-    // A drag is many setNodeTransform calls in a row — none may dirty.
+    // A drag is many setNodeTransform calls in a row.
     for (let i = 1; i <= 3; i++) {
       useSceneStore
         .getState()
         .setNodeTransform('c', { x: i * 10, y: 0, scaleX: 1, scaleY: 1, rotation: 0 });
-    }
-    for (const node of useSceneStore.getState().scene.nodes) {
-      expect(node.dirty).toEqual(clean);
     }
     expect(useSceneStore.getState().scene.nodes[2].transform2d?.x).toBe(30);
   });
@@ -559,8 +467,6 @@ describe('setBackgroundImage (background-image.md)', () => {
 
   it('sets scene.background to an image entry, compositing-only (no node dirtied)', () => {
     useSceneStore.getState().addPixelNode({ sourcePath: '/a.png', sourceSize: [10, 10] });
-    useSceneStore.getState().clearDirty(useSceneStore.getState().scene.nodes[0].id, 'draft');
-    useSceneStore.getState().clearDirty(useSceneStore.getState().scene.nodes[0].id, 'working');
     useSceneStore.getState().setBackgroundImage('/bg.png', [60, 40]);
     const { scene } = useSceneStore.getState();
     expect(scene.background).toEqual({
@@ -568,7 +474,6 @@ describe('setBackgroundImage (background-image.md)', () => {
       sourcePath: '/bg.png',
       sourceSize: [60, 40],
     });
-    expect(scene.nodes[0].dirty).toEqual({ draft: false, working: false });
   });
 
   it('switching to colour or none drops the held bitmap (closing it); image -> colour -> none cycles cleanly', () => {
@@ -605,20 +510,6 @@ describe('setBackgroundColor (background-colour.md)', () => {
     useSceneStore.getState().setBackgroundColor(null);
     expect(useSceneStore.getState().scene.background).toBeUndefined();
   });
-
-  it('is compositing-only — no dirty flag on any node (dirty rule 4)', () => {
-    const clean = { draft: false, working: false } as const;
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: ['a', 'b'].map((id) => pixelNode(id, { dirty: { ...clean } })),
-      },
-    }));
-    useSceneStore.getState().setBackgroundColor('#ffffff');
-    for (const node of useSceneStore.getState().scene.nodes) {
-      expect(node.dirty).toEqual(clean);
-    }
-  });
 });
 
 describe('setNote (composition-note.md)', () => {
@@ -638,48 +529,28 @@ describe('setNote (composition-note.md)', () => {
     useSceneStore.getState().setNote('');
     expect(useSceneStore.getState().scene).toBe(before);
   });
-
-  it('is compositing-irrelevant — no dirty flag on any node', () => {
-    const clean = { draft: false, working: false } as const;
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: ['a', 'b'].map((id) => pixelNode(id, { dirty: { ...clean } })) },
-    }));
-    useSceneStore.getState().setNote('hello');
-    for (const node of useSceneStore.getState().scene.nodes) {
-      expect(node.dirty).toEqual(clean);
-    }
-  });
 });
 
 describe('addModifier', () => {
   it('appends a modifier with the given type and defaults', () => {
     useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
+      scene: { ...s.scene, nodes: [pixelNode('a')] },
     }));
     useSceneStore.getState().addModifier('a', 'gaussian_blur', { radius: 2 });
     const mods = useSceneStore.getState().scene.nodes[0].modifiers;
     expect(mods).toHaveLength(1);
     expect(mods[0]).toMatchObject({ type: 'gaussian_blur', enabled: true, params: { radius: 2 } });
   });
-
-  it('marks the node dirty at draft (and working, rule 1)', () => {
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
-    }));
-    useSceneStore.getState().addModifier('a', 'gaussian_blur', { radius: 2 });
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({ draft: true, working: true });
-  });
 });
 
 describe('removeModifier', () => {
-  it('removes the modifier by id and marks the node dirty', () => {
+  it('removes the modifier by id', () => {
     useSceneStore.setState((s) => ({
       scene: {
         ...s.scene,
         nodes: [
           pixelNode('a', {
             modifiers: [modifier('m1')],
-            dirty: { draft: false, working: false },
           }),
         ],
       },
@@ -687,7 +558,6 @@ describe('removeModifier', () => {
     useSceneStore.getState().removeModifier('a', 'm1');
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node.modifiers).toHaveLength(0);
-    expect(node.dirty).toEqual({ draft: true, working: true });
   });
 });
 
@@ -705,22 +575,6 @@ describe('reorderModifier', () => {
       'm1',
     ]);
   });
-
-  it('marks the node dirty (pixels change, unlike node reorder)', () => {
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: [
-          pixelNode('a', {
-            modifiers: [modifier('m1'), modifier('m2')],
-            dirty: { draft: false, working: false },
-          }),
-        ],
-      },
-    }));
-    useSceneStore.getState().reorderModifier('a', 'm2', 0);
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({ draft: true, working: true });
-  });
 });
 
 describe('setModifierParam', () => {
@@ -734,22 +588,6 @@ describe('setModifierParam', () => {
     useSceneStore.getState().setModifierParam('a', 'm1', 'radius', 9);
     expect(useSceneStore.getState().scene.nodes[0].modifiers[0].params).toEqual({ radius: 9 });
   });
-
-  it('marks the node dirty at draft', () => {
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: [
-          pixelNode('a', {
-            modifiers: [modifier('m1')],
-            dirty: { draft: false, working: false },
-          }),
-        ],
-      },
-    }));
-    useSceneStore.getState().setModifierParam('a', 'm1', 'radius', 9);
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({ draft: true, working: true });
-  });
 });
 
 describe('setModifierEnabled', () => {
@@ -759,22 +597,6 @@ describe('setModifierEnabled', () => {
     }));
     useSceneStore.getState().setModifierEnabled('a', 'm1', false);
     expect(useSceneStore.getState().scene.nodes[0].modifiers[0].enabled).toBe(false);
-  });
-
-  it('marks the node dirty (pixels change)', () => {
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: [
-          pixelNode('a', {
-            modifiers: [modifier('m1')],
-            dirty: { draft: false, working: false },
-          }),
-        ],
-      },
-    }));
-    useSceneStore.getState().setModifierEnabled('a', 'm1', false);
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({ draft: true, working: true });
   });
 });
 
@@ -787,21 +609,20 @@ describe('setModifierVectorMask', () => {
         ...s.scene,
         nodes: [
           vectorNode('v1'),
-          pixelNode('a', { modifiers: [modifier('m1')], dirty: { draft: false, working: false } }),
-          pixelNode('b', { modifiers: [modifier('m2')], dirty: { draft: false, working: false } }),
+          pixelNode('a', { modifiers: [modifier('m1')] }),
+          pixelNode('b', { modifiers: [modifier('m2')] }),
         ],
       },
     }));
   }
 
-  it('stores the ref in maskRefs, points the modifier at it, and dirties both levels', () => {
+  it('stores the ref in maskRefs and points the modifier at it', () => {
     nodesWithVectorAndTwoConsumers();
     const maskId = useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', ref);
 
     const scene = useSceneStore.getState().scene;
     expect(scene.maskRefs?.[maskId]).toEqual({ ...ref, id: maskId, nodeId: 'v1' });
     expect(scene.nodes[1].modifiers[0].maskId).toBe(maskId);
-    expect(scene.nodes[1].dirty).toEqual({ draft: true, working: true });
   });
 
   it('two modifiers can reference the same vector node with independent feather/invert', () => {
@@ -842,47 +663,6 @@ describe('setModifierVectorMask', () => {
     const scene = useSceneStore.getState().scene;
     expect(scene.nodes[1].modifiers[0].maskId).toBeUndefined();
     expect(scene.maskRefs).toEqual({});
-  });
-
-  it('setNodeTransform dirties a vector-masked consumer (document-pinned) but leaves plain nodes clean', () => {
-    nodesWithVectorAndTwoConsumers();
-    useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', ref);
-    for (const id of ['v1', 'a', 'b']) {
-      useSceneStore.getState().clearDirty(id, 'draft');
-      useSceneStore.getState().clearDirty(id, 'working');
-    }
-
-    const move = { x: 25, y: -10, scaleX: 1, scaleY: 1, rotation: 0 };
-    useSceneStore.getState().setNodeTransform('a', move); // vector-masked → recook in the new frame
-    useSceneStore.getState().setNodeTransform('b', move); // unmasked → dirty rule 4 holds
-
-    const scene = useSceneStore.getState().scene;
-    expect(scene.nodes.find((n) => n.id === 'a')?.dirty).toEqual({ draft: true, working: true });
-    expect(scene.nodes.find((n) => n.id === 'b')?.dirty).toEqual({ draft: false, working: false });
-  });
-
-  it('setNodeTransform on the REFERENCED vector node dirties its consumers (shape moved → masks re-rasterise)', () => {
-    nodesWithVectorAndTwoConsumers();
-    useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', ref);
-    for (const id of ['v1', 'a', 'b']) {
-      useSceneStore.getState().clearDirty(id, 'draft');
-      useSceneStore.getState().clearDirty(id, 'working');
-    }
-
-    useSceneStore
-      .getState()
-      .setNodeTransform('v1', { x: 50, y: 0, scaleX: 1, scaleY: 1, rotation: 0 });
-
-    const scene = useSceneStore.getState().scene;
-    // Consumer recooks (its mask plane moved); the vector node itself stays
-    // clean (its own raster is placed by the compositor, not recooked); the
-    // unrelated node stays clean.
-    expect(scene.nodes.find((n) => n.id === 'a')?.dirty).toEqual({ draft: true, working: true });
-    expect(scene.nodes.find((n) => n.id === 'v1')?.dirty).toEqual({
-      draft: false,
-      working: false,
-    });
-    expect(scene.nodes.find((n) => n.id === 'b')?.dirty).toEqual({ draft: false, working: false });
   });
 
   it('deleting the referenced vector node prunes the ref AND clears the dependent maskId', () => {
@@ -1088,93 +868,11 @@ describe('applyMarqueeAsVectorMask (marquees-as-vectors.md)', () => {
   });
 });
 
-describe('setVectorPaths — cross-node dirty (vector-modifier-masks.md)', () => {
-  it('dirties every OTHER node whose modifier references the edited vector node', () => {
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: [
-          vectorNode('v1', { dirty: { draft: false, working: false } }),
-          pixelNode('a', { modifiers: [modifier('m1')], dirty: { draft: false, working: false } }),
-          pixelNode('b', { modifiers: [modifier('m2')], dirty: { draft: false, working: false } }),
-          pixelNode('c', { modifiers: [modifier('m3')], dirty: { draft: false, working: false } }),
-        ],
-      },
-    }));
-    useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', {
-      featherPx: 0,
-      expand: 0,
-      invert: false,
-    });
-    useSceneStore.getState().setModifierVectorMask('b', 'm2', 'v1', {
-      featherPx: 10,
-      expand: 0,
-      invert: true,
-    });
-    // Node 'c' has no reference to v1 — must stay clean.
-    for (const id of ['v1', 'a', 'b']) {
-      useSceneStore.getState().clearDirty(id, 'draft');
-      useSceneStore.getState().clearDirty(id, 'working');
-    }
-
-    useSceneStore.getState().setVectorPaths('v1', [
-      {
-        closed: true,
-        anchors: [{ point: { x: 1, y: 1 } }, { point: { x: 9, y: 1 } }, { point: { x: 5, y: 9 } }],
-      },
-    ]);
-
-    const scene = useSceneStore.getState().scene;
-    const byId = Object.fromEntries(scene.nodes.map((n) => [n.id, n]));
-    expect(byId.v1.dirty).toEqual({ draft: true, working: true });
-    expect(byId.a.dirty).toEqual({ draft: true, working: true });
-    expect(byId.b.dirty).toEqual({ draft: true, working: true });
-    expect(byId.c.dirty).toEqual({ draft: false, working: false });
-  });
-});
-
-describe('markDirty', () => {
-  it('rule 1: marking draft dirty also dirties working', () => {
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
-    }));
-    useSceneStore.getState().markDirty('a', 'draft');
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('rule 2: marking working dirty leaves draft untouched', () => {
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: false, working: false } })] },
-    }));
-    useSceneStore.getState().markDirty('a', 'working');
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({
-      draft: false,
-      working: true,
-    });
-  });
-});
-
-describe('clearDirty', () => {
-  it('rule 5: clears only the given level', () => {
-    useSceneStore.setState((s) => ({
-      scene: { ...s.scene, nodes: [pixelNode('a', { dirty: { draft: true, working: true } })] },
-    }));
-    useSceneStore.getState().clearDirty('a', 'working');
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({ draft: true, working: false });
-
-    useSceneStore.getState().clearDirty('a', 'draft');
-    expect(useSceneStore.getState().scene.nodes[0].dirty).toEqual({
-      draft: false,
-      working: false,
-    });
-  });
-});
-
 describe('loadScene', () => {
-  it('replaces the scene verbatim, without touching dirty flags', () => {
+  it('replaces the scene verbatim', () => {
     const incoming: Scene = {
       id: 'loaded',
-      nodes: [pixelNode('x', { dirty: { draft: true, working: false } })],
+      nodes: [pixelNode('x')],
       cameras: [],
       defaultCameraId: null,
       resolution: 'draft',
@@ -1258,7 +956,6 @@ describe('JSON round-trip', () => {
 });
 
 describe('mask follows node (mask-follows-node.md)', () => {
-  const clean = { draft: false, working: false } as const;
   const attach = { x: 10, y: 20, scaleX: 1, scaleY: 1, rotation: 0 };
   const base = { featherPx: 4, expand: 0, invert: false };
 
@@ -1270,7 +967,6 @@ describe('mask follows node (mask-follows-node.md)', () => {
           vectorNode('v1'),
           pixelNode('a', {
             modifiers: [modifier('m1'), modifier('m2')],
-            dirty: { ...clean },
             ...consumerOverrides,
           }),
         ],
@@ -1278,18 +974,13 @@ describe('mask follows node (mask-follows-node.md)', () => {
     }));
   }
 
-  function clearAll() {
-    for (const id of ['v1', 'a']) {
-      useSceneStore.getState().clearDirty(id, 'draft');
-      useSceneStore.getState().clearDirty(id, 'working');
-    }
-  }
+  function clearAll() {}
 
   const consumer = () =>
     useSceneStore.getState().scene.nodes.find((n) => n.id === 'a') as PixelNode;
   const moveRight = { x: 100, y: 0, scaleX: 1, scaleY: 1, rotation: 0 };
 
-  it('moving a consumer whose masks are all node-pinned dirties nothing', () => {
+  it('moving a consumer whose masks are all node-pinned leaves the refs as they are', () => {
     setup();
     useSceneStore
       .getState()
@@ -1299,45 +990,10 @@ describe('mask follows node (mask-follows-node.md)', () => {
     useSceneStore.getState().setNodeTransform('a', moveRight);
 
     expect(consumer().transform2d).toEqual(moveRight);
-    expect(consumer().dirty).toEqual(clean);
-  });
-
-  it('a consumer with one document-pinned and one node-pinned mask still recooks on move', () => {
-    setup();
-    const s = useSceneStore.getState();
-    s.setModifierVectorMask('a', 'm1', 'v1', { ...base, space: 'node', attachTransform: attach });
-    s.setModifierVectorMask('a', 'm2', 'v1', base);
-    clearAll();
-
-    useSceneStore.getState().setNodeTransform('a', moveRight);
-
-    expect(consumer().dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('a ref with no `space` (old project files) behaves as document-pinned', () => {
-    setup();
-    useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', base);
-    clearAll();
-
-    useSceneStore.getState().setNodeTransform('a', moveRight);
-
-    expect(consumer().dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('moving the referenced shape still dirties a node-pinned consumer', () => {
-    setup();
-    useSceneStore
-      .getState()
-      .setModifierVectorMask('a', 'm1', 'v1', { ...base, space: 'node', attachTransform: attach });
-    clearAll();
-
-    useSceneStore.getState().setNodeTransform('v1', moveRight);
-
-    expect(consumer().dirty).toEqual({ draft: true, working: true });
   });
 
   describe('setMaskSpace', () => {
-    it("'node' snapshots the consumer's current transform and dirties it", () => {
+    it("'node' snapshots the consumer's current transform", () => {
       setup({ transform2d: attach });
       const maskId = useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', base);
       clearAll();
@@ -1347,7 +1003,6 @@ describe('mask follows node (mask-follows-node.md)', () => {
       const ref = useSceneStore.getState().scene.maskRefs?.[maskId];
       expect(ref).toMatchObject({ ...base, space: 'node', attachTransform: attach });
       expect(ref?.attachTransform).not.toBe(consumer().transform2d);
-      expect(consumer().dirty).toEqual({ draft: true, working: true });
     });
 
     it('snapshots identity for a consumer with no transform2d', () => {
@@ -1379,14 +1034,13 @@ describe('mask follows node (mask-follows-node.md)', () => {
       expect('attachTransform' in (after ?? {})).toBe(false);
     });
 
-    it('is a no-op (nothing dirtied) when already in that space, unmasked, or locked', () => {
+    it('is a no-op when already in that space, unmasked, or locked', () => {
       setup();
       useSceneStore.getState().setModifierVectorMask('a', 'm1', 'v1', base);
       clearAll();
 
       useSceneStore.getState().setMaskSpace('a', 'm1', 'document'); // already document
       useSceneStore.getState().setMaskSpace('a', 'm2', 'node'); // m2 has no mask
-      expect(consumer().dirty).toEqual(clean);
 
       useSceneStore.setState((s) => ({
         scene: {
@@ -1397,7 +1051,6 @@ describe('mask follows node (mask-follows-node.md)', () => {
       useSceneStore.getState().setMaskSpace('a', 'm1', 'node');
       const maskId = consumer().modifiers[0].maskId as string;
       expect(useSceneStore.getState().scene.maskRefs?.[maskId]?.space).toBeUndefined();
-      expect(consumer().dirty).toEqual(clean);
     });
   });
 
@@ -1512,41 +1165,12 @@ describe('isSelectionNode', () => {
 });
 
 describe('setDocumentSize (layer-overflow.md)', () => {
-  const clean = { draft: false, working: false };
-  const both = { draft: true, working: true };
-
-  function arrange(): void {
+  it('sets the page size', () => {
     useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        documentSize: [2048, 1536],
-        nodes: [
-          vectorNode('v'),
-          vectorNode('locked', { state: 'locked' }),
-          { ...vectorNode('t'), type: 'text' } as unknown as SceneNode,
-          pixelNode('p'),
-        ],
-      },
+      scene: { ...s.scene, documentSize: [2048, 1536], nodes: [pixelNode('p')] },
     }));
-  }
-  const dirtyOf = (id: string) =>
-    useSceneStore.getState().scene.nodes.find((n) => n.id === id)?.dirty;
-
-  it('a real size change redraws every unlocked text and vector layer, over a rect holding the new page', () => {
-    arrange();
     useSceneStore.getState().setDocumentSize([1536, 2048]);
     expect(useSceneStore.getState().scene.documentSize).toEqual([1536, 2048]);
-    expect(dirtyOf('v')).toEqual(both);
-    expect(dirtyOf('t')).toEqual(both);
-    // a pixel layer's frame is its own source (rule 4 still holds), and a lock keeps its bake
-    expect(dirtyOf('p')).toEqual(clean);
-    expect(dirtyOf('locked')).toEqual(clean);
-  });
-
-  it('the same size dirties nothing', () => {
-    arrange();
-    useSceneStore.getState().setDocumentSize([2048, 1536]);
-    expect(dirtyOf('v')).toEqual(clean);
   });
 });
 
@@ -1586,11 +1210,10 @@ describe('keepLockedInPlace (a resize placing a locked layer, layer-overflow.md)
   }
   const get = (id: string) => useSceneStore.getState().scene.nodes.find((n) => n.id === id);
 
-  it('places a locked text or vector layer and the node-pinned masks it reads, and leaves it clean', () => {
+  it('places a locked text or vector layer and the node-pinned masks it reads', () => {
     arrange();
     useSceneStore.getState().keepLockedInPlace('locked', t2, { mine: t2, other: t2 });
     expect(get('locked')?.transform2d).toEqual(t2);
-    expect(get('locked')?.dirty).toEqual({ draft: false, working: false });
     expect(useSceneStore.getState().scene.maskRefs?.mine.attachTransform).toEqual(t2);
     // a ref the layer doesn't read is not its to move
     expect(useSceneStore.getState().scene.maskRefs?.other.attachTransform).toEqual(t1);

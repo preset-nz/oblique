@@ -39,7 +39,6 @@ describe('Layer > Add > Solid Colour (addGeneratorLayer)', () => {
       label: 'Solid Colour',
       sourcePath: '',
       sourceSize: [640, 480],
-      dirty: { draft: true, working: true },
     });
     expect(layer.generator).toMatchObject({
       op: 'solid',

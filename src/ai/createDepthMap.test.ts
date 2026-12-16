@@ -7,8 +7,6 @@ import type { PixelNode, Scene, VectorNode } from '@/scene/types';
 import { type CreateDepthMapDeps, canCreateDepthMap, createDepthMap } from './createDepthMap';
 import { ModelMissingError } from './sidecarSegment';
 
-const clean = { draft: false, working: false };
-
 const pixel = (id: string, over: Partial<PixelNode> = {}): PixelNode => ({
   id,
   label: id,
@@ -20,7 +18,6 @@ const pixel = (id: string, over: Partial<PixelNode> = {}): PixelNode => ({
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: clean,
   sourcePath: `/tmp/${id}.png`,
   sourceSize: [40, 30],
   ...over,
@@ -93,7 +90,6 @@ describe('createDepthMap (depth-map.md)', () => {
     expect(layer.type).toBe('pixel');
     expect(layer.sourcePath).toBe('piece.oblique.depth/file-id.png'); // relative to the project
     expect(layer.sourceSize).toEqual([40, 30]);
-    expect(layer.dirty).toEqual({ draft: true, working: true }); // the scheduler cooks it
     expect(sources.get(id as string)).toBeDefined();
     expect(useSelectionStore.getState().selection).toEqual({ kind: 'node', nodeId: id });
   });

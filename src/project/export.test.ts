@@ -36,7 +36,6 @@ function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     sourcePath: `/pics/${id}.png`,
     sourceSize: [200, 100],
     ...overrides,

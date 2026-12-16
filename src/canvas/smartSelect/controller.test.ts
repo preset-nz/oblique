@@ -42,7 +42,7 @@ function makeDeps(overrides: Partial<SmartSelectControllerDeps> = {}): {
 } {
   const setMarqueeCalls: Array<MarqueeShape | null> = [];
   const deps: SmartSelectControllerDeps = {
-    getPayload: () => makePayload(),
+    getPayload: async () => makePayload(),
     segment: async () => ({ mask: new Uint8Array(), polygons: [] }),
     setMarquee: (m) => setMarqueeCalls.push(m),
     ...overrides,
@@ -266,7 +266,7 @@ describe('SmartSelectController', () => {
 
   it('no payload (nothing cooked yet) sets an error without calling segment', async () => {
     const { segment, calls } = makeControlledSegment();
-    const { deps } = makeDeps({ segment, getPayload: () => undefined });
+    const { deps } = makeDeps({ segment, getPayload: async () => undefined });
     const controller = new SmartSelectController(deps);
     controller.start();
 

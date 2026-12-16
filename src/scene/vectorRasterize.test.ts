@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TextGeometry } from '@/fonts/textGeometry';
-import { rasterizeText } from './textRasterize';
-import type { TextNode, VectorPath } from './types';
+import type { VectorPath } from './types';
 import {
   flattenToFillColour,
   type PathCommand,
@@ -237,46 +235,6 @@ describe('rasterizeVector over a raster rect', () => {
       ['canvas', 132, 66],
       ['setTransform', 1 / 8, 0, 0, 1 / 8, 0, 0],
       ['translate', 128, 64],
-    ]);
-  });
-});
-
-describe('rasterizeText over a raster rect', () => {
-  afterEach(() => vi.unstubAllGlobals());
-  const geometry: TextGeometry = { paths: [], lines: [], ascent: 0, descent: 0, bounds: null };
-  const node = {
-    position: { x: 30, y: 40 },
-    fill: '#ff0000',
-    stroke: { color: '#000000', width: 4 },
-  } as unknown as TextNode;
-
-  it('a layer on the page (rect = page) makes exactly the calls of the old document-sized path', () => {
-    const rec = recordingCanvas();
-    rec.install();
-    rasterizeText(node, geometry, { x: 0, y: 0, w: 800, h: 400 }, 400, 200, 1 / 2);
-    expect(rec.calls).toEqual([
-      ['canvas', 400, 200],
-      ['setTransform', 1 / 2, 0, 0, 1 / 2, 0, 0],
-      ['translate', 30, 40],
-      ['fillStyle', '#ff0000'],
-      ['fill', 'nonzero'],
-      ['lineJoin', 'round'],
-      ['lineWidth', 4],
-      ['strokeStyle', '#000000'],
-      ['stroke'],
-      ['getImageData', 0, 0, 400, 200],
-    ]);
-  });
-
-  it('a rect reaching past the left edge shifts by its origin before the position', () => {
-    const rec = recordingCanvas();
-    rec.install();
-    rasterizeText(node, geometry, { x: -192, y: 0, w: 992, h: 400 }, 496, 200, 1 / 2);
-    expect(rec.calls.slice(0, 4)).toEqual([
-      ['canvas', 496, 200],
-      ['setTransform', 1 / 2, 0, 0, 1 / 2, 0, 0],
-      ['translate', 192, -0],
-      ['translate', 30, 40],
     ]);
   });
 });

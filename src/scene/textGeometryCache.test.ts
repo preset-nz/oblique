@@ -11,7 +11,6 @@ import {
   getGeometry,
   specFor,
   specKey,
-  textCookKey,
   useTextGeometryStore,
 } from './textGeometryCache';
 import type { TextNode } from './types';
@@ -28,7 +27,6 @@ function textNode(overrides: Partial<TextNode> = {}): TextNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     content: 'HELLO',
     font: {
       family: 'Helvetica',
@@ -66,7 +64,7 @@ beforeEach(() => {
   ipc.mockImplementation(async (spec: TextSpec) => geom(spec.content.length));
 });
 
-describe('specFor / specKey / textCookKey', () => {
+describe('specFor / specKey', () => {
   it('specFor takes the PostScript name from the effective font', () => {
     expect(specFor(textNode()).postscriptName).toBe('Helvetica');
   });
@@ -81,14 +79,6 @@ describe('specFor / specKey / textCookKey', () => {
     expect(specKey(specFor(a))).toBe(specKey(specFor(a)));
     expect(specKey(specFor(a))).toBe(specKey(specFor(b)));
     expect(specKey(specFor(a))).not.toBe(specKey(specFor(textNode({ content: 'X' }))));
-  });
-
-  it('textCookKey also covers position, fill and stroke, but not the dirty flag', () => {
-    const a = textNode();
-    expect(textCookKey(a)).toBe(textCookKey({ ...a, dirty: { draft: true, working: true } }));
-    expect(textCookKey(a)).not.toBe(textCookKey(textNode({ position: { x: 1, y: 0 } })));
-    expect(textCookKey(a)).not.toBe(textCookKey(textNode({ fill: null })));
-    expect(textCookKey(a)).not.toBe(textCookKey(textNode({ stroke: { color: '#000', width: 1 } })));
   });
 });
 

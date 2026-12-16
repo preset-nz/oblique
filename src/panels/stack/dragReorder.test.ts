@@ -114,7 +114,6 @@ function pixelNode(id: string, modifiers: Modifier[] = []): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     sourcePath: '/tmp/a.png',
     sourceSize: [100, 100],
   };
@@ -171,7 +170,6 @@ describe('modifier drop: display -> model round trip with the real store', () =>
     expect(dropModifier('n1', 2, 0)).toBe(true);
     expect(nodeById('n1').modifiers.map((m) => m.type)).toEqual(['levels', 'grain', 'invert']);
     expect(displayTypes('n1')).toEqual(['invert', 'grain', 'levels']);
-    expect(nodeById('n1').dirty).toEqual({ draft: true, working: true });
   });
 
   it('dragging the top (last-applied) row to the bottom makes it first applied', () => {

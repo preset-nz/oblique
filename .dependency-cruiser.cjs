@@ -28,19 +28,7 @@ module.exports = {
         'src/scene/ is the model — it must not know about rendering, cooking, panels, the ' +
         'sidecar, or app wiring.',
       from: { path: '^src/scene/' },
-      to: { path: '^src/(canvas|compositor|cook|panels|sidecar|app)/' },
-    },
-    {
-      name: 'engine-does-not-know-ui',
-      severity: 'error',
-      comment:
-        'src/compositor/ and src/cook/ are engine layers; they never import UI. ' +
-        '2026-12-16, Epic 29 story 5b: the one exception is `app/lastCook.ts`, the status ' +
-        "bar's cook readout, which moved there from `cook/` because Rust's cook now fills it " +
-        "and the webview cook (`cook/cook.ts`, kept only for the dev dumps) still publishes to it. " +
-        'Story 6 deletes `src/cook/` and this exception with it.',
-      from: { path: '^src/(compositor|cook)/' },
-      to: { path: '^src/(panels|app)/', pathNot: '^src/app/lastCook\\.ts$' },
+      to: { path: '^src/(canvas|panels|sidecar|app)/' },
     },
     {
       name: 'panels-canvas-meet-via-stores',
@@ -72,15 +60,15 @@ module.exports = {
         'pom_* commands and the commit/status events); it is not frame IPC either. ' +
         '2026-10-21, Epic 17 story 2c: `ai/sidecarSegment.ts` is the fourth (one `invoke` of ' +
         'app-kit\'s `app_kit_models_path`, for the model folder it hands the sidecar); not frame IPC. ' +
-        '2026-11-29, Epic 29 story 2: `dev/renderDump.ts` is the fifth (the dev-only parity dump); ' +
-        'not frame IPC, and never in a release build. ' +
+        '2026-11-29, Epic 29 story 2: `dev/renderDump.ts` was the fifth (the dev-only parity ' +
+        'dump); Epic 29 story 6 deleted it. ' +
         '2026-12-11, Epic 29 story 7: `project/exportIpc.ts` is the sixth (`export_run` and ' +
         '`export_cancel`, the export that runs in Rust); not frame IPC. ' +
         '2026-12-16, Epic 29 story 5b: `app/cookFeed.ts` is the seventh (`cook_subscribe`, ' +
         '`cook_pending_put` and `cook_layer_full`, the cook that runs in Rust); not sidecar frame ' +
         'IPC, though its messages share the frame format.',
       from: {
-        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|dev/renderDump|project/exportIpc|app/cookFeed)\\.ts$',
+        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|project/exportIpc|app/cookFeed)\\.ts$',
       },
       to: { path: 'node_modules/@tauri-apps/api/(core|event)' },
     },
@@ -91,7 +79,7 @@ module.exports = {
         'src/components/ui/ (generated shadcn) imports nothing from the model/engine/sidecar ' +
         'layers — it stays presentational.',
       from: { path: '^src/components/ui/' },
-      to: { path: '^src/(scene|cook|compositor|sidecar)/' },
+      to: { path: '^src/(scene|sidecar)/' },
     },
   ],
   options: {

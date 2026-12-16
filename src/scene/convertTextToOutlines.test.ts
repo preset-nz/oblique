@@ -21,7 +21,6 @@ const paths: VectorPath[] = [
 ];
 
 const state = () => useSceneStore.getState();
-const clean = { draft: false, working: false };
 
 function pixel(id: string): PixelNode {
   return {
@@ -35,7 +34,6 @@ function pixel(id: string): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: clean,
     sourcePath: `/tmp/${id}.png`,
     sourceSize: [100, 100],
   };
@@ -69,7 +67,6 @@ function textNode(overrides: Partial<TextNode> = {}): TextNode {
     opacity: 0.5,
     transform2d: { x: 3, y: 4, scaleX: 2, scaleY: 3, rotation: 0.5 },
     modifiers: [{ id: 'm-grain', type: 'grain', enabled: true, params: { amount: 1 } }],
-    dirty: clean,
     ...overrides,
   };
 }
@@ -103,7 +100,6 @@ describe('convertTextToOutlines', () => {
       blendMode: 'multiply',
       opacity: 0.5,
       transform2d: { x: 3, y: 4, scaleX: 2, scaleY: 3, rotation: 0.5 },
-      dirty: { draft: true, working: true },
     });
     expect(v.paths).toEqual(paths);
     expect(v.modifiers).toEqual(text.modifiers);
@@ -130,7 +126,7 @@ describe('convertTextToOutlines', () => {
 
     const newId = state().convertTextToOutlines(text.id, paths);
 
-    const { maskRefs, nodes } = state().scene;
+    const { maskRefs } = state().scene;
     expect(maskRefs?.ref1).toEqual({
       id: 'ref1',
       nodeId: newId,
@@ -139,8 +135,6 @@ describe('convertTextToOutlines', () => {
       invert: true,
     });
     expect(maskRefs?.refOther.nodeId).toBe('bystander');
-    expect(nodes.find((n) => n.id === 'consumer')?.dirty).toEqual({ draft: true, working: true });
-    expect(nodes.find((n) => n.id === 'bystander')?.dirty).toEqual(clean);
   });
 
   it('returns null and changes nothing for a missing, locked or non-text node', () => {

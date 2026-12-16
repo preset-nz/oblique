@@ -1,5 +1,5 @@
 //! `just image-parity`: for each parity dump, one contact sheet with a row per recorded picture and
-//! cook size, left to right today's draw, this crate's, and the difference brightened; and a README
+//! cook size, left to right the pinned TypeScript's draw, this crate's, and the difference brightened; and a README
 //! that says which row is which picture and what to look at. `cargo run -p oblique-image --example
 //! parity_sheet -- <folder> [name...]`.
 
@@ -125,7 +125,7 @@ fn main() -> Result<(), String> {
     let mut readme = String::from(
         "# Oblique image parity\n\n\
          Each PNG here is one document: a row for every picture file its layers (and its background) use, then a row for each size the app's cook drew it at while the document settled, \
-         drawn three ways, left to right: **today** (what the window's webview makes of the file, the premultiplied canvas round trip included), **new** (the image crate), and the **difference** (brightened eight times; black means identical).\n\n\
+         drawn three ways, left to right: **pinned** (what the webview made of the file, the premultiplied canvas round trip included), **new** (the image crate), and the **difference** (brightened eight times; black means identical).\n\n\
          - A **natural** row is the picture decoded (EXIF turned upright, profiles converted to sRGB). A **resized** row is the same picture drawn at a cook size: an eighth (while you drag) or a half (once it settles).\n\
          - Where the difference is a thin bright line along a hard colour edge, it is JPEG chroma: the webview repeats each colour sample over a 2 x 2 block, the crate smooths between them. Where it is dots in nearly transparent areas, it is how alpha of a few levels rounds. Neither is visible at the picture's own size.\n\
          - A bright area, a shifted or turned picture or a different colour is not expected.\n\n",

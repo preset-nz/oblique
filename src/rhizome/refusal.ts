@@ -58,13 +58,7 @@ export const ON_RHIZOME = [
  * its own restore/open, and a resize's placement of locked layers, which only the echo of
  * `document.set_size` calls (`keepLockedInPlace`, layer-overflow.md).
  */
-export const INTERNAL = [
-  'markDirty',
-  'clearDirty',
-  'loadScene',
-  'resetScene',
-  'keepLockedInPlace',
-] as const;
+export const INTERNAL = ['loadScene', 'resetScene', 'keepLockedInPlace'] as const;
 
 /** Every function on the store: its actions. */
 export function actionNames(state: State): string[] {

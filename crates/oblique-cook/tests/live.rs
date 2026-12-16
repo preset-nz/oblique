@@ -17,7 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use oblique_cook::live::{CookLoop, Options, Out};
-use oblique_cook::scene::{read_scene_lenient, Kind, Layer, Modifier, Scene};
+use oblique_cook::scene::{read_scene_lenient, Background, Kind, Layer, Modifier, Scene};
 use oblique_cook::shared::Shared;
 use oblique_cook::sidecar::{spawn_child, spawn_stderr_reader, Launch, SharedTail};
 use oblique_cook::{Cooker, Level, Placed};
@@ -773,4 +773,72 @@ fn a_full_size_cook_is_answered_and_a_reset_drops_what_it_overtook() {
         ["\"q\": unknown op 'no_such_op'"],
         "one failure, in the new document"
     );
+}
+
+/// What the loop said of the background picture, in order.
+fn backgrounds(outs: &[(Instant, Out)]) -> Vec<Option<Arc<oblique_cook::Rgba8>>> {
+    outs.iter()
+        .filter_map(|(_, o)| match o {
+            Out::Background(b) => Some(b.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Not a numbered test: an image background has a producer. The loop sends the picture the
+/// one-shot cook decodes (`Cooked::background`), once, again only when what it is read from
+/// changes, and `None` when it goes back to a colour or can't be read; a reset sends it again.
+#[test]
+fn an_image_background_is_sent_as_the_one_shot_cook_decodes_it() {
+    let dir = folder("background");
+    common::write_png(&dir.join("bg.png"), &common::picture(24, 16));
+    let mut s = scene(vec![pixel("a", "a.png", vec![])]);
+    s.background = Some(Background::Image {
+        source: "bg.png".into(),
+    });
+    let mut rig = Rig::start(s.clone(), Some(dir.join("doc.oblique")));
+    let outs = rig.settle();
+    let sent = backgrounds(&outs);
+    assert_eq!(sent.len(), 1, "once, however many cooks follow");
+    let want = rig
+        .oneshot
+        .cook_scene(&s, rig.project.as_deref(), Level::Draft, &mut |_| {})
+        .unwrap()
+        .background
+        .expect("the one-shot cook decodes the background");
+    assert_eq!(
+        sent[0].as_deref(),
+        Some(&want),
+        "the picture at its own size, byte for byte"
+    );
+
+    // an edit that leaves the background alone sends nothing
+    rig.edit(|s| s.layers[0].visible = false);
+    assert!(backgrounds(&rig.settle()).is_empty());
+
+    // a new picture under the same name (the file was overwritten) is sent again
+    std::thread::sleep(Duration::from_millis(1100));
+    common::write_png(&dir.join("bg.png"), &common::picture(10, 6));
+    rig.edit(|_| {});
+    let sent = backgrounds(&rig.settle());
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].as_ref().map(|b| (b.width, b.height)), Some((10, 6)));
+
+    // a reset (open, new) forgets what was sent: the new document's picture is sent again
+    rig.cook.reset();
+    let sent = backgrounds(&rig.settle());
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].as_ref().map(|b| (b.width, b.height)), Some((10, 6)));
+
+    // a colour sends None once, and a picture that isn't there is a background of nothing
+    rig.edit(|s| s.background = Some(Background::Colour("#ff0000".into())));
+    assert_eq!(backgrounds(&rig.settle()), vec![None]);
+    rig.edit(|s| {
+        s.background = Some(Background::Image {
+            source: "gone.png".into(),
+        })
+    });
+    let outs = rig.settle();
+    assert_eq!(backgrounds(&outs), vec![None]);
+    assert!(failures(&outs).is_empty(), "no failure for a missing picture");
 }

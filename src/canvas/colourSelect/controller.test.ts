@@ -42,7 +42,7 @@ function makeDeps(overrides: Partial<ColourSelectControllerDeps> = {}): {
 } {
   const setMarqueeCalls: Array<MarqueeShape | null> = [];
   const deps: ColourSelectControllerDeps = {
-    getPayload: () => makePayload(),
+    getPayload: async () => makePayload(),
     selectColour: async () => ({ mask: new Uint8Array(), polygons: [] }),
     setMarquee: (m) => setMarqueeCalls.push(m),
     ...overrides,

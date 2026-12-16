@@ -2906,6 +2906,7 @@ dependencies = [
  "rhizome-core",
  "rhizome-pom",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -2929,6 +2930,7 @@ dependencies = [
  "rhizome-pom",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tiny-skia",
  "zeno",
 ]

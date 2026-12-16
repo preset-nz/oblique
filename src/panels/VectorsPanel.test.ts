@@ -44,8 +44,6 @@ describe('Vectors tab: path delete', () => {
   it('deleting one of several paths dirties the node (draft + working) for recook', () => {
     const paths = [makePath(0), makePath(100)];
     const id = useSceneStore.getState().addVectorNode({ paths, fillRule: 'nonzero' });
-    useSceneStore.getState().clearDirty(id, 'draft');
-    useSceneStore.getState().clearDirty(id, 'working');
 
     const result = deletePath(paths, 0);
     expect(result).not.toBeNull();
@@ -53,7 +51,6 @@ describe('Vectors tab: path delete', () => {
 
     const node = useSceneStore.getState().scene.nodes[0];
     expect(node).toMatchObject({ paths: [paths[1]] });
-    expect(node.dirty).toEqual({ draft: true, working: true });
   });
 
   it('deleting the last remaining path removes the whole node', () => {

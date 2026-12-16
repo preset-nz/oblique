@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "6633ab266a5c20a80c58a520d4ae85de77b6c8744a17d3ba89fa30a0f0b2d7b3"
+sha256 = "cda975fb98f4739c70b307417716d38786b4c2dab704f087b20d77847f68187f"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -22,7 +22,7 @@ sha256 = "e74971e2b60a91f51c60564bc4914e18a473562cbce013607d04e0028ab1b0cd"
 
 [[inputs]]
 path = "crates/oblique-image/Cargo.toml"
-sha256 = "f887c1fbb3832d59b8e0ff162bda22bb88f7e56b96a3bd628073bd996b0d6c79"
+sha256 = "d249cc130dfcfd39c5589bb5f6e3184dc6eaaf6ed7c60f67b7cdad2c06b432ff"
 
 [[inputs]]
 path = "crates/oblique-model/Cargo.toml"
@@ -30,7 +30,7 @@ sha256 = "86b99c735e96713d851c11edb3d45c21e5491a30b3fe6b716fe399f82c085153"
 
 [[inputs]]
 path = "crates/oblique-raster/Cargo.toml"
-sha256 = "843b39169ac5241d5fdeac99d024ed6b6c249f7a82388b1c7f8d98d895843785"
+sha256 = "d33dcb6ee2dff194649607018e6dd1b6aeac00ec4bdadb30660083ec9ef9390e"
 
 [[inputs]]
 path = "crates/oblique-render/Cargo.toml"

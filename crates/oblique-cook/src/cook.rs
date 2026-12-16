@@ -251,14 +251,7 @@ impl Cooker {
             let p = run.cook_deep(layer, level, &HashSet::new())?;
             placed.push((layer.id.clone(), level, p));
         }
-        let background = match &scene.background {
-            Some(Background::Image { source }) => Some(
-                run.source_picture("background", source, None)?
-                    .as_ref()
-                    .clone(),
-            ),
-            _ => None,
-        };
+        let background = run.background()?.map(|b| b.as_ref().clone());
         drop(run);
         // the caches hold the other references to each bitmap
         caches.cooked.clear();
@@ -279,6 +272,26 @@ impl Cooker {
             layers,
             background,
         })
+    }
+
+    /// The scene's background picture as the one-shot cook ([`cook_scene`](Cooker::cook_scene))
+    /// decodes it, from `caches`' sources: `None` for a colour (or no) background. The cook loop
+    /// sends it to the compositor (`Layers::set_background`), so a preview frame draws an image
+    /// background as the export does.
+    pub fn background_picture(
+        &mut self,
+        caches: &mut Caches,
+        scene: &Scene,
+        project_path: Option<&Path>,
+    ) -> Result<Option<Arc<Rgba8>>, CookError> {
+        Run {
+            cooker: self,
+            caches,
+            scene,
+            project: project_path,
+            shaped: HashMap::new(),
+        }
+        .background()
     }
 
     /// One layer's bitmap at `level`, cooked and filed in `caches`: the story-5b cook. The layers
@@ -497,6 +510,20 @@ impl Caches {
             *version = self.pending_versions.get(path).copied().unwrap_or(0);
         }
         key
+    }
+
+    /// What the scene's background picture is read from, as it stands: `None` for a colour (or no)
+    /// background. Like [`key_for`](Caches::key_for), a `pending://` file carries its version, so
+    /// a picture whose bytes were replaced is a different source.
+    pub fn background_key(&self, scene: &Scene, project: Option<&Path>) -> Option<SourceKey> {
+        let Some(Background::Image { source }) = &scene.background else {
+            return None;
+        };
+        let mut key = picture_key(source, project);
+        if let SourceKey::Pending { path, version } = &mut key {
+            *version = self.pending_versions.get(path).copied().unwrap_or(0);
+        }
+        Some(key)
     }
 
     /// Holds the bytes of a `pending://` file (Create Depth Map in an Untitled document). Putting
@@ -800,6 +827,17 @@ impl Run<'_> {
 
     fn op(&self, name: &str) -> Option<&Op> {
         self.cooker.ops.0.iter().find(|o| o.name == name)
+    }
+
+    /// The page's background picture, decoded at its own size: `None` for a colour (or no)
+    /// background. The one-shot cook and the live loop both take it from here.
+    fn background(&mut self) -> Result<Option<Arc<Rgba8>>, CookError> {
+        match &self.scene.background {
+            Some(Background::Image { source }) => {
+                self.source_picture("background", source, None).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
 
     /// A layer's picture (`label` names it in an error) from the caches' sources: at `size`, or

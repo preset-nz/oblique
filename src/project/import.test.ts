@@ -75,7 +75,6 @@ describe('importFile', () => {
     expect(node.blendMode).toBe('normal');
     expect(node.opacity).toBe(1);
     expect(node.modifiers).toEqual([]);
-    expect(node.dirty).toEqual({ draft: true, working: true });
     expect(node.label).toBe('a.png');
     expect((node as PixelNode).sourcePath).toBe('/a.png');
     expect((node as PixelNode).sourceSize).toEqual([200, 100]);

@@ -7,6 +7,7 @@ import { firstDifference, normal } from '@/rhizome/adapter';
 import { adoptRhizome, createRhizome, type Rhizome } from '@/rhizome/rhizome';
 import { FakeHost } from '@/rhizome/testHost';
 import * as backgroundSource from '@/scene/backgroundSource';
+import type { RasterRect } from '@/scene/rasterRect';
 import { restoreScene } from '@/scene/restore';
 import * as sources from '@/scene/sources';
 import { useSceneStore } from '@/scene/store';
@@ -36,7 +37,6 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 import { notify } from '@preset.nz/ux-kit';
 import * as cache from '@/scene/cache';
-import * as prefixStore from '@/scene/prefixStore';
 import * as importModule from './import';
 import type { ProjectIoDeps } from './io';
 import {
@@ -66,7 +66,6 @@ function lockedVectorScene(): Scene {
         visible: true,
         blendMode: 'normal',
         opacity: 1,
-        dirty: { draft: false, working: false },
         paths: [
           { closed: true, anchors: [{ point: { x: -40, y: 10 } }, { point: { x: 50, y: 60 } }] },
         ],
@@ -92,7 +91,6 @@ function sampleScene(): Scene {
         visible: true,
         blendMode: 'normal',
         opacity: 1,
-        dirty: { draft: false, working: false },
         transform2d: { x: 12, y: -4, scaleX: 2, scaleY: 0.5, rotation: Math.PI / 6 },
         sourcePath: '/pics/a.png',
         sourceSize: [200, 100],
@@ -124,11 +122,23 @@ function makeDeps(overrides: Partial<ProjectIoDeps> = {}): ProjectIoDeps {
     readDir: vi.fn(async () => []),
     remove: vi.fn(async () => {}),
     encodePng: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
+    // what Rust holds as bakes: `setBake` says which layers have one (a layer with none is
+    // mid-rehydrate, and Rust's answer is its words)
+    bakedBitmap: vi.fn(async (id: string) => {
+      if (!bakes.has(id)) throw new Error(`"${id}" has no BAKED cook yet`);
+      return { bitmap: fakeBitmap(), rect: bakes.get(id) };
+    }),
     ...overrides,
   };
 }
 
-/** A fake bitmap good enough for `cache.set`/`writeBakedSidecar` — never a real ImageBitmap in tests. */
+/** The bakes Rust holds in these tests: layer id -> the rect it was cooked over (absent = the logical frame). */
+const bakes = new Map<string, RasterRect | undefined>();
+function setBake(id: string, rect?: RasterRect): void {
+  bakes.set(id, rect);
+}
+
+/** A fake bitmap good enough for `writeBakedSidecar` — never a real ImageBitmap in tests. */
 function fakeBitmap(): ImageBitmap {
   return { width: 200, height: 100, close: vi.fn() } as unknown as ImageBitmap;
 }
@@ -192,6 +202,7 @@ const restoreProxy: ProjectIoDeps = {
   readDir: (p) => restoreDeps.readDir(p),
   remove: (p, o) => restoreDeps.remove(p, o),
   encodePng: (b) => restoreDeps.encodePng(b),
+  bakedBitmap: (id) => restoreDeps.bakedBitmap(id),
 };
 
 /** Deps the store's restore and the project's events share, so one fake filesystem serves both. */
@@ -218,6 +229,7 @@ beforeEach(async () => {
   sources.clearAll();
   backgroundSource.clear();
   cache.clearAll();
+  bakes.clear();
   vi.clearAllMocks();
   await startHost();
 });
@@ -238,7 +250,6 @@ describe('a document opened from Rust (document-opened)', () => {
 
     const scene = sceneNow();
     expect(firstDifference(normal(scene), normal(sampleScene()))).toBeNull();
-    expect(scene.nodes[0].dirty).toEqual({ draft: true, working: true });
     expect(sources.get('n1')).toBeDefined();
     expect(sources.isSourceMissing('n1')).toBe(false);
     expect(useProjectMetaStore.getState().path).toBe('/proj/x.oblique');
@@ -249,24 +260,7 @@ describe('a document opened from Rust (document-opened)', () => {
   it('reopening the open file keeps its node ids and still marks them dirty', async () => {
     putFile('/proj/x.oblique', sampleScene());
     await loadProject('/proj/x.oblique', use(makeDeps()));
-    useSceneStore.getState().clearDirty('n1', 'draft');
-    useSceneStore.getState().clearDirty('n1', 'working');
     await loadProject('/proj/x.oblique', use(makeDeps()));
-    expect(sceneNow().nodes[0].dirty).toEqual({ draft: true, working: true });
-  });
-
-  it("drops the previous project's prefix-cache state (prefix-cache.md)", async () => {
-    putFile('/proj/x.oblique', sampleScene());
-    prefixStore.setLastStack('stale-node', 'draft', ['x']);
-    prefixStore.setPrefix('stale-node', 'draft', {
-      descriptor: { source: 's', width: 1, height: 1, modifiers: ['x'] },
-      bytes: new Uint8Array(4),
-    });
-
-    await loadProject('/proj/x.oblique', use(makeDeps()));
-
-    expect(prefixStore.getLastStack('stale-node', 'draft')).toBeUndefined();
-    expect(prefixStore.getPrefix('stale-node', 'draft')).toBeUndefined();
   });
 
   it('missing source file: node kept, flagged sourceMissing, path preserved', async () => {
@@ -348,30 +342,28 @@ describe('a document opened from Rust (document-opened)', () => {
     cleared.mockRestore();
   });
 
-  it('clears the caches first, and reads the baked bitmaps BEFORE the scene reaches the store', async () => {
+  it("clears the previous project's caches first", async () => {
+    putFile('/proj/x.oblique', sampleScene());
+    cache.setThumb('stale', fakeBitmap());
+
+    await loadProject('/proj/x.oblique', use(makeDeps()));
+
+    expect(cache.getThumb('stale')).toBeUndefined();
+    expect(await rhizome.reconcile()).toBe('same');
+  });
+
+  it('opening a locked document reads no bake in the webview: Rust rehydrates it from the file', async () => {
     const scene = sampleScene();
     scene.nodes[0].state = 'locked';
     putFile('/proj/x.oblique', scene);
-    cache.set('stale', 'baked', fakeBitmap());
-    const bakedWhenSceneArrived: (boolean | 'n/a')[] = [];
-    const unsubscribe = useSceneStore.subscribe((state, previous) => {
-      if (state.scene === previous.scene) return;
-      bakedWhenSceneArrived.push(
-        state.scene.nodes.some((n) => n.id === 'n1')
-          ? cache.get('n1', 'baked') !== undefined
-          : 'n/a',
-      );
-    });
     const readFile = vi.fn(async () => new Uint8Array([1]));
+    const deps = makeDeps({ readFile });
 
-    await loadProject('/proj/x.oblique', use(makeDeps({ readFile })));
-    unsubscribe();
+    await loadProject('/proj/x.oblique', use(deps));
 
-    expect(cache.get('stale', 'baked')).toBeUndefined();
-    // every time the store gained n1, its baked bitmap was already there
-    expect(bakedWhenSceneArrived).toContain(true);
-    expect(bakedWhenSceneArrived).not.toContain(false);
-    expect(await rhizome.reconcile()).toBe('same');
+    expect(readFile).not.toHaveBeenCalledWith('/proj/x.oblique.baked/n1.png');
+    expect(deps.bakedBitmap).not.toHaveBeenCalled();
+    expect(sceneNow().nodes[0].state).toBe('locked');
   });
 
   it('a file held until the catalogue arrives (relaunch restore, a cold Finder open) opens the same way', async () => {
@@ -382,7 +374,7 @@ describe('a document opened from Rust (document-opened)', () => {
     scene.nodes[0].state = 'locked';
     useSceneStore.setState({ scene: emptyScene() });
     cache.clearAll();
-    const deps = use(makeDeps());
+    use(makeDeps());
     host = new FakeHost(emptyScene());
     host.disk.set('/proj/restored.oblique', FakeHost.fileOf(scene));
     host.heldOpen = '/proj/restored.oblique';
@@ -407,76 +399,23 @@ describe('a document opened from Rust (document-opened)', () => {
     await rhizome.start([]);
     await settle();
 
-    expect(deps.readFile).toHaveBeenCalledWith('/proj/restored.oblique.baked/n1.png');
-    expect(cache.get('n1', 'baked')).toBeDefined();
     expect(sceneNow().nodes.map((n) => n.id)).toEqual(['n1']);
-    expect(sceneNow().nodes[0].dirty).toEqual({ draft: true, working: true });
     expect(useProjectMetaStore.getState().path).toBe('/proj/restored.oblique');
     expect(await rhizome.reconcile()).toBe('same');
     expect(host.messages.filter((m) => m.startsWith('reconcile:'))).toEqual([]);
   });
 
-  describe('baked-bitmap rehydration (baked-persistence.md)', () => {
+  describe('the bake a save writes (baked-persistence.md)', () => {
     function lockedScene() {
       const scene = sampleScene();
       scene.nodes[0].state = 'locked';
       return scene;
     }
 
-    it('a locked node with a decodable sidecar PNG: cache populated, no cook needed', async () => {
-      putFile('/proj/x.oblique', lockedScene());
-      const readFile = vi.fn(async (path: string) => {
-        if (path === '/proj/x.oblique.baked/n1.png') return new Uint8Array([9, 9]);
-        return new Uint8Array([1]);
-      });
-      await loadProject('/proj/x.oblique', use(makeDeps({ readFile })));
-
-      expect(readFile).toHaveBeenCalledWith('/proj/x.oblique.baked/n1.png');
-      expect(cache.get('n1', 'baked')).toBeDefined();
-    });
-
-    it('missing sidecar PNG: non-fatal, cache slot left empty for the scheduler to recover', async () => {
-      putFile('/proj/x.oblique', lockedScene());
-      const deps = use(
-        makeDeps({
-          readFile: vi.fn(async (path: string) => {
-            if (path === '/proj/x.oblique.baked/n1.png') throw new Error('ENOENT');
-            return new Uint8Array([1]);
-          }),
-        }),
-      );
-
-      await expect(loadProject('/proj/x.oblique', deps)).resolves.not.toThrow();
-      expect(cache.get('n1', 'baked')).toBeUndefined();
-      expect(notify).not.toHaveBeenCalled();
-      expect(sceneNow().nodes.map((n) => n.id)).toEqual(['n1']);
-    });
-
-    it('corrupt sidecar PNG: non-fatal, cache slot left empty', async () => {
-      putFile('/proj/x.oblique', lockedScene());
-      const deps = use(
-        makeDeps({
-          decode: vi.fn(async (bytes: Uint8Array) => {
-            if (bytes.length === 2) throw new Error('bad PNG');
-            return { width: 200, height: 100, close: vi.fn() };
-          }),
-          readFile: vi.fn(async (path: string) =>
-            path.endsWith('.baked/n1.png') ? new Uint8Array([9, 9]) : new Uint8Array([1]),
-          ),
-        }),
-      );
-
-      await expect(loadProject('/proj/x.oblique', deps)).resolves.not.toThrow();
-      expect(cache.get('n1', 'baked')).toBeUndefined();
-      expect(notify).not.toHaveBeenCalled();
-    });
-
-    it('save then load round-trip: the bytes this save wrote are exactly what the next load decodes', async () => {
-      // A fake filesystem — just enough to make save's writeFile output
-      // reachable by load's readFile, the way a real disk would.
+    it('writes the PNG Rust gave, and no rect file for a pixel layer', async () => {
       const fs = new Map<string, Uint8Array>();
       await arrange(lockedScene());
-      cache.set('n1', 'baked', fakeBitmap());
+      setBake('n1');
       const pngBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
 
       await saveProject(
@@ -489,36 +428,15 @@ describe('a document opened from Rust (document-opened)', () => {
         }),
       );
       expect(fs.get('/proj/round.oblique.baked/n1.png')).toEqual(pngBytes);
-
-      // Reset the cache the way a real reopen would find it (nothing in
-      // memory) — the round-trip has to come entirely from `fs`.
-      cache.clearAll();
-
-      const decode = vi.fn(async () => ({ width: 200, height: 100, close: vi.fn() }));
-      await loadProject(
-        '/proj/round.oblique',
-        use(
-          makeDeps({
-            readFile: vi.fn(async (path: string) => {
-              const bytes = fs.get(path);
-              if (!bytes) throw new Error(`not found: ${path}`);
-              return bytes;
-            }),
-            decode,
-          }),
-        ),
-      );
-
-      expect(decode).toHaveBeenCalledWith(pngBytes);
-      expect(cache.get('n1', 'baked')).toBeDefined();
+      expect(fs.has('/proj/round.oblique.baked/n1.json')).toBe(false);
     });
 
     // layer-overflow.md: a bake of a layer that reaches past the page carries its rect
-    it('a locked vector baked past the page reopens drawn at the rect it was baked over', async () => {
+    it('a locked vector baked past the page is saved with the rect it was baked over', async () => {
       const fs = new Map<string, Uint8Array>();
       await arrange(lockedVectorScene());
       const rect = { x: -64, y: 0, w: 328, h: 100 };
-      cache.set('v1', 'baked', fakeBitmap(), rect);
+      setBake('v1', rect);
       await saveProject(
         '/proj/round.oblique',
         makeDeps({
@@ -527,41 +445,9 @@ describe('a document opened from Rust (document-opened)', () => {
           }),
         }),
       );
-      expect(fs.has('/proj/round.oblique.baked/v1.json')).toBe(true);
-
-      cache.clearAll();
-      await loadProject(
-        '/proj/round.oblique',
-        use(
-          makeDeps({
-            readFile: vi.fn(async (path: string) => {
-              const bytes = fs.get(path);
-              if (!bytes) throw new Error(`not found: ${path}`);
-              return bytes;
-            }),
-          }),
-        ),
-      );
-      expect(cache.get('v1', 'baked')).toBeDefined();
-      expect(cache.getRect('v1', 'baked')).toEqual(rect);
-    });
-
-    it('a text or vector bake with no json (every bake from before the rect) reads as the page it was opened with', async () => {
-      putFile('/proj/x.oblique', lockedVectorScene());
-      await loadProject(
-        '/proj/x.oblique',
-        use(
-          makeDeps({
-            readFile: vi.fn(async (path: string) => {
-              if (path.endsWith('.json')) throw new Error('ENOENT');
-              return new Uint8Array([9, 9]);
-            }),
-          }),
-        ),
-      );
-      expect(cache.get('v1', 'baked')).toBeDefined();
-      // explicit, so a later resize can't reread it as the new page
-      expect(cache.getRect('v1', 'baked')).toEqual({ x: 0, y: 0, w: 200, h: 100 });
+      expect(
+        JSON.parse(new TextDecoder().decode(fs.get('/proj/round.oblique.baked/v1.json'))),
+      ).toEqual(rect);
     });
   });
 });
@@ -620,7 +506,7 @@ describe('save, open and new over the document host', () => {
     const scene = sampleScene();
     scene.nodes[0].state = 'locked';
     await arrange(scene);
-    cache.set('n1', 'baked', fakeBitmap());
+    setBake('n1');
     const deps = makeDeps();
 
     await saveProject('/art/a.oblique', use(deps));
@@ -664,7 +550,7 @@ describe('save, open and new over the document host', () => {
     const scene = sampleScene();
     scene.nodes[0].state = 'locked';
     await arrange(scene);
-    cache.set('n1', 'baked', fakeBitmap());
+    setBake('n1');
     const deps = makeDeps({
       writeFile: vi.fn(async () => {
         throw new Error('disk full');
@@ -676,6 +562,27 @@ describe('save, open and new over the document host', () => {
     expect(notify).toHaveBeenCalledTimes(1); // only the error: no saved toast beside it
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'error', description: 'disk full' }),
+    );
+    expect(host.disk.has('/art/a.oblique')).toBe(true);
+  });
+});
+
+describe('a save when Rust has no bake to give', () => {
+  it('writes the rest, keeps the older file, and says which layer in the error toast', async () => {
+    const scene = sampleScene();
+    scene.nodes[0].state = 'locked'; // n1: Rust has no bake for it
+    await arrange(scene);
+    const deps = makeDeps();
+
+    await saveProject('/art/a.oblique', use(deps));
+
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'error',
+        message: "Saved, but couldn't finish the images beside it",
+        description: expect.stringContaining('"n1" has no BAKED cook yet'),
+      }),
     );
     expect(host.disk.has('/art/a.oblique')).toBe(true);
   });
@@ -717,16 +624,6 @@ describe('File > New', () => {
     expect(clearCache).toHaveBeenCalled();
     expect(clearSources).toHaveBeenCalled();
     expect(await rhizome.reconcile()).toBe('same');
-  });
-
-  it('clears prefix-cache state (prefix-cache.md)', async () => {
-    putFile('/proj/x.oblique', sampleScene());
-    await loadProject('/proj/x.oblique', use(makeDeps()));
-    prefixStore.setLastStack('n1', 'draft', ['x']);
-
-    await host.newFile();
-
-    expect(prefixStore.getLastStack('n1', 'draft')).toBeUndefined();
   });
 
   it('does not resurrect the discarded scene in undo', async () => {
@@ -840,23 +737,24 @@ describe('document background image (background-image.md)', () => {
 });
 
 describe('lock, save and reopen (layer.set_state)', () => {
-  it('a layer locked in the app is saved with its bake and comes back locked, showing the bake', async () => {
+  it('a layer locked in the app gets its first bake file at the next save, and comes back locked', async () => {
     const fs = new Map<string, Uint8Array>();
     await arrange(sampleScene());
     await useSceneStore.getState().lockNode('n1', async () => ({ bitmap: fakeBitmap() }));
     await settle();
     expect(host.runs.map((r) => r.id)).toEqual(['layer.set_state']);
+    // the webview holds no copy of the bake: the save asks Rust for it, and Rust has it by then
+    setBake('n1');
 
     const pngBytes = new Uint8Array([137, 80, 78, 71, 9]);
-    await saveProject(
-      '/proj/locked.oblique',
-      makeDeps({
-        writeFile: vi.fn(async (path: string, bytes: Uint8Array) => {
-          fs.set(path, bytes);
-        }),
-        encodePng: vi.fn(async () => pngBytes),
+    const saveDeps = makeDeps({
+      writeFile: vi.fn(async (path: string, bytes: Uint8Array) => {
+        fs.set(path, bytes);
       }),
-    );
+      encodePng: vi.fn(async () => pngBytes),
+    });
+    await saveProject('/proj/locked.oblique', saveDeps);
+    expect(saveDeps.bakedBitmap).toHaveBeenCalledWith('n1');
     expect(fs.get('/proj/locked.oblique.baked/n1.png')).toEqual(pngBytes);
 
     cache.clearAll();
@@ -874,7 +772,6 @@ describe('lock, save and reopen (layer.set_state)', () => {
       ),
     );
     expect(sceneNow().nodes[0].state).toBe('locked');
-    expect(cache.get('n1', 'baked')).toBeDefined(); // the bake came from the file, not a cook
     expect(await rhizome.reconcile()).toBe('same');
   });
 });
@@ -887,7 +784,7 @@ describe('writeBakedSidecar', () => {
       (deps.writeFile as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as string);
 
     it('a bake whose rect differs from the logical frame gets <id>.json with the rect', async () => {
-      cache.set('v1', 'baked', fakeBitmap(), grown);
+      setBake('v1', grown);
       const deps = makeDeps();
       await writeBakedSidecar('/proj/x.oblique', lockedVectorScene(), deps);
       expect(written(deps)).toEqual([
@@ -899,7 +796,7 @@ describe('writeBakedSidecar', () => {
     });
 
     it('a bake over the logical frame writes no json, and sweeps an older one', async () => {
-      cache.set('v1', 'baked', fakeBitmap(), page);
+      setBake('v1', page);
       const deps = makeDeps({
         readDir: vi.fn(async () => [{ name: 'v1.png' }, { name: 'v1.json' }]),
       });
@@ -910,15 +807,15 @@ describe('writeBakedSidecar', () => {
     });
 
     it('the json is compared with the frame at this save: a bake from before a resize keeps its rect', async () => {
-      cache.set('v1', 'baked', fakeBitmap(), page); // baked when the page was 200x100
+      setBake('v1', page); // baked when the page was 200x100
       const scene = { ...lockedVectorScene(), documentSize: [100, 200] as [number, number] };
       const deps = makeDeps();
       await writeBakedSidecar('/proj/x.oblique', scene, deps);
       expect(written(deps)).toContain('/proj/x.oblique.baked/v1.json');
     });
 
-    it("the sweep keeps the json just written, and a mid-rehydrate node's, and drops an unlocked node's", async () => {
-      cache.set('v1', 'baked', fakeBitmap(), grown);
+    it("the sweep keeps the json just written, and a node whose bake Rust can't give, and drops an unlocked node's", async () => {
+      setBake('v1', grown);
       const scene = lockedVectorScene();
       scene.nodes.push({ ...scene.nodes[0], id: 'v2' }); // locked, not rehydrated yet
       scene.nodes.push({ ...scene.nodes[0], id: 'v3', state: 'active' });
@@ -927,7 +824,7 @@ describe('writeBakedSidecar', () => {
           ['v1.png', 'v1.json', 'v2.png', 'v2.json', 'v3.png', 'v3.json'].map((name) => ({ name })),
         ),
       });
-      await writeBakedSidecar('/proj/x.oblique', scene, deps);
+      await expect(writeBakedSidecar('/proj/x.oblique', scene, deps)).rejects.toThrow('"v2"');
       const removed = (deps.remove as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
       expect(removed.sort()).toEqual([
         '/proj/x.oblique.baked/v3.json',
@@ -947,7 +844,7 @@ describe('writeBakedSidecar', () => {
   it('locked node with a baked bitmap: writes exactly one PNG named after the node id', async () => {
     const scene = sampleScene();
     scene.nodes[0].state = 'locked';
-    cache.set('n1', 'baked', fakeBitmap());
+    setBake('n1');
     const deps = makeDeps();
 
     await writeBakedSidecar('/proj/x.oblique', scene, deps);
@@ -964,8 +861,8 @@ describe('writeBakedSidecar', () => {
     const scene = sampleScene();
     scene.nodes[0].state = 'locked';
     scene.nodes.push({ ...scene.nodes[0], id: 'n2', state: 'locked' });
-    cache.set('n1', 'baked', fakeBitmap());
-    cache.set('n2', 'baked', fakeBitmap());
+    setBake('n1');
+    setBake('n2');
     const deps = makeDeps();
 
     await writeBakedSidecar('/proj/x.oblique', scene, deps);
@@ -978,15 +875,61 @@ describe('writeBakedSidecar', () => {
     ]);
   });
 
-  it('locked node whose baked cache is empty (mid-rehydrate): skipped, not an error', async () => {
+  it('locked node Rust has no bake for: never skipped in silence, and what it can write is written', async () => {
     const scene = sampleScene();
-    scene.nodes[0].state = 'locked'; // cache never populated for n1
+    scene.nodes[0].state = 'locked'; // n1: Rust has no bake yet
+    scene.nodes.push({ ...scene.nodes[0], id: 'n2', label: 'Second', state: 'locked' });
+    setBake('n2');
+    const deps = makeDeps({ readDir: vi.fn(async () => [{ name: 'n1.png' }]) });
+
+    await expect(writeBakedSidecar('/proj/x.oblique', scene, deps)).rejects.toThrow(
+      '"n1" has no BAKED cook yet',
+    );
+    expect(deps.writeFile).toHaveBeenCalledTimes(1);
+    expect(deps.writeFile).toHaveBeenCalledWith(
+      '/proj/x.oblique.baked/n2.png',
+      expect.any(Uint8Array),
+    );
+    // n1 is still locked: its older PNG is not swept
+    expect(deps.remove).not.toHaveBeenCalledWith('/proj/x.oblique.baked/n1.png', undefined);
+  });
+
+  it('a locked node with no bake and no older file leaves no empty directory behind', async () => {
+    const scene = sampleScene();
+    scene.nodes[0].state = 'locked';
     const deps = makeDeps();
 
-    await expect(writeBakedSidecar('/proj/x.oblique', scene, deps)).resolves.not.toThrow();
+    await expect(writeBakedSidecar('/proj/x.oblique', scene, deps)).rejects.toThrow();
     expect(deps.writeFile).not.toHaveBeenCalled();
-    // Nothing survives (freshly mkdir'd, nothing written, nothing pre-existing) — cleaned up.
     expect(deps.remove).toHaveBeenCalledWith('/proj/x.oblique.baked', { recursive: true });
+  });
+
+  it('a bake that changed is written again at the next save, not kept from the first', async () => {
+    const scene = sampleScene();
+    scene.nodes[0].state = 'locked';
+    setBake('n1');
+    let n = 0;
+    const deps = makeDeps({ encodePng: vi.fn(async () => new Uint8Array([++n])) });
+
+    await writeBakedSidecar('/proj/x.oblique', scene, deps);
+    await writeBakedSidecar('/proj/x.oblique', scene, deps);
+
+    expect(deps.bakedBitmap).toHaveBeenCalledTimes(2);
+    const writes = (deps.writeFile as ReturnType<typeof vi.fn>).mock.calls;
+    expect(writes.map((c) => Array.from(c[1] as Uint8Array))).toEqual([[1], [2]]);
+  });
+
+  it("closes each bake's bitmap once it is encoded", async () => {
+    const scene = sampleScene();
+    scene.nodes[0].state = 'locked';
+    const close = vi.fn();
+    const deps = makeDeps({
+      bakedBitmap: vi.fn(async () => ({ bitmap: { close } as unknown as ImageBitmap })),
+    });
+
+    await writeBakedSidecar('/proj/x.oblique', scene, deps);
+
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('unlock then save: the stale PNG is swept from the dir', async () => {
@@ -994,7 +937,7 @@ describe('writeBakedSidecar', () => {
     const deps = makeDeps({ readDir: vi.fn(async () => [{ name: 'n1.png' }]) });
 
     scene.nodes.push({ ...scene.nodes[0], id: 'n2', state: 'locked' });
-    cache.set('n2', 'baked', fakeBitmap());
+    setBake('n2');
 
     await writeBakedSidecar('/proj/x.oblique', scene, deps);
 
@@ -1017,7 +960,7 @@ describe('writeBakedSidecar', () => {
   it('save-as: writes a fresh dir beside the new path, leaves the old one untouched', async () => {
     const scene = sampleScene();
     scene.nodes[0].state = 'locked';
-    cache.set('n1', 'baked', fakeBitmap());
+    setBake('n1');
     const deps = makeDeps();
 
     await writeBakedSidecar('/proj/new.oblique', scene, deps);

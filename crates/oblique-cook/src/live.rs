@@ -38,11 +38,11 @@ use std::time::Instant;
 use oblique_model::Level;
 use serde_json::Value as Json;
 
-use crate::keys::CookKey;
+use crate::keys::{CookKey, SourceKey};
 use crate::schedule::{Job, ReplyId, Schedule, StaleView};
 use crate::scene::Scene;
 use crate::shared::Shared;
-use crate::{Cancel, Caches, CookError, Cooker, Placed, Tapped};
+use crate::{Cancel, Caches, CookError, Cooker, Placed, Rgba8, Tapped};
 
 /// What the loop tells its owner. Called on the loop's thread, in order.
 #[derive(Clone, Debug)]
@@ -73,6 +73,11 @@ pub enum Out {
     /// A layer's picture can't be read (`missing`), or can again: the "no raster" the loop
     /// otherwise says nothing of. Sent when it changes, so a compositor can draw the placeholder.
     SourceMissing { id: String, missing: bool },
+    /// The page's background picture, decoded at its own size, when it changes: `None` once the
+    /// background is a colour (or the picture can't be read). Sent after every reset for an image
+    /// background, so a compositor that dropped the old document's has the new one's
+    /// ([`Layers::set_background`] in `oblique-render`).
+    Background(Option<Arc<Rgba8>>),
 }
 
 /// The answer to [`CookLoop::cook_full`].
@@ -156,6 +161,7 @@ impl CookLoop {
                     histograms: HashMap::new(),
                     burst: false,
                     missing: HashSet::new(),
+                    background: None,
                     replies: HashMap::new(),
                     next_reply: 0,
                     idle_waiters: vec![],
@@ -250,6 +256,9 @@ struct Core {
     burst: bool,
     /// The layers whose picture couldn't be read at their last cook ([`Out::SourceMissing`]).
     missing: HashSet<String>,
+    /// What the background picture was last read from and sent for ([`Out::Background`]); `None`
+    /// is a colour background, or nothing sent since a reset.
+    background: Option<SourceKey>,
     replies: HashMap<ReplyId, Sender<Result<Full, String>>>,
     next_reply: ReplyId,
     idle_waiters: Vec<Sender<()>>,
@@ -450,6 +459,7 @@ impl Core {
         // the new document's first failure is its own
         self.burst = false;
         self.missing.clear();
+        self.background = None;
         self.fail_replies("the document was replaced");
         // the new document cooks from its first tick, with or without a commit to say so
         if self.subscribed {
@@ -502,9 +512,38 @@ impl Core {
                 self.histograms
                     .retain(|(layer, _), _| scene.layer(layer).is_some());
                 self.world = Some(Arc::new(World { scene, project }));
+                let epoch = self.now_epoch();
+                self.sync_background(epoch);
             }
             None => self.world = None,
         }
+    }
+
+    /// Decodes the background picture and sends it, when what it is read from has changed since
+    /// it was last sent (the same decode the one-shot cook makes: [`Cooker::background_picture`]).
+    /// A picture that can't be read is a background of nothing, as the layer it would be is "no
+    /// raster": no failure is reported, and a file that appears or changes is a new key.
+    fn sync_background(&mut self, epoch: u64) {
+        let (Some(world), Some(cooker)) = (self.world.clone(), self.cooker.as_mut()) else {
+            return;
+        };
+        let project = world.project.as_deref();
+        let key = self.caches.background_key(&world.scene, project);
+        if key == self.background {
+            return;
+        }
+        let picture = if key.is_some() {
+            match cooker.background_picture(&mut self.caches, &world.scene, project) {
+                Ok(picture) => picture,
+                // a cancel (a reset overtook it) says nothing of the picture: the next read tries again
+                Err(e) if e.is_cancelled() => return,
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        self.background = key;
+        self.emit(epoch, Out::Background(picture));
     }
 
     /// Takes messages, fires what is due and runs jobs until there is nothing to do.

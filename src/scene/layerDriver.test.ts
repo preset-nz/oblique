@@ -4,12 +4,9 @@
  * never the reverse; cycles are refused; deleting the driver prunes the mask.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { dependsOnLayer, driverRefusal, pixelDriversOf, resolvedMaskInput } from './maskInputs';
-import { useSceneStore, withDriverDirty } from './store';
+import { dependsOnLayer, driverRefusal, pixelDriversOf } from './maskInputs';
+import { useSceneStore } from './store';
 import type { Modifier, PixelMaskRef, PixelNode, Scene, SceneNode, VectorNode } from './types';
-
-const CLEAN = { draft: false, working: false };
-const DIRTY = { draft: true, working: true };
 
 function pixel(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
   return {
@@ -23,7 +20,6 @@ function pixel(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: CLEAN,
     sourcePath: `/tmp/${id}.png`,
     sourceSize: [100, 80],
     ...overrides,
@@ -116,65 +112,10 @@ describe('the driver graph', () => {
     expect(dependsOnLayer('c', 'depth', gn, gr)).toBe(true);
     expect(driverRefusal('depth', 'c', gn, gr)).not.toBeNull();
   });
-
-  it("a driver's own stack, place and raster are the consumer's mask inputs", () => {
-    const base = drivenScene();
-    const key = (sc: Scene, raster?: string) =>
-      JSON.stringify(
-        resolvedMaskInput(
-          'm1',
-          (id) => sc.maskRefs?.[id],
-          (id) => sc.nodes.find((n) => n.id === id),
-          raster === undefined ? undefined : () => raster,
-        ),
-      );
-    const withDepth = (patch: Partial<PixelNode>) =>
-      scene(
-        base.nodes.map((n) => (n.id === 'depth' ? { ...n, ...patch } : n)),
-        base.maskRefs,
-      );
-    expect(key(withDepth({ modifiers: [blur('dm'), blur('dm2')] }))).not.toBe(key(base));
-    expect(
-      key(withDepth({ transform2d: { x: 5, y: 0, scaleX: 1, scaleY: 1, rotation: 0 } })),
-    ).not.toBe(key(base));
-    expect(key(withDepth({ visible: false }))).toBe(key(base)); // hiding is compositing only
-    expect(key(base, 'working:3')).not.toBe(key(base, 'working:4'));
-  });
-});
-
-describe('withDriverDirty', () => {
-  it('dirties a consumer at the levels its driver is dirty, through chains', () => {
-    const s = scene(
-      [
-        pixel('depth', { dirty: { draft: false, working: true } }),
-        pixel('photo', { modifiers: [blur('m1', 'm1')] }),
-        pixel('c', { modifiers: [blur('cm', 'cm')] }),
-      ],
-      { m1: driven('m1', 'depth'), cm: driven('cm', 'photo') },
-    );
-    const out = withDriverDirty(s);
-    expect(out.nodes.map((n) => n.dirty)).toEqual([
-      { draft: false, working: true },
-      { draft: false, working: true },
-      { draft: false, working: true },
-    ]);
-  });
-
-  it('never dirties a driver because of its consumer, nor a locked consumer, and keeps identity when nothing changes', () => {
-    const s = scene(
-      [
-        pixel('depth'),
-        pixel('photo', { modifiers: [blur('m1', 'm1')], dirty: DIRTY }),
-        pixel('locked', { modifiers: [blur('lm', 'lm')], state: 'locked' }),
-      ],
-      { m1: driven('m1', 'depth'), lm: driven('lm', 'photo') },
-    );
-    expect(withDriverDirty(s)).toBe(s);
-  });
 });
 
 describe('setModifierPixelMask', () => {
-  it('attaches a driven ref under the modifier id and dirties the consumer', () => {
+  it('attaches a driven ref under the modifier id', () => {
     useSceneStore.setState({
       scene: scene([pixel('depth'), pixel('photo', { modifiers: [blur('m1')] })]),
     });
@@ -189,8 +130,6 @@ describe('setModifierPixelMask', () => {
       driven('m1', 'depth', { channel: 'alpha', low: 0.2, high: 0.8, invert: true }),
     );
     expect(node('photo')?.modifiers[0].maskId).toBe('m1');
-    expect(node('photo')?.dirty).toEqual(DIRTY);
-    expect(node('depth')?.dirty).toEqual(CLEAN);
   });
 
   it('refuses a cycle, itself, a locked consumer and a non-pixel driver, changing nothing', () => {
@@ -217,50 +156,18 @@ describe('setModifierPixelMask', () => {
   });
 });
 
-describe('dirty rules for a live driver', () => {
+describe('a live driver in the store', () => {
   beforeEach(() => useSceneStore.setState({ scene: drivenScene() }));
 
-  it("editing the driver's own stack dirties the consumer", () => {
-    state().setModifierParam('depth', 'dm', 'radius', 9);
-    expect(node('depth')?.dirty).toEqual(DIRTY);
-    expect(node('photo')?.dirty).toEqual(DIRTY);
-  });
-
-  it('editing the consumer never dirties the driver', () => {
-    state().setModifierParam('photo', 'm1', 'radius', 9);
-    expect(node('photo')?.dirty).toEqual(DIRTY);
-    expect(node('depth')?.dirty).toEqual(CLEAN);
-  });
-
-  it('moving the driver dirties the consumer; moving the consumer re-samples it too', () => {
-    const t = { x: 10, y: 0, scaleX: 1, scaleY: 1, rotation: 0 };
-    state().setNodeTransform('depth', t);
-    expect(node('photo')?.dirty).toEqual(DIRTY);
-    useSceneStore.setState({ scene: drivenScene() });
-    state().setNodeTransform('photo', t);
-    expect(node('photo')?.dirty).toEqual(DIRTY);
-  });
-
-  it('hiding the driver keeps the mask and dirties nothing', () => {
+  it('hiding the driver keeps the mask', () => {
     state().setNodeProp('depth', { visible: false });
     expect(state().scene.maskRefs?.m1).toEqual(driven('m1', 'depth'));
-    expect(node('photo')?.dirty).toEqual(CLEAN);
   });
 
-  it("a consumer's flag clearing while its driver is dirty is raised again", () => {
-    state().setModifierParam('depth', 'dm', 'radius', 9);
-    state().clearDirty('photo', 'draft');
-    expect(node('photo')?.dirty.draft).toBe(true);
-    state().clearDirty('depth', 'draft');
-    state().clearDirty('photo', 'draft');
-    expect(node('photo')?.dirty.draft).toBe(false);
-  });
-
-  it('deleting the driver prunes the ref and dirties the consumer, which now cooks unmasked', () => {
+  it('deleting the driver prunes the ref, so the consumer is unmasked', () => {
     state().removeNode('depth');
     expect(state().scene.maskRefs).toEqual({});
     expect(node('photo')?.modifiers[0].maskId).toBeUndefined();
-    expect(node('photo')?.dirty).toEqual(DIRTY);
   });
 
   it('a duplicate of the consumer is driven by the same layer under a fresh ref', () => {

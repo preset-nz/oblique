@@ -7,7 +7,6 @@ mod fonts;
 mod menu;
 mod models;
 mod preview;
-mod render_dump;
 mod sidecar;
 mod text_cmd;
 
@@ -21,14 +20,9 @@ fn greet(name: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let dump = render_dump::plan();
-    let mut builder = tauri::Builder::default();
-    // The window comes back where it was, at the size it was (app-kit's). A render dump keeps the
-    // saved window state out of it, neither read nor written.
-    if dump.is_none() {
-        builder = builder.plugin(preset_app_kit::window_state());
-    }
-    builder
+    // The window comes back where it was, at the size it was (app-kit's).
+    tauri::Builder::default()
+        .plugin(preset_app_kit::window_state())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .manage(sidecar::SidecarState::default())
@@ -37,9 +31,6 @@ pub fn run() {
         .on_window_event(preset_app_kit::on_window_event)
         .invoke_handler(tauri::generate_handler![
             greet,
-            render_dump::render_dump_plan,
-            render_dump::render_dump_write,
-            render_dump::render_dump_exit,
             fonts::list_fonts,
             text_cmd::text_outlines,
             sidecar::sidecar_send,
@@ -47,6 +38,7 @@ pub fn run() {
             cook::cook_subscribe,
             cook::cook_pending_put,
             cook::cook_layer_full,
+            cook::cook_layer_bitmap,
             export::export_run,
             export::export_cancel,
             document::document_init,
@@ -93,19 +85,6 @@ pub fn run() {
             cook.listen_to(&document);
             app.manage(document);
             app.manage(cook);
-            // Dev only: the parity dump opens its document and keeps the window on screen.
-            if let Some(dump) = render_dump::plan() {
-                use preset_app_kit::Document as _;
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.set_size(tauri::LogicalSize::new(1280.0, 800.0));
-                    let _ = w.set_position(tauri::LogicalPosition::new(40.0, 40.0));
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
-                let host = app.state::<document::DocumentHost>();
-                host.open(app.handle(), std::path::Path::new(&dump.document))
-                    .map_err(|e| e.to_string())?;
-            }
             // The menu bar, File, the close guard, relaunch restore and Finder opens are
             // app-kit's, with Oblique's commands on its table (`menu.rs`). `install` brings
             // the dialog plugin, so there is none above. Installing after the host is managed

@@ -21,7 +21,6 @@ const base = {
   visible: true,
   blendMode: 'normal' as const,
   opacity: 1,
-  dirty: { draft: false, working: false },
 };
 
 function pixel(sourceSize: [number, number]): PixelNode {

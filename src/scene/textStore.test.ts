@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { textLabel, useSceneStore } from './store';
-import type { Modifier, PixelNode, Scene, TextNode } from './types';
+import type { PixelNode, Scene, TextNode } from './types';
 
 const font = {
   family: 'Helvetica',
@@ -24,13 +24,9 @@ function emptyScene(): Scene {
 
 const state = () => useSceneStore.getState();
 const textAt = (id: string) => state().scene.nodes.find((n) => n.id === id) as TextNode;
-const clean = { draft: false, working: false };
 
 function addText(content = 'HELLO'): string {
   const id = state().addTextNode({ content, font, position: { x: 10, y: 60 } });
-  // clear the creation dirtiness so tests see what setTextProps does
-  state().clearDirty(id, 'draft');
-  state().clearDirty(id, 'working');
   return id;
 }
 
@@ -73,7 +69,6 @@ describe('addTextNode', () => {
       visible: true,
       state: 'active',
       modifiers: [],
-      dirty: { draft: true, working: true },
       position: { x: 1, y: 2 },
     });
   });
@@ -90,7 +85,6 @@ describe('addTextNode', () => {
       visible: true,
       blendMode: 'normal',
       opacity: 1,
-      dirty: clean,
       sourcePath: '/a.png',
       sourceSize: [10, 10],
     };
@@ -113,13 +107,12 @@ describe('addTextNode', () => {
 });
 
 describe('setTextProps', () => {
-  it('merges the patch and dirties both levels', () => {
+  it('merges the patch', () => {
     const id = addText();
     state().setTextProps(id, { fontSize: 100, tracking: 50 });
     expect(textAt(id)).toMatchObject({
       fontSize: 100,
       tracking: 50,
-      dirty: { draft: true, working: true },
     });
   });
 
@@ -161,38 +154,6 @@ describe('setTextProps', () => {
     state().setTextProps(id, { content: 'AGAIN' });
     expect(textAt(id).label).toBe('My title');
   });
-
-  it('dirties nodes whose modifier masks reference the edited text node', () => {
-    const id = addText();
-    const mod: Modifier = { id: 'm1', type: 'grain', enabled: true, params: {}, maskId: 'ref1' };
-    const consumer: PixelNode = {
-      id: 'c',
-      label: 'C',
-      type: 'pixel',
-      state: 'active',
-      output: 'image',
-      cameraId: null,
-      modifiers: [mod],
-      visible: true,
-      blendMode: 'normal',
-      opacity: 1,
-      dirty: clean,
-      sourcePath: '/c.png',
-      sourceSize: [10, 10],
-    };
-    useSceneStore.setState((s) => ({
-      scene: {
-        ...s.scene,
-        nodes: [...s.scene.nodes, consumer],
-        maskRefs: { ref1: { id: 'ref1', nodeId: id, featherPx: 0, expand: 0, invert: false } },
-      },
-    }));
-
-    state().setTextProps(id, { content: 'CHANGED' });
-
-    const c = state().scene.nodes.find((n) => n.id === 'c');
-    expect(c?.dirty).toEqual({ draft: true, working: true });
-  });
 });
 
 describe('a text node as a modifier-mask target (text-modifier-masks.md)', () => {
@@ -207,8 +168,6 @@ describe('a text node as a modifier-mask target (text-modifier-masks.md)', () =>
       expand: 0,
       invert: false,
     }) as string;
-    state().clearDirty(consumerId, 'draft');
-    state().clearDirty(consumerId, 'working');
     return { consumerId, maskId };
   }
 
@@ -216,36 +175,6 @@ describe('a text node as a modifier-mask target (text-modifier-masks.md)', () =>
     const textId = addText();
     const { maskId } = maskedConsumer(textId);
     expect(state().scene.maskRefs?.[maskId]).toMatchObject({ nodeId: textId });
-  });
-
-  it('a setTextProps content change on the mask source dirties the consumer', () => {
-    const textId = addText();
-    const { consumerId } = maskedConsumer(textId);
-    state().setTextProps(textId, { content: 'ROTTEN' });
-    expect(nodeById(consumerId)?.dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('moving the mask source (setNodeTransform) dirties the consumer', () => {
-    const textId = addText();
-    const { consumerId } = maskedConsumer(textId);
-    state().setNodeTransform(textId, { x: 20, y: 5, scaleX: 1, scaleY: 1, rotation: 0 });
-    expect(nodeById(consumerId)?.dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('changing text position (setTextProps) dirties the consumer', () => {
-    const textId = addText();
-    const { consumerId } = maskedConsumer(textId);
-    state().setTextProps(textId, { position: { x: 99, y: 99 } });
-    expect(nodeById(consumerId)?.dirty).toEqual({ draft: true, working: true });
-  });
-
-  it('a text node that nothing masks with does not dirty unrelated nodes', () => {
-    const textId = addText();
-    const otherId = state().addPixelNode({ sourcePath: '/b.png', sourceSize: [10, 10] });
-    state().clearDirty(otherId, 'draft');
-    state().clearDirty(otherId, 'working');
-    state().setTextProps(textId, { content: 'X' });
-    expect(nodeById(otherId)?.dirty).toEqual(clean);
   });
 
   it('deleting the text node prunes the ref and clears the modifier maskId', () => {

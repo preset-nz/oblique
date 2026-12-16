@@ -26,7 +26,6 @@ function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     sourcePath: `/tmp/${id}.png`,
     sourceSize: [100, 100],
     ...overrides,
@@ -99,7 +98,6 @@ describe('topmostNodeAt — text nodes', () => {
       visible: true,
       blendMode: 'normal',
       opacity: 1,
-      dirty: { draft: false, working: false },
       content: 'HI',
       font: {
         family: 'Helvetica',

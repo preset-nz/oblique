@@ -1,6 +1,6 @@
-//! `just cook-parity`: for each parity dump, today's export, the crate's (cooked from the original
+//! `just cook-parity`: for each parity dump, the pinned TypeScript's export, the crate's (cooked from the original
 //! document, then composited by the render crate) and their difference side by side in one PNG; for
-//! the layers that differ, a contact sheet of today's, the crate's and the difference; and a README
+//! the layers that differ, a contact sheet of the pinned TypeScript's, the crate's and the difference; and a README
 //! saying what to look at. `cargo run -p oblique-cook --example parity_sheet -- <folder> [name...]`.
 
 #[path = "../tests/common/dump.rs"]
@@ -120,7 +120,7 @@ fn sheet(panels: &[Vec<[u8; 3]>], w: u32, h: u32, max_w: u32, max_h: u32) -> Rgb
 /// What to look at in each document's sheet, by name.
 fn look_for(name: &str) -> &'static str {
     match name {
-        "text-overflow" => "The text weight: the yellow line running off the right and the blue one coming in from the left. The crate's letters should be as heavy as today's (the thin-stroke follow-up: a thin stem that comes out lighter shows as a faint outline in the difference). Then the turned square's edges.",
+        "text-overflow" => "The text weight: the yellow line running off the right and the blue one coming in from the left. The crate's letters should be as heavy as the pinned TypeScript's (the thin-stroke follow-up: a thin stem that comes out lighter shows as a faint outline in the difference). Then the turned square's edges.",
         "raster-parity" => "The text weight, again: the filled, stroked and both-at-once lines, the open curve and the two stars. The difference should be a hairline along some edges and nothing inside a letter.",
         "layer-as-driver" => "The driven areas: the photo blurred through a depth mask, sky and far ground soft, the red box and sphere sharp. The difference panel should show nothing at the box's edge.",
         "blur-radius" => "The driven areas: the photo twice, once blurred through a depth mask and once with a radius that follows depth. Compare where the blur starts at the red box's edge.",
@@ -270,11 +270,11 @@ fn main() -> Result<(), String> {
     let mut readme = String::from(
         "# Oblique headless cook parity\n\n\
          Each `<document>.png` is one document at full size (the CLI's size), three ways, left to right (wide pages are shrunk to fit):\n\n\
-         1. **today**: what the app's File > Export makes of it, cooked by the webview and the Python sidecar;\n\
+         1. **pinned**: what the app's File > Export made of it, cooked by the webview and the Python sidecar, kept as the baseline;\n\
          2. **new**: the same document cooked by the Rust crate (`oblique-cook`: pictures decoded by `oblique-image`, shapes and text drawn by `oblique-raster`, the same sidecar for the ops) and composited by the render crate on the GPU;\n\
          3. **difference**: the two subtracted and brightened eight times, so a difference of 2 levels out of 255 is faintly visible. Black means identical.\n\n\
          Transparent areas show as a grey checkerboard in the first two panels. What matters is whether panels 1 and 2 look the same to you; the third only shows where they don't.\n\n\
-         `<document>-layers.png` is a contact sheet of the layers whose cook differs from today's by more than a few levels, the most different first, each row today's, the crate's and the difference. A document with no such sheet has none.\n\n\
+         `<document>-layers.png` is a contact sheet of the layers whose cook differs from the pinned TypeScript's by more than a few levels, the most different first, each row the pinned one, the crate's and the difference. A document with no such sheet has none.\n\n\
          | document | size | mean difference (of 255) | pixels off by more than 16 | layers on its contact sheet (top first) |\n|---|---|---|---|---|\n",
     );
     for (name, w, h, d, layers) in &rows {

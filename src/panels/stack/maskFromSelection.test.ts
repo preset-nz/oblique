@@ -94,7 +94,6 @@ describe('maskFromSelection with an active selection (selections-panel.md)', () 
     );
     // nothing consumed: the selection stays active, and the consumer is dirtied for a recook
     expect(useActiveSelectionStore.getState().id).toBe(sky);
-    expect(consumer?.dirty).toEqual({ draft: true, working: true });
   });
 
   it('uses the identity transform for a layer that has none', () => {

@@ -1,12 +1,9 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useCallback, useEffect, useRef } from 'react';
-import { destSizeFor } from '@/compositor/composite';
 import { cn } from '@/lib/utils';
 import { importFiles, tauriImportDeps } from '@/project/import';
 import { currentTransform } from '@/rhizome/rhizome';
 import { useActiveSelectionStore } from '@/scene/activeSelection';
-import { useBackgroundSourceStore } from '@/scene/backgroundSource';
-import { useCacheVersionStore } from '@/scene/cache';
 import { deleteNode } from '@/scene/deleteNode';
 import { duplicateNode } from '@/scene/duplicateNode';
 import { useEyedropperStore } from '@/scene/eyedropperState';
@@ -18,7 +15,6 @@ import {
 } from '@/scene/marquee';
 import { usePathEditStateStore } from '@/scene/pathEditState';
 import { saveActiveSelection } from '@/scene/saveSelection';
-import { onlyNoteChanged } from '@/scene/sceneDiff';
 import { useSelectionStore } from '@/scene/selection';
 import { useSceneStore } from '@/scene/store';
 import { beginNewTextAt, beginReEdit, commitActiveTextEdit } from '@/scene/textEditState';
@@ -31,12 +27,14 @@ import {
   type Transform2D,
 } from '@/scene/types';
 import { ActiveSelectionOverlay } from './ActiveSelectionOverlay';
+import { destSizeFor } from './bufferGeometry';
 import { ColourSelectOverlay } from './colourSelect/ColourSelectOverlay';
 import { ColourSelectParamsPanel } from './colourSelect/ColourSelectParamsPanel';
 import { ColourSelectStatusPanel } from './colourSelect/ColourSelectStatusPanel';
 import { ColourSelectController } from './colourSelect/controller';
 import { useColourSelectStore } from './colourSelect/state';
 import { beginCopyDrag, type CopyDrag } from './copyDrag';
+import { getFrameBuffer, useFrameVersionStore } from './frameBuffer';
 import { nodeWorldBounds, type Rect, snapTargets, topmostNodeAt } from './hitTest';
 import { EllipseMarquee } from './marquees/EllipseMarquee';
 import { LassoMarquee } from './marquees/LassoMarquee';
@@ -50,14 +48,7 @@ import {
 } from './marquees/marqueeGeometry';
 import { RectMarquee } from './marquees/RectMarquee';
 import { nudgeDirection } from './nudge';
-import {
-  blitScene,
-  computeBufferSize,
-  DISPLAY_LEVEL,
-  ensureBuffer,
-  recompositeBuffer,
-  viewChangeNeedsRecomposite,
-} from './paintScene';
+import { blitScene, viewChangeNeedsPaint } from './paintScene';
 import { isInsideDocument, sampleBufferHex } from './sampleBuffer';
 import { isSegmentableNode } from './selectShared/isSegmentableNode';
 import { getTargetFrame } from './selectShared/payload';
@@ -178,11 +169,6 @@ export function Viewport() {
   // SVG overlay's transform attribute stays in lockstep with the canvas
   // paint. That's one cheap attribute update per frame, not a full repaint.
   const view = useViewTransformStore((state) => state.view);
-  // Offscreen composite buffer at WORKING resolution — rebuilt only when
-  // `recompute` is true (scene/documentSize/cache change), reused as-is on
-  // every pan/zoom tick (architecture.md §Compositor: "pan/zoom never
-  // triggers a recomposite").
-  const bufferRef = useRef<OffscreenCanvas | null>(null);
   // Last primary pointerdown on a node under the move tool, for double-click
   // detection from Pointer Events alone (no `dblclick`). A ref, not a local in
   // the pointer effect: that effect re-runs on selection/tool changes, and the
@@ -282,41 +268,45 @@ export function Viewport() {
         if (targetId) {
           // Only the mapping frame is needed to seed the outline (its own
           // pixel bytes aren't) — `getTargetFrame` skips the OffscreenCanvas
-          // readback `getTargetPayload`/`fire()` pays for 150ms later.
-          const frame = getTargetFrame(targetId);
-          if (frame) {
-            const outline =
-              activeMarquee && isMaskableMarquee(activeMarquee)
-                ? {
-                    paths: marqueeToVectorPaths(activeMarquee),
-                    // fillRuleForMarquee, not a hardcoded 'nonzero': a
-                    // `polygons` marquee active here could be a
-                    // colour-range-select.md preview with holes (Escape
-                    // wasn't pressed before switching tools) — evenodd
-                    // keeps the coarse mask this seeds SAM's decoder with
-                    // consistent with how the shape actually rasterises
-                    // once committed (store.ts).
-                    fillRule: fillRuleForMarquee(activeMarquee),
-                  }
-                : node && isVectorNode(node)
-                  ? { paths: node.paths, fillRule: node.fillRule }
-                  : undefined;
-            const seed = outline && resolveOutlineSeed(outline.paths, outline.fillRule, frame);
-            if (seed) {
-              // OUTLINE_PROMPT_USES_MASK (sidecar dogfooding note,
-              // outlinePrompt.ts): box-only by default — `seed.mask` is
-              // `null` unless that flag is flipped back on.
-              if (seed.mask) {
-                useSmartSelectStore.getState().seedOutline(seed.box, seed.mask);
-              } else {
-                useSmartSelectStore.getState().setBox(seed.box);
+          // readback `getTargetPayload`/`fire()` pays for 150ms later. Rust is asked
+          // for the cooked layer, so the seed lands when it answers, and only if the
+          // tool is still on this target by then.
+          void getTargetFrame(targetId).then((frame) => {
+            if (useSmartSelectStore.getState().targetNodeId !== targetId) return;
+            if (frame) {
+              const outline =
+                activeMarquee && isMaskableMarquee(activeMarquee)
+                  ? {
+                      paths: marqueeToVectorPaths(activeMarquee),
+                      // fillRuleForMarquee, not a hardcoded 'nonzero': a
+                      // `polygons` marquee active here could be a
+                      // colour-range-select.md preview with holes (Escape
+                      // wasn't pressed before switching tools) — evenodd
+                      // keeps the coarse mask this seeds SAM's decoder with
+                      // consistent with how the shape actually rasterises
+                      // once committed (store.ts).
+                      fillRule: fillRuleForMarquee(activeMarquee),
+                    }
+                  : node && isVectorNode(node)
+                    ? { paths: node.paths, fillRule: node.fillRule }
+                    : undefined;
+              const seed = outline && resolveOutlineSeed(outline.paths, outline.fillRule, frame);
+              if (seed) {
+                // OUTLINE_PROMPT_USES_MASK (sidecar dogfooding note,
+                // outlinePrompt.ts): box-only by default — `seed.mask` is
+                // `null` unless that flag is flipped back on.
+                if (seed.mask) {
+                  useSmartSelectStore.getState().seedOutline(seed.box, seed.mask);
+                } else {
+                  useSmartSelectStore.getState().setBox(seed.box);
+                }
               }
+            } else {
+              // Nothing cooked yet to segment — honest status instead of a
+              // silent dead tool (epic acceptance: "never a silent failure").
+              useSmartSelectStore.getState().setStatus('error', 'Nothing cooked to segment yet');
             }
-          } else {
-            // Nothing cooked yet to segment — honest status instead of a
-            // silent dead tool (epic acceptance: "never a silent failure").
-            useSmartSelectStore.getState().setStatus('error', 'Nothing cooked to segment yet');
-          }
+          });
         } else {
           useSmartSelectStore
             .getState()
@@ -654,7 +644,7 @@ export function Viewport() {
         e.stopPropagation();
         const docPt = toDoc(e.clientX, e.clientY);
         const { docW, docH } = useViewTransformStore.getState();
-        const buffer = bufferRef.current;
+        const buffer = getFrameBuffer();
         if (buffer && isInsideDocument(docPt.x, docPt.y, docW, docH)) {
           const hex = sampleBufferHex(buffer, docPt.x, docPt.y);
           if (hex) useEyedropperStore.getState().pick(hex);
@@ -1020,19 +1010,15 @@ export function Viewport() {
   );
   const documentSize = useSceneStore((s) => s.scene.documentSize);
 
-  const paint = useCallback((recompute: boolean) => {
+  // The picture is Rust's last frame (`frameBuffer.ts`), drawn by `app/cookFeed.ts`. A paint only
+  // blits it: nothing here composites, so pan and zoom never ask Rust for anything.
+  const paint = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
     const dpr = dprRef.current;
     const { view: currentView, docW, docH } = useViewTransformStore.getState();
-
-    if (recompute) {
-      const [bufW, bufH] = computeBufferSize(docW, docH, DISPLAY_LEVEL);
-      bufferRef.current = ensureBuffer(bufferRef.current, bufW, bufH);
-      recompositeBuffer(bufferRef.current, useSceneStore.getState().scene, DISPLAY_LEVEL);
-    }
 
     // Reset to identity for the clear, then apply document->device transform.
     // devicePixelRatio scales only the backing store (this transform); it
@@ -1047,7 +1033,7 @@ export function Viewport() {
       currentView.tx * dpr,
       currentView.ty * dpr,
     );
-    blitScene(ctx, bufferRef.current, docW, docH);
+    blitScene(ctx, getFrameBuffer(), docW, docH);
   }, []);
 
   // Resize observer: keeps the canvas backing store matched to the
@@ -1079,7 +1065,7 @@ export function Viewport() {
         hasFitted = true;
         store.fitToWindow();
       }
-      paint(true);
+      paint();
     };
 
     resize();
@@ -1088,48 +1074,26 @@ export function Viewport() {
     return () => observer.disconnect();
   }, [paint]);
 
-  // Coalesce store-driven repaints (pan/zoom, doc size, scene/order/visibility
-  // changes, freshly-cooked caches) into one rAF per frame. `recompute`
-  // latches true for the frame if *any* trigger since the last paint needed
-  // one — a pure `view`-only change (pan/zoom) never sets it, so a
-  // pan-then-zoom burst still reblits without recompositing.
+  // Coalesce repaints (pan/zoom, a frame landing, a document size change) into one rAF per
+  // frame. Every one is a blit of the frame buffer; the composite is Rust's.
   useEffect(() => {
     let rafId: number | null = null;
-    let recomputePending = false;
-    const schedule = (recompute: boolean) => {
-      if (recompute) recomputePending = true;
+    const schedule = () => {
       if (rafId !== null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
-        const recomputeNow = recomputePending;
-        recomputePending = false;
-        paint(recomputeNow);
+        paint();
       });
     };
     // cursorDoc updates every pointermove and must not reach the canvas paint path.
     const unsubscribeView = useViewTransformStore.subscribe((state, prev) => {
-      if (viewChangeNeedsRecomposite(prev, state)) {
-        schedule(true);
-      } else if (state.view !== prev.view) {
-        schedule(false);
-      }
+      if (viewChangeNeedsPaint(state, prev)) schedule();
     });
-    // Order/visibility/opacity/blend/documentSize mutations swap the scene
-    // object reference — compositing-only, no dirty flag (dirty rule 4), but
-    // still needs a recomposite.
-    const unsubscribeScene = useSceneStore.subscribe((state, prev) => {
-      if (state.scene !== prev.scene && !onlyNoteChanged(state.scene, prev.scene)) schedule(true);
-    });
-    // Any cook writing a fresh bitmap bumps cacheVersion.
-    const unsubscribeCache = useCacheVersionStore.subscribe(() => schedule(true));
-    // A background-image decode landing (or being dropped) changes pixels
-    // without touching the scene or the cook caches (background-image.md).
-    const unsubscribeBackground = useBackgroundSourceStore.subscribe(() => schedule(true));
+    // A frame from Rust landed in the buffer.
+    const unsubscribeFrame = useFrameVersionStore.subscribe(schedule);
     return () => {
       unsubscribeView();
-      unsubscribeScene();
-      unsubscribeCache();
-      unsubscribeBackground();
+      unsubscribeFrame();
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [paint]);

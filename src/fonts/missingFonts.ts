@@ -139,7 +139,7 @@ export const useMissingFontsStore = create<MissingFontsState>((set, get) => {
   };
 
   // Recompute when the scene's text fonts or the catalogue change; the
-  // signature keeps this cheap on the cook scheduler's dirty-flag churn.
+  // signature keeps this cheap on scene changes that leave the fonts alone.
   useSceneStore.subscribe(() => get().recompute());
   useFontCatalogueStore.subscribe(() => {
     get().recompute();
