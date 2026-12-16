@@ -1,6 +1,5 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useCallback, useEffect, useRef } from 'react';
-import { destSizeFor } from '@/compositor/composite';
 import { cn } from '@/lib/utils';
 import { importFiles, tauriImportDeps } from '@/project/import';
 import { currentTransform } from '@/rhizome/rhizome';
@@ -28,6 +27,7 @@ import {
   type Transform2D,
 } from '@/scene/types';
 import { ActiveSelectionOverlay } from './ActiveSelectionOverlay';
+import { destSizeFor } from './bufferGeometry';
 import { ColourSelectOverlay } from './colourSelect/ColourSelectOverlay';
 import { ColourSelectParamsPanel } from './colourSelect/ColourSelectParamsPanel';
 import { ColourSelectStatusPanel } from './colourSelect/ColourSelectStatusPanel';

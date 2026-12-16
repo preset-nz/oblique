@@ -1,4 +1,4 @@
-import { compositeScene, resolutionFactorFor } from '@/compositor/composite';
+import { compositeScene } from '@/compositor/composite';
 import type { Resolution, Scene } from '@/scene/types';
 
 const CHECKER_SQUARE_PX = 16;
@@ -44,22 +44,6 @@ function drawCheckerboard(ctx: CanvasRenderingContext2D, w: number, h: number): 
   const pattern = getCheckerPattern(ctx);
   ctx.fillStyle = pattern ?? CHECKER_DARK; // flat fallback if pattern setup ever fails
   ctx.fillRect(0, 0, w, h);
-}
-
-/** Composite-buffer size at `level`: document size scaled by the level's factor, minimum 1px per side. */
-export function computeBufferSize(docW: number, docH: number, level: Resolution): [number, number] {
-  const factor = resolutionFactorFor(level);
-  return [Math.max(1, Math.round(docW * factor)), Math.max(1, Math.round(docH * factor))];
-}
-
-/** Reuse `buffer` if it's already the right size, else allocate a new one. */
-export function ensureBuffer(
-  buffer: OffscreenCanvas | null,
-  width: number,
-  height: number,
-): OffscreenCanvas {
-  if (buffer && buffer.width === width && buffer.height === height) return buffer;
-  return new OffscreenCanvas(width, height);
 }
 
 /**

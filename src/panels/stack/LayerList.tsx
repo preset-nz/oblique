@@ -9,7 +9,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
-import { type SpanRole, spanRoles } from '@/compositor/composite';
 import { missingFontTooltip, useMissingFont } from '@/fonts/missingFonts';
 import * as cache from '@/scene/cache';
 import { useCacheVersionStore } from '@/scene/cache';
@@ -21,6 +20,7 @@ import { isTextNode, isVectorNode } from '@/scene/types';
 import { layerDrop, layerNodes } from './dragReorder';
 import { padlockAriaLabel, padlockClickIgnored, padlockVisualState } from './lockUi';
 import { useNodeRename } from './nodeRename';
+import { type SpanRole, spanRoles } from './spanRoles';
 import { useDragReorder } from './useDragReorder';
 
 /**

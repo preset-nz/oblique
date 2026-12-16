@@ -1,4 +1,3 @@
-import { destSizeFor } from '@/compositor/composite';
 import { getGeometry } from '@/scene/textGeometryCache';
 import {
   IDENTITY_TRANSFORM_2D,
@@ -8,6 +7,7 @@ import {
   type SceneNode,
 } from '@/scene/types';
 import { vectorContentBounds } from '@/scene/vectorBounds';
+import { destSizeFor } from './bufferGeometry';
 import type { SnapTargets } from './snap';
 import { localToWorld, type Point, worldToLocal } from './transform2d';
 

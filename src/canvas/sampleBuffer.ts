@@ -1,4 +1,4 @@
-import { resolutionFactorFor } from '@/compositor/composite';
+import { resolutionFactorFor } from './bufferGeometry';
 import { DISPLAY_LEVEL } from './paintScene';
 
 function toHex(channel: number): string {

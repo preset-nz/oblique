@@ -386,4 +386,32 @@ mod tests {
         }
         assert_eq!(Blend::parse("hard-light"), None);
     }
+
+    /// The panel's `spanRoles` (`src/panels/stack/spanRoles.ts`) is held equal to this on the
+    /// render-parity document: its test reads the same golden file and must give the same roles.
+    #[test]
+    fn the_spans_of_the_parity_document_give_the_layer_lists_roles() {
+        let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/docs");
+        let plan = plan_from_file(docs.join("render-parity.oblique")).expect("the parity document");
+        let mut roles = vec!["none"; plan.nodes.len()];
+        for span in plan.spans() {
+            if let Some(mask) = span.mask {
+                roles[mask] = "head";
+            }
+            for i in span.content {
+                roles[i] = if span.mask.is_some() {
+                    "member"
+                } else {
+                    "none"
+                };
+            }
+        }
+        // the panel lists the top first
+        roles.reverse();
+        let golden: Vec<String> = serde_json::from_str(
+            &std::fs::read_to_string(docs.join("render-parity.span-roles.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(roles, golden);
+    }
 }

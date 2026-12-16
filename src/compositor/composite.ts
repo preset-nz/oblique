@@ -1,3 +1,4 @@
+import { destSizeFor, resolutionFactorFor } from '@/canvas/bufferGeometry';
 import * as backgroundSource from '@/scene/backgroundSource';
 import * as cache from '@/scene/cache';
 import { logicalFrameFor, type RasterRect } from '@/scene/rasterRect';
@@ -42,17 +43,6 @@ const STRIPE_FG = '#f59e0b';
 
 /** Best-to-worst cache order: baked (full res) > working > draft. */
 const LEVEL_ORDER: Resolution[] = ['baked', 'working', 'draft'];
-
-const LEVEL_FACTOR: Record<Resolution, number> = {
-  baked: 1,
-  working: 1 / 2,
-  draft: 1 / 8,
-};
-
-/** Downscale factor for a resolution level, relative to a node's own `sourceSize`. */
-export function resolutionFactorFor(level: Resolution): number {
-  return LEVEL_FACTOR[level];
-}
 
 export interface BestCache {
   bitmap: ImageBitmap;
@@ -204,30 +194,6 @@ export function splitIntoSpans(nodes: SceneNode[]): SceneNode[][] {
   return spans;
 }
 
-/** A node's place in the mask-span structure (layer-list-span-indent.md). */
-export type SpanRole = 'head' | 'member' | 'none';
-
-/**
- * Per-node span role, index-aligned with `nodes` (layer-panel order, top
- * first). Derived from `splitIntoSpans`, so the panel and the compositor share
- * one walk. A mask-terminated span's closing mask node is its `head`, the
- * nodes below it (in its span) are `member`s; nodes above every mask form the
- * trailing non-mask-terminated span and are `none`. Positional only —
- * visibility is deliberately ignored.
- */
-export function spanRoles(nodes: SceneNode[]): SpanRole[] {
-  const roles = new Map<SceneNode, SpanRole>();
-  for (const span of splitIntoSpans(nodes)) {
-    const last = span[span.length - 1];
-    if (last?.output !== 'mask') {
-      for (const node of span) roles.set(node, 'none');
-      continue;
-    }
-    for (const node of span) roles.set(node, node === last ? 'head' : 'member');
-  }
-  return nodes.map((node) => roles.get(node) ?? 'none');
-}
-
 /**
  * Draws `best`'s bitmap where it sits in `node`'s own space (layer-overflow.md): at the raster
  * rect it was cooked over, scaled by the composite level's factor `f`. Called inside the node's
@@ -245,21 +211,6 @@ function drawAtRect(
   const f = resolutionFactorFor(level);
   const r = best.rect ?? logicalFrameFor(node, documentSize);
   ctx.drawImage(best.bitmap, r.x * f, r.y * f, r.w * f, r.h * f);
-}
-
-/** Destination draw size for a node at `level`: its own `sourceSize`, scaled by the level's factor. */
-export function destSizeFor(
-  node: SceneNode,
-  level: Resolution,
-  documentSize: [number, number],
-): [number, number] {
-  const factor = resolutionFactorFor(level);
-  // A vector or text node's logical frame is documentSize (no sourceSize of its own): it is the
-  // pivot, and its bitmap may reach past it (the raster rect, layer-overflow.md, drawn by
-  // `drawAtRect`). Mesh/splat nodes will get their own source-size concept in Milestone B.
-  // Only PixelNode carries sourceSize today.
-  const [srcW, srcH] = isPixelNode(node) ? node.sourceSize : documentSize;
-  return [srcW * factor, srcH * factor];
 }
 
 /**

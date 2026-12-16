@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { ensureBuffer } from './bufferGeometry';
 
 /**
  * The picture the viewport shows: the last `frame` Rust composited (Epic 29 story 6), held as an
@@ -29,11 +30,7 @@ export function getFrameBuffer(): OffscreenCanvas | null {
  * the checkerboard is the viewport's). The buffer is made again when the frame's size differs.
  */
 export function drawFrame(bitmap: ImageBitmap): void {
-  // Not `paintScene`'s `ensureBuffer`: that module reaches the Canvas 2D compositor, which
-  // reaches `app/cookFeed.ts`, which imports this file (a cycle).
-  if (!buffer || buffer.width !== bitmap.width || buffer.height !== bitmap.height) {
-    buffer = new OffscreenCanvas(bitmap.width, bitmap.height);
-  }
+  buffer = ensureBuffer(buffer, bitmap.width, bitmap.height);
   const ctx = buffer.getContext('2d');
   if (!ctx) return;
   ctx.clearRect(0, 0, buffer.width, buffer.height);

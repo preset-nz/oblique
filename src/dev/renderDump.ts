@@ -47,7 +47,8 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { pauseCookFeed } from '@/app/cookFeed';
-import { computeBufferSize, ensureBuffer, recompositeBuffer } from '@/canvas/paintScene';
+import { computeBufferSize, ensureBuffer } from '@/canvas/bufferGeometry';
+import { recompositeBuffer } from '@/canvas/paintScene';
 import { pickBestAvailable, staleLookupFor } from '@/compositor/composite';
 import {
   type CookDeps,
