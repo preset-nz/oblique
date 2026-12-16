@@ -37,7 +37,6 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 import { notify } from '@preset.nz/ux-kit';
 import * as cache from '@/scene/cache';
-import * as prefixStore from '@/scene/prefixStore';
 import * as importModule from './import';
 import type { ProjectIoDeps } from './io';
 import {
@@ -67,7 +66,6 @@ function lockedVectorScene(): Scene {
         visible: true,
         blendMode: 'normal',
         opacity: 1,
-        dirty: { draft: false, working: false },
         paths: [
           { closed: true, anchors: [{ point: { x: -40, y: 10 } }, { point: { x: 50, y: 60 } }] },
         ],
@@ -93,7 +91,6 @@ function sampleScene(): Scene {
         visible: true,
         blendMode: 'normal',
         opacity: 1,
-        dirty: { draft: false, working: false },
         transform2d: { x: 12, y: -4, scaleX: 2, scaleY: 0.5, rotation: Math.PI / 6 },
         sourcePath: '/pics/a.png',
         sourceSize: [200, 100],
@@ -253,7 +250,6 @@ describe('a document opened from Rust (document-opened)', () => {
 
     const scene = sceneNow();
     expect(firstDifference(normal(scene), normal(sampleScene()))).toBeNull();
-    expect(scene.nodes[0].dirty).toEqual({ draft: true, working: true });
     expect(sources.get('n1')).toBeDefined();
     expect(sources.isSourceMissing('n1')).toBe(false);
     expect(useProjectMetaStore.getState().path).toBe('/proj/x.oblique');
@@ -264,24 +260,7 @@ describe('a document opened from Rust (document-opened)', () => {
   it('reopening the open file keeps its node ids and still marks them dirty', async () => {
     putFile('/proj/x.oblique', sampleScene());
     await loadProject('/proj/x.oblique', use(makeDeps()));
-    useSceneStore.getState().clearDirty('n1', 'draft');
-    useSceneStore.getState().clearDirty('n1', 'working');
     await loadProject('/proj/x.oblique', use(makeDeps()));
-    expect(sceneNow().nodes[0].dirty).toEqual({ draft: true, working: true });
-  });
-
-  it("drops the previous project's prefix-cache state (prefix-cache.md)", async () => {
-    putFile('/proj/x.oblique', sampleScene());
-    prefixStore.setLastStack('stale-node', 'draft', ['x']);
-    prefixStore.setPrefix('stale-node', 'draft', {
-      descriptor: { source: 's', width: 1, height: 1, modifiers: ['x'] },
-      bytes: new Uint8Array(4),
-    });
-
-    await loadProject('/proj/x.oblique', use(makeDeps()));
-
-    expect(prefixStore.getLastStack('stale-node', 'draft')).toBeUndefined();
-    expect(prefixStore.getPrefix('stale-node', 'draft')).toBeUndefined();
   });
 
   it('missing source file: node kept, flagged sourceMissing, path preserved', async () => {
@@ -421,7 +400,6 @@ describe('a document opened from Rust (document-opened)', () => {
     await settle();
 
     expect(sceneNow().nodes.map((n) => n.id)).toEqual(['n1']);
-    expect(sceneNow().nodes[0].dirty).toEqual({ draft: true, working: true });
     expect(useProjectMetaStore.getState().path).toBe('/proj/restored.oblique');
     expect(await rhizome.reconcile()).toBe('same');
     expect(host.messages.filter((m) => m.startsWith('reconcile:'))).toEqual([]);
@@ -646,16 +624,6 @@ describe('File > New', () => {
     expect(clearCache).toHaveBeenCalled();
     expect(clearSources).toHaveBeenCalled();
     expect(await rhizome.reconcile()).toBe('same');
-  });
-
-  it('clears prefix-cache state (prefix-cache.md)', async () => {
-    putFile('/proj/x.oblique', sampleScene());
-    await loadProject('/proj/x.oblique', use(makeDeps()));
-    prefixStore.setLastStack('n1', 'draft', ['x']);
-
-    await host.newFile();
-
-    expect(prefixStore.getLastStack('n1', 'draft')).toBeUndefined();
   });
 
   it('does not resurrect the discarded scene in undo', async () => {

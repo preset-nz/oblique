@@ -24,7 +24,6 @@ const node = (overrides: Partial<TextNode> = {}): TextNode => ({
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: { draft: false, working: false },
   content: 'HI',
   font,
   fontSize: 100,

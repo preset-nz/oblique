@@ -92,7 +92,6 @@ describe('editingDeltaFor', () => {
             visible: true,
             blendMode: 'normal',
             opacity: 1,
-            dirty: { draft: false, working: false },
             sourcePath: '/x.png',
             sourceSize: [100, 80],
             transform2d: c.transform2d,

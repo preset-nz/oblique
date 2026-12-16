@@ -404,17 +404,12 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     unlockNode: stateNow().unlockNode,
   };
 
-  const withoutDirty = (node: SceneNode) => {
-    const { dirty: _dirty, ...rest } = node;
-    return rest;
-  };
-
   /** Local first: the original adds the layer (and picks its id); the command follows. */
   function addLocal<A extends unknown[]>(add: (...a: A) => string): (...a: A) => string {
     return (...args) => {
       const id = add(...args);
       const node = nodeOf(id);
-      if (node) sendLocal(id, 'layer.add', { node: withoutDirty(node) });
+      if (node) sendLocal(id, 'layer.add', { node });
       return id;
     };
   }

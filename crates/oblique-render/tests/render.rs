@@ -480,6 +480,57 @@ fn a_locked_node_draws_its_baked_cook_at_the_working_level() {
 }
 
 #[test]
+fn a_locked_node_with_no_baked_cook_yet_falls_back_to_what_is_cooked() {
+    // the bake is not rehydrated: the cascade walks down from baked to the working cook
+    let Some(mut r) = common::renderer() else {
+        return;
+    };
+    let mut p = plan([8.0, 8.0], vec![]);
+    let mut l = Layers::new();
+    let mut n = node("a");
+    n.source_size = Some([8.0, 8.0]);
+    n.locked = true;
+    p.nodes.push(n);
+    l.put("a", Level::Working, solid(4, 4, [0, 255, 0, 255]), None);
+    let img = r.composite(&p, &l, Level::Working).unwrap();
+    assert_eq!((img.width, img.height), (4, 4));
+    expect(&img, 0, 0, [0, 255, 0, 255], 0);
+    expect(&img, 3, 3, [0, 255, 0, 255], 0);
+}
+
+#[test]
+fn a_masks_raster_rect_is_where_it_clips() {
+    // a text or vector mask reaches past the page: the clip is its bitmap at its own rect
+    let Some(mut r) = common::renderer() else {
+        return;
+    };
+    let mut p = plan([8.0, 4.0], vec![]);
+    let mut l = Layers::new();
+    add(&mut l, &mut p, "red", 8, 4, [255, 0, 0, 255]);
+    let mut m = node("mask");
+    m.kind = NodeKind::Text;
+    m.output = Output::Mask;
+    p.nodes.push(m);
+    l.put(
+        "mask",
+        Level::Baked,
+        solid(8, 4, [0, 0, 0, 255]),
+        Some(Rect {
+            x: -4.0,
+            y: 0.0,
+            w: 8.0,
+            h: 4.0,
+        }),
+    );
+    let img = r.composite(&p, &l, Level::Baked).unwrap();
+    // the mask covers x in [-4, 4): the span shows there and is clipped away from the rest
+    expect(&img, 0, 0, [255, 0, 0, 255], 0);
+    expect(&img, 3, 3, [255, 0, 0, 255], 0);
+    expect(&img, 4, 0, [0, 0, 0, 0], 0);
+    expect(&img, 7, 3, [0, 0, 0, 0], 0);
+}
+
+#[test]
 fn an_image_background_draws_at_its_own_size_from_the_top_left_once_decoded() {
     let Some(mut r) = common::renderer() else {
         return;

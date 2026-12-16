@@ -246,7 +246,6 @@ describe('the Layer menu with saved selections in the stack (selections-panel.md
       visible: true,
       blendMode: 'normal',
       opacity: 1,
-      dirty: { draft: false, working: false },
       paths: [],
       fillRule: 'nonzero',
       ...(id.startsWith('sel') ? { role: 'selection' as const } : {}),

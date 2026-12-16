@@ -1,6 +1,4 @@
 import { create } from 'zustand';
-import { useSceneStore } from '@/scene/store';
-import { isTextNode } from '@/scene/types';
 import { listFonts } from './fontsIpc';
 import type { FontFace } from './types';
 
@@ -89,14 +87,6 @@ async function loadOnce(): Promise<void> {
       families,
       pickerFamilies: pickerFamiliesOf(families),
     });
-    // Text geometry may now resolve to a different face (missing-fonts.md).
-    // The geometry cache keys on the spec's effective PostScript name, so
-    // dirtying is enough: no flush. Draft-dirty also dirties working, and
-    // dirty-only scene changes never reach history.
-    const { scene, markDirty } = useSceneStore.getState();
-    for (const node of scene.nodes) {
-      if (isTextNode(node)) markDirty(node.id, 'draft');
-    }
   } catch (err) {
     // No toast: text still renders by PostScript name; only the pickers and the
     // missing-font detection degrade.

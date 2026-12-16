@@ -9,7 +9,7 @@ import {
   selectionLabel,
   useMarqueeStateStore,
 } from './marquee';
-import { driverRefusal, followRefusal, hasDocumentPinnedMask, pixelDriversOf } from './maskInputs';
+import { driverRefusal, followRefusal } from './maskInputs';
 import {
   type BlendMode,
   IDENTITY_TRANSFORM_2D,
@@ -45,10 +45,6 @@ function makeEmptyScene(): Scene {
     resolution: 'working',
     documentSize: [0, 0],
   };
-}
-
-function dirtyBoth(): SceneNode['dirty'] {
-  return { draft: true, working: true };
 }
 
 /**
@@ -135,8 +131,7 @@ interface SceneState {
 
   /**
    * Insert a new text node at the top of the stack (index 0), the same as
-   * `addVectorNode`. Defaults per text-node-model.md; dirtied on creation so the
-   * scheduler cooks its first raster.
+   * `addVectorNode`. Defaults per text-node-model.md.
    */
   addTextNode: (
     partial: Pick<TextNode, 'content' | 'font' | 'position'> & Partial<TextNode>,
@@ -158,7 +153,7 @@ interface SceneState {
    * 'nonzero'`. The new node has a NEW id; `output`, `modifiers` (same ids, so
    * their `maskId`s stay valid), `visible`, `blendMode`, `opacity`, `label` and
    * `transform2d` carry over. Every `maskRefs` entry pointing at the text is
-   * repointed to the new id and its consumers are dirtied. One `set()`, so
+   * repointed to the new id. One `set()`, so
    * history records one step. Returns the new id, or `null` (state untouched)
    * for a missing, non-text or locked node.
    */
@@ -170,25 +165,15 @@ interface SceneState {
    * handle, cycle an anchor's mode, insert an anchor on a segment, delete an
    * anchor. Each completes in a single call on pointerup/click (never
    * per-pointermove), so the always-on history subscription captures one
-   * undo step per edit with no `beginTransaction` needed. Dirties the node
-   * (raster changes -> recook, dirty rule 1). No-op on a non-vector node id.
-   *
-   * Cross-node dirty (vector-modifier-masks.md, the epic's first case of
-   * editing node A recooking node B): any OTHER node carrying a modifier
-   * whose `maskId` resolves to a `maskRefs` entry pointing at this vector
-   * node is dirtied too — its own paths/params didn't change, but the
-   * rasterised mask plane it cooks with did.
+   * undo step per edit with no `beginTransaction` needed. No-op on a non-vector
+   * node id. Rust's cook loop sees what a mask over this shape needs.
    */
   setVectorPaths: (nodeId: string, paths: VectorPath[]) => void;
 
   /**
    * Sets a vector node's `fillRule` (vectors-tab.md's node-level control).
-   * Same dirty posture as `setVectorPaths` — the fill rule changes how
-   * overlapping/self-intersecting paths rasterise, so it's a raster change
-   * (dirty rule 1), not a compositing-only toggle like `output`. Shares the
-   * cross-node maskRef dirty with `setVectorPaths` (`dirtyMaskRefConsumers`)
-   * — any modifier whose live vector mask resolves to this node also
-   * recooks. No-op on a non-vector node id.
+   * The fill rule changes how overlapping/self-intersecting paths rasterise.
+   * No-op on a non-vector node id.
    */
   setVectorFillRule: (nodeId: string, fillRule: VectorNode['fillRule']) => void;
 
@@ -196,11 +181,9 @@ interface SceneState {
    * Bakes the node full-res once and freezes it (lock-state-machine.md): one
    * undoable scene change (`state: 'locked'`), committed only after
    * `cookFullRes` resolves. `cookFullRes` is caller-injected rather than
-   * imported here — `cookNodeFullRes` lives in `src/cook/`, and `scene/` must
-   * never import `cook/` (architecture's "scene is the bottom" rule; `cook/`
-   * already imports this store, so the reverse import would be circular).
-   * A production caller (a future UI trigger) wires the real
-   * `cookNodeFullRes` in. While the cook is in flight the node id sits in
+   * imported here, so `scene/` never imports `app/` (architecture's "scene is the
+   * bottom" rule); the layer list passes `cookLayerFull`, which asks Rust's
+   * cook loop for the bake. While the cook is in flight the node id sits in
    * `bakingNodeIds`; a second call on the same (or already-locked) node
    * no-ops. On failure the promise rejects, the node stays `active`, and
    * `bakingNodeIds` is cleared regardless — the caller surfaces the error
@@ -213,8 +196,7 @@ interface SceneState {
 
   /**
    * Unlocks a node (lock-state-machine.md): `state: 'active'`, the baked
-   * cache slot dropped, both dirty flags set so the normal draft/working
-   * cook resumes. Synchronous, undoable like any other mutation. No-op on an
+   * cache slot dropped. Synchronous, undoable like any other mutation. No-op on an
    * already-active (or missing) node id.
    */
   unlockNode: (nodeId: string) => void;
@@ -256,8 +238,8 @@ interface SceneState {
 
   /**
    * Sets `scene.documentSize`. Compositing-only for pixel layers (rule 4). A text or vector
-   * layer's raster rect starts from the page (layer-overflow.md), so a real size change marks
-   * each unlocked one dirty and it redraws over a rect that holds the new page; a locked one
+   * layer's raster rect starts from the page (layer-overflow.md), so a real size change redraws
+   * each unlocked one over a rect that holds the new page (Rust's cook); a locked one
    * keeps its bake, drawn at the rect it was baked over. Keeping a rotated or scaled one in place
    * is the transform's job, done in the same undo step where the size lands (Rust's
    * `document.set_size`).
@@ -366,8 +348,7 @@ interface SceneState {
    * "Follows layer" (mask-follows-node.md): switches a modifier's mask ref
    * between `'node'` (snapshots the consumer's CURRENT transform2d into
    * `attachTransform`) and `'document'` (clears both fields). One `set`, so one
-   * history step, and the consumer is dirtied once. No-op (nothing dirtied)
-   * when the modifier has no resolvable mask, the ref is already in `space`,
+   * history step. No-op when the modifier has no resolvable mask, the ref is already in `space`,
    * or the consumer is locked.
    */
   setMaskSpace: (nodeId: string, modId: string, space: 'document' | 'node') => void;
@@ -408,9 +389,6 @@ interface SceneState {
    */
   saveMarqueeAsSelection: (marquee: MarqueeShape) => string | undefined;
 
-  markDirty: (nodeId: string, level: 'draft' | 'working') => void;
-  clearDirty: (nodeId: string, level: 'draft' | 'working') => void;
-
   loadScene: (scene: Scene) => void;
 
   /** Replaces the scene with a fresh empty one (roadmap "New" command). */
@@ -431,31 +409,6 @@ function updateNode(nodes: SceneNode[], id: string, fn: (node: SceneNode) => Sce
  */
 function isLocked(nodes: SceneNode[], id: string): boolean {
   return nodes.find((n) => n.id === id)?.state === 'locked';
-}
-
-/**
- * Cross-node dirty (vector-modifier-masks.md, shared by `setVectorPaths` and
- * `setVectorFillRule`): any OTHER node carrying a modifier whose `maskId`
- * resolves to a `maskRefs` entry pointing at `vectorNodeId` is dirtied too —
- * its own paths/params didn't change, but the rasterised mask plane it cooks
- * with did.
- */
-function dirtyMaskRefConsumers(
-  nodes: SceneNode[],
-  maskRefs: Scene['maskRefs'],
-  vectorNodeId: string,
-): SceneNode[] {
-  const affectedRefIds = new Set(
-    Object.values(maskRefs ?? {})
-      .filter((ref) => ref.nodeId === vectorNodeId)
-      .map((ref) => ref.id),
-  );
-  if (affectedRefIds.size === 0) return nodes;
-  return nodes.map((n) => {
-    if (n.id === vectorNodeId) return n;
-    const referencesEditedNode = n.modifiers.some((m) => m.maskId && affectedRefIds.has(m.maskId));
-    return referencesEditedNode ? { ...n, dirty: dirtyBoth() } : n;
-  });
 }
 
 /**
@@ -515,10 +468,9 @@ function pruneMaskState(
       }
       return next;
     });
-    // A modifier that lost its mask cooks unmasked from now on: dirty, so the masked cache
-    // doesn't keep painting (a locked consumer keeps its bake and its clean flags).
+    // A modifier that lost its mask cooks unmasked from now on.
     if (!changed) return n;
-    return n.state === 'locked' ? { ...n, modifiers } : { ...n, modifiers, dirty: dirtyBoth() };
+    return { ...n, modifiers };
   });
 
   return { nodes: clearedNodes, maskRefs: prunedRefs };
@@ -583,7 +535,6 @@ function copyNode(
     modifiers,
     // in place, on top of the original (triage 14): the original's own placement, as a fresh object
     transform2d: { ...base },
-    dirty: dirtyBoth(),
   };
   if (isVectorNode(original)) {
     (node as VectorNode).paths = original.paths.map(copyPath);
@@ -607,107 +558,20 @@ function copyNode(
 }
 
 /**
- * Live drivers (layer-as-driver.md): a layer whose cook reads a pixel driver's raster is dirty
- * at every level its driver is, through chains of drivers too. Applied to every scene the store
- * writes (the `set` below), so no action has to remember it: an edit to the driver's own stack,
- * a replaced source, an unlock, an undo landing on it, all dirty its consumers in the same
- * mutation. The reverse never happens: nothing here reads a consumer to dirty a driver.
- *
- * A consumer's flag clearing while its driver is still dirty is raised again at once: its
- * cook read a raster that is about to change. Locked consumers are left alone (their bake
- * stands, dirty rule for locks). Returns `scene` itself when nothing changes.
- */
-export function withDriverDirty(scene: Scene): Scene {
-  const refs = scene.maskRefs ?? {};
-  const anyDriver =
-    Object.values(refs).some(isPixelMaskRef) ||
-    scene.nodes.some((n) => n.modifiers.some((m) => m.driver));
-  if (!anyDriver) return scene;
-  const getRef = (id: string) => refs[id];
-  const dirty = new Map(scene.nodes.map((n) => [n.id, n.dirty]));
-  let changed = false;
-  // A fixed point over the chains; each pass can only raise flags, so it ends within as many
-  // passes as there are layers.
-  for (let pass = 0; pass <= scene.nodes.length; pass++) {
-    let raised = false;
-    for (const n of scene.nodes) {
-      if (n.state === 'locked') continue;
-      const own = dirty.get(n.id) as SceneNode['dirty'];
-      let { draft, working } = own;
-      for (const driverId of pixelDriversOf(n, getRef)) {
-        const d = dirty.get(driverId);
-        if (d?.draft) draft = true;
-        if (d?.working) working = true;
-      }
-      if (draft !== own.draft || working !== own.working) {
-        dirty.set(n.id, { draft, working });
-        raised = true;
-        changed = true;
-      }
-    }
-    if (!raised) break;
-  }
-  if (!changed) return scene;
-  return {
-    ...scene,
-    nodes: scene.nodes.map((n) => {
-      const d = dirty.get(n.id) as SceneNode['dirty'];
-      return d === n.dirty ? n : { ...n, dirty: d };
-    }),
-  };
-}
-
-/**
- * `scene.nodes` with `id` placed at `transform2d`. Compositing-only — no dirty flag per dirty
- * rule 4 (see Transform2D's doc comment in scene/types.ts) — with TWO narrow, deliberate
- * exceptions for vector masks (VectorMaskRef's doc comment): (a) the moved node carries a
- * DOCUMENT-pinned mask — it must re-rasterise in its new frame (node-pinned masks,
- * mask-follows-node.md, read their own attachTransform and travel with the pixels: no recook),
- * unless it is locked (a locked node never carries a dirty flag); (b) the moved node IS a vector
- * node some maskRefs entry points at, or a pixel driver — every consumer's mask must
- * re-rasterise at the shape's new composited position (same cross-node dirty as
- * setVectorPaths). Shared by `setNodeTransform` and a resize's `keepLockedInPlace`.
+ * `scene.nodes` with `id` placed at `transform2d`. Compositing-only (see Transform2D's doc
+ * comment in scene/types.ts); Rust's preview re-rasterises a mask that follows the move.
+ * Shared by `setNodeTransform` and a resize's `keepLockedInPlace`.
  */
 function placeNode(scene: Scene, id: string, transform2d: Transform2D): SceneNode[] {
-  const maskRefs = scene.maskRefs ?? {};
-  const refsAtMovedNode = new Set(
-    Object.values(maskRefs)
-      .filter((ref) => ref.nodeId === id)
-      .map((ref) => ref.id),
-  );
-  return scene.nodes.map((n) => {
-    if (n.id === id) {
-      const hasDocPinnedMask = hasDocumentPinnedMask(n.modifiers, (mid) => maskRefs[mid]);
-      return hasDocPinnedMask && n.state !== 'locked'
-        ? { ...n, transform2d, dirty: dirtyBoth() }
-        : { ...n, transform2d };
-    }
-    const consumesMovedShape = n.modifiers.some(
-      (m) => (m.maskId && refsAtMovedNode.has(m.maskId)) || m.driver?.nodeId === id,
-    );
-    return consumesMovedShape ? { ...n, dirty: dirtyBoth() } : n;
-  });
+  return scene.nodes.map((n) => (n.id === id ? { ...n, transform2d } : n));
 }
-
-type SetScene = (
-  partial:
-    | SceneState
-    | Partial<SceneState>
-    | ((state: SceneState) => SceneState | Partial<SceneState>),
-) => void;
 
 // Typed outright: `applyMarqueeAsVectorMask` reaches the store's own initial actions through it,
 // and an inferred type would depend on itself.
 type SceneStore = UseBoundStore<StoreApi<SceneState>>;
 
 export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
-  // Every scene the store writes passes through `withDriverDirty` (layer-as-driver.md).
-  const set: SetScene = (partial) =>
-    rawSet((state) => {
-      const next = typeof partial === 'function' ? partial(state) : partial;
-      if (next.scene === undefined || next.scene === state.scene) return next;
-      return { ...next, scene: withDriverDirty(next.scene) };
-    });
+  const set = rawSet;
   return {
     scene: makeEmptyScene(),
     bakingNodeIds: new Set<string>(),
@@ -748,7 +612,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
               ...n,
               state: 'active',
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -769,7 +632,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         visible: partial.visible ?? true,
         blendMode: partial.blendMode ?? 'normal',
         opacity: partial.opacity ?? 1,
-        dirty: dirtyBoth(),
         sourcePath: partial.sourcePath,
         sourceSize: partial.sourceSize,
       };
@@ -790,7 +652,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         visible: true,
         blendMode: 'normal',
         opacity: 1,
-        dirty: dirtyBoth(),
         sourcePath: '',
         sourceSize: [...get().scene.documentSize],
         generator: { id: crypto.randomUUID(), op, params: { ...params } },
@@ -813,7 +674,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
                 ...(n as PixelNode).generator,
                 params: { ...(n as PixelNode).generator?.params, [key]: value },
               },
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -834,7 +694,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         visible: partial.visible ?? true,
         blendMode: partial.blendMode ?? 'normal',
         opacity: partial.opacity ?? 1,
-        dirty: dirtyBoth(),
         paths: partial.paths,
         fillRule: partial.fillRule,
         ...(partial.role ? { role: partial.role } : {}),
@@ -857,7 +716,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         visible: partial.visible ?? true,
         blendMode: partial.blendMode ?? 'normal',
         opacity: partial.opacity ?? 1,
-        dirty: dirtyBoth(),
         content: partial.content,
         font: partial.font,
         fontSize: partial.fontSize ?? 72,
@@ -892,13 +750,11 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           patch.content !== undefined && text.label === textLabel(text.content)
             ? textLabel(patch.content)
             : text.label;
-        const withOwnDirty = updateNode(s.scene.nodes, nodeId, (n) => ({
+        const nodes = updateNode(s.scene.nodes, nodeId, (n) => ({
           ...(n as TextNode),
           ...Object.fromEntries(entries),
           label,
-          dirty: dirtyBoth(),
         }));
-        const nodes = dirtyMaskRefConsumers(withOwnDirty, s.scene.maskRefs, nodeId);
 
         return { scene: { ...s.scene, nodes } };
       });
@@ -925,7 +781,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           blendMode: text.blendMode,
           opacity: text.opacity,
           ...(text.transform2d ? { transform2d: text.transform2d } : {}),
-          dirty: dirtyBoth(),
           paths,
           fillRule: 'nonzero',
         };
@@ -940,7 +795,7 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             ]),
           );
         }
-        const nodes = dirtyMaskRefConsumers(replaced, maskRefs, newId);
+        const nodes = replaced;
         return { scene: { ...s.scene, nodes, ...(maskRefs ? { maskRefs } : {}) } };
       });
       return newId;
@@ -952,12 +807,10 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         if (target?.type !== 'vector') return s;
         if (target.state === 'locked') return s; // path edits guarded (lock-state-machine.md)
 
-        const withOwnDirty = updateNode(s.scene.nodes, nodeId, (n) => ({
+        const nodes = updateNode(s.scene.nodes, nodeId, (n) => ({
           ...(n as VectorNode),
           paths,
-          dirty: dirtyBoth(),
         }));
-        const nodes = dirtyMaskRefConsumers(withOwnDirty, s.scene.maskRefs, nodeId);
 
         return { scene: { ...s.scene, nodes } };
       });
@@ -969,12 +822,10 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         if (target?.type !== 'vector') return s;
         if (target.state === 'locked') return s; // guarded (lock-state-machine.md)
 
-        const withOwnDirty = updateNode(s.scene.nodes, nodeId, (n) => ({
+        const nodes = updateNode(s.scene.nodes, nodeId, (n) => ({
           ...(n as VectorNode),
           fillRule,
-          dirty: dirtyBoth(),
         }));
-        const nodes = dirtyMaskRefConsumers(withOwnDirty, s.scene.maskRefs, nodeId);
 
         return { scene: { ...s.scene, nodes } };
       });
@@ -1065,21 +916,12 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       set((s) => {
         const [w, h] = s.scene.documentSize;
         const changed = size[0] !== w || size[1] !== h;
-        // text and vector layers re-cook at the new page; so does a generator layer, whose
-        // `sourceSize` is the page (layer-overflow.md's keep-in-place step is Rust's)
+        // a generator layer's `sourceSize` is the page (layer-overflow.md's keep-in-place step
+        // is Rust's)
         const nodes = changed
-          ? s.scene.nodes.map((n) => {
-              if (isGeneratorNode(n)) {
-                const sourceSize: [number, number] = [size[0], size[1]];
-                // a locked layer's bake stands, so it isn't dirtied, but Rust moved its size too
-                return n.state !== 'locked'
-                  ? { ...n, sourceSize, dirty: dirtyBoth() }
-                  : { ...n, sourceSize };
-              }
-              return (n.type === 'text' || n.type === 'vector') && n.state !== 'locked'
-                ? { ...n, dirty: dirtyBoth() }
-                : n;
-            })
+          ? s.scene.nodes.map((n) =>
+              isGeneratorNode(n) ? { ...n, sourceSize: [size[0], size[1]] as [number, number] } : n,
+            )
           : s.scene.nodes;
         return { scene: { ...s.scene, documentSize: size, nodes } };
       });
@@ -1118,7 +960,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
               sourcePath,
               ...(sourceSize ? { sourceSize } : {}),
               ...(decided?.transform2d ? { transform2d: decided.transform2d } : {}),
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -1144,7 +985,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
               ...n,
               modifiers: [...n.modifiers, modifier],
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -1158,7 +998,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
         const nodes = updateNode(s.scene.nodes, nodeId, (n) => ({
           ...n,
           modifiers: n.modifiers.filter((m) => m.id !== modId),
-          dirty: dirtyBoth(),
         }));
         const pruned = pruneMaskState(nodes, s.scene.maskRefs);
         return {
@@ -1181,7 +1020,7 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
               if (fromIndex === -1) return n;
               const [modifier] = modifiers.splice(fromIndex, 1);
               modifiers.splice(toIndex, 0, modifier);
-              return { ...n, modifiers, dirty: dirtyBoth() };
+              return { ...n, modifiers };
             }),
           },
         };
@@ -1199,7 +1038,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
               modifiers: n.modifiers.map((m) =>
                 m.id === modId ? { ...m, params: { ...m.params, [key]: value } } : m,
               ),
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -1216,7 +1054,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
               ...n,
               modifiers: n.modifiers.map((m) => (m.id === modId ? { ...m, enabled } : m)),
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -1250,7 +1087,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
               ...n,
               modifiers: n.modifiers.map((m) => (m.id === modId ? { ...m, maskId } : m)),
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -1288,7 +1124,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
             ...n,
             modifiers: n.modifiers.map((m) => (m.id === modId ? { ...m, maskId } : m)),
-            dirty: dirtyBoth(),
           })),
         },
       }));
@@ -1305,7 +1140,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             const { maskId: _dropped, ...rest } = m;
             return rest;
           }),
-          dirty: dirtyBoth(),
         }));
         const pruned = pruneMaskState(nodes, s.scene.maskRefs);
         return {
@@ -1340,7 +1174,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
             ...n,
             modifiers: n.modifiers.map((m) => (m.id === modId ? { ...m, driver: next } : m)),
-            dirty: dirtyBoth(),
           })),
         },
       }));
@@ -1364,7 +1197,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
                 const { driver: _dropped, ...rest } = m;
                 return rest;
               }),
-              dirty: dirtyBoth(),
             })),
           },
         };
@@ -1394,7 +1226,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           scene: {
             ...s.scene,
             maskRefs: { ...s.scene.maskRefs, [maskId]: next },
-            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({ ...n, dirty: dirtyBoth() })),
           },
         };
       });
@@ -1473,36 +1304,8 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       });
     },
 
-    markDirty: (nodeId, level) => {
-      set((s) => ({
-        scene: {
-          ...s.scene,
-          nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
-            ...n,
-            // Rule 1: dirtying draft also dirties working.
-            // Rule 2: dirtying working touches only working.
-            dirty:
-              level === 'draft' ? { draft: true, working: true } : { ...n.dirty, working: true },
-          })),
-        },
-      }));
-    },
-
-    clearDirty: (nodeId, level) => {
-      set((s) => ({
-        scene: {
-          ...s.scene,
-          nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
-            ...n,
-            dirty: { ...n.dirty, [level]: false },
-          })),
-        },
-      }));
-    },
-
     loadScene: (scene) => {
-      // Verbatim — no dirty rewrite. Recook-on-load is the persistence
-      // story's job (deferred: project-persistence.md).
+      // Verbatim.
       set({ scene });
       // A marquee is transient editing state over the OLD scene; carrying it
       // across a whole-scene swap leaves a selection floating over nothing

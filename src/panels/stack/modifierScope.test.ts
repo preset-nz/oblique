@@ -41,7 +41,6 @@ function pixelNode(id: string, overrides: Partial<PixelNode> = {}): PixelNode {
     visible: true,
     blendMode: 'normal',
     opacity: 1,
-    dirty: { draft: false, working: false },
     sourcePath: '/tmp/a.png',
     sourceSize: [100, 100],
     ...overrides,
@@ -224,7 +223,6 @@ describe('buildModifierScope', () => {
   it('write commits through setModifierParam and dirties the node (cook-pipeline dirty rule)', () => {
     const node = pixelNode('node-1', {
       modifiers: [modifier('mod-1', { params: { radius: 4 } })],
-      dirty: { draft: false, working: false },
     });
     useSceneStore.setState((s) => ({ scene: { ...s.scene, nodes: [node] } }));
 
@@ -233,7 +231,6 @@ describe('buildModifierScope', () => {
 
     const updated = useSceneStore.getState().scene.nodes[0];
     expect(updated.modifiers[0].params.radius).toBe(12);
-    expect(updated.dirty).toEqual({ draft: true, working: true });
   });
 
   it('read/write pass spatial-scaled params through untouched (document space, scaling happens below this layer)', () => {

@@ -10,8 +10,7 @@ import { isPixelNode } from '@/scene/types';
  * doesn't contain. Sibling to `deleteNode.ts`.
  *
  * Ordering matters: a pixel node's source is decoded BEFORE the store is
- * touched, so no dirty node ever exists without a source for the scheduler to
- * cook into. The bitmap is re-decoded, never shared with the original —
+ * touched, so no node ever exists without a source for Rust's cook to read. The bitmap is re-decoded, never shared with the original —
  * `sources.set`/`remove` close what they evict, so a shared `ImageBitmap`
  * would be closed under the survivor on the first delete.
  *

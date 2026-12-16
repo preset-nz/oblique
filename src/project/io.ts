@@ -9,7 +9,6 @@ import * as backgroundSource from '@/scene/backgroundSource';
 import type { PlacedBitmap } from '@/scene/cache';
 import * as cache from '@/scene/cache';
 import { clearAllHistograms } from '@/scene/histograms';
-import * as prefixStore from '@/scene/prefixStore';
 import { logicalFrameFor, type RasterRect, sameRect } from '@/scene/rasterRect';
 import { type ReplaceSourceResult, replacePixelSource } from '@/scene/replaceSource';
 import * as sources from '@/scene/sources';
@@ -245,9 +244,6 @@ export async function recheckRelativeSources(
       // owns the rule). A real undo step, and the document is unsaved straight after the save
       // that caused it (Epic 21 story 2, decided 1).
       store.setPixelSource(node.id, node.sourcePath, [load.bitmap.width, load.bitmap.height]);
-    } else {
-      // The missing flag alone doesn't repaint the canvas; a dirty mark does.
-      store.markDirty(node.id, 'draft');
     }
   }
   if (scene.background?.type === 'image' && isRelativeSourcePath(scene.background.sourcePath)) {
@@ -262,10 +258,8 @@ export async function recheckRelativeSources(
  * order and no other:
  * 1. clear the caches, so the old project's thumbnails don't leak into this one;
  * 2. `restoreScene` (inside `adopt`), which re-decodes every pixel source;
- * 3. mark every node draft-dirty, because the caches were just cleared and a reopened file keeps
- *    its node ids, which `restoreScene` reads as unchanged;
- * 4. the issues toast, for what the load couldn't take as written;
- * 5. the missing-fonts warning (missing-fonts.md), shown now or as soon as the catalogue is in.
+ * 3. the issues toast, for what the load couldn't take as written;
+ * 4. the missing-fonts warning (missing-fonts.md), shown now or as soon as the catalogue is in.
  *
  * The baked bitmaps are not read here: Rust's cook loop reads `<project>.baked/` itself when it
  * rehydrates a locked layer (`Cooker::read_bake`).
@@ -290,15 +284,10 @@ export function projectDocumentEvents(deps: ProjectIoDeps = tauriProjectIoDeps):
       await adopt(async () => {
         cache.clearAll();
         clearAllHistograms();
-        prefixStore.clearAll();
         sources.clearAll();
         clearPending(); // a new or opened document owns none of the last one's unsaved files
         backgroundSource.clear(); // like sources: a load always re-decodes
       });
-
-      for (const node of useSceneStore.getState().scene.nodes) {
-        useSceneStore.getState().markDirty(node.id, 'draft');
-      }
 
       if (issues.length > 0) {
         notify({

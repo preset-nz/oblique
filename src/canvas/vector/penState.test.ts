@@ -265,7 +265,6 @@ describe('pen state store — appending to a node-pinned mask shape (mask-follow
             visible: true,
             blendMode: 'normal',
             opacity: 1,
-            dirty: { draft: false, working: false },
             sourcePath: '/x.png',
             sourceSize: [100, 100],
           },

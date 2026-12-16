@@ -19,7 +19,6 @@ vi.mock('@preset.nz/ux-kit', () => ({ notify }));
 
 import { useLastCookStore } from '@/app/lastCook';
 import { clearFrame, getFrameBuffer } from '@/canvas/frameBuffer';
-import { staleLookupFor } from '@/compositor/composite';
 import * as cache from '@/scene/cache';
 import { getHistogram, histogramKey } from '@/scene/histograms';
 import { encodeFrame, tryDecodeFrame } from '@/sidecar/frame';
@@ -27,7 +26,6 @@ import {
   cookLayerBitmap,
   cookLayerFull,
   cookLayerPixels,
-  pauseCookFeed,
   putPendingFile,
   receive,
   subscribeCookFeed,
@@ -70,6 +68,8 @@ class FakeCanvas {
 vi.stubGlobal('OffscreenCanvas', FakeCanvas);
 
 const rgba = (w: number, h: number) => new Uint8Array(w * h * 4).map((_, i) => i % 251);
+const thumbFrame = (id: string, w = 2, h = 1) =>
+  encodeFrame({ kind: 'thumb', id, width: w, height: h }, rgba(w, h));
 const layerFrame = (extra: Record<string, unknown>, w = 2, h = 1) =>
   encodeFrame({ kind: 'layer', width: w, height: h, ...extra }, rgba(w, h));
 const asMessage = (bytes: Uint8Array): ArrayBuffer =>
@@ -85,7 +85,6 @@ beforeEach(() => {
   drawn.length = 0;
   clearFrame();
   cache.clearAll();
-  cache.setStale([]);
   useLastCookStore.setState({ last: null });
   notify.mockClear();
 });
@@ -99,56 +98,34 @@ describe('subscribing', () => {
     });
   });
 
-  it('hands what the channel gets to the cache', async () => {
+  it('hands what the channel gets to the thumbnail map', async () => {
     await subscribeCookFeed();
-    tauri.channels.at(-1)?.onmessage(asMessage(layerFrame({ id: 'a', level: 'draft' })));
-    await receive(asMessage(encodeFrame({ kind: 'stale', layers: {} })));
-    expect(cache.get('a', 'draft')).toBeDefined();
+    tauri.channels.at(-1)?.onmessage(asMessage(thumbFrame('a')));
+    await receive(asMessage(encodeFrame({ kind: 'failed', message: 'x' }))); // queued after it
+    expect(cache.getThumb('a')).toBeDefined();
   });
 });
 
-describe('layer frames', () => {
-  it('a placed layer lands in the cache with its rect', async () => {
-    const rect = { x: -4, y: 2, w: 20, h: 10 };
-    await receive(asMessage(layerFrame({ id: 't', level: 'working', rect })));
-    expect(cache.get('t', 'working')).toMatchObject({ width: 2, height: 1 });
-    expect(cache.getRect('t', 'working')).toEqual(rect);
+describe('what comes down the channel', () => {
+  it('a layer frame files nothing: bitmaps beyond the thumbnail are asked for, not pushed', async () => {
+    await receive(asMessage(layerFrame({ id: 'a', level: 'working' })));
+    expect(cache.getThumb('a')).toBeUndefined();
+    expect(getFrameBuffer()).toBeNull();
   });
 
-  it('a pixel layer has no rect', async () => {
-    await receive(asMessage(layerFrame({ id: 'p', level: 'draft' })));
-    expect(cache.get('p', 'draft')).toBeDefined();
-    expect(cache.getRect('p', 'draft')).toBeUndefined();
-  });
-
-  it('holds the bytes the frame carried, straight alpha', async () => {
-    await receive(asMessage(layerFrame({ id: 'p', level: 'draft' })));
-    const bitmap = cache.get('p', 'draft') as unknown as { data: Uint8ClampedArray };
-    expect(Array.from(bitmap.data)).toEqual(Array.from(rgba(2, 1)));
-  });
-
-  it('a rehydrated bake lands at baked', async () => {
-    await receive(asMessage(layerFrame({ id: 'l', level: 'baked' })));
-    expect(cache.get('l', 'baked')).toBeDefined();
-  });
-
-  it('a frame whose payload is not width * height * 4 is dropped, and the next one lands', async () => {
+  it('a thumb whose payload is not width * height * 4 is dropped, and the next one lands', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const bad = encodeFrame(
-      { kind: 'layer', id: 'x', level: 'draft', width: 4, height: 4 },
-      rgba(1, 1),
-    );
+    const bad = encodeFrame({ kind: 'thumb', id: 'x', width: 4, height: 4 }, rgba(1, 1));
     await receive(asMessage(bad));
-    await receive(asMessage(layerFrame({ id: 'y', level: 'draft' })));
-    expect(cache.get('x', 'draft')).toBeUndefined();
-    expect(cache.get('y', 'draft')).toBeDefined();
+    await receive(asMessage(thumbFrame('y')));
+    expect(cache.getThumb('x')).toBeUndefined();
+    expect(cache.getThumb('y')).toBeDefined();
     spy.mockRestore();
   });
 
-  it('a stale that follows a layer is applied after the layer', async () => {
-    void receive(asMessage(layerFrame({ id: 'a', level: 'draft' })));
-    void receive(asMessage(encodeFrame({ kind: 'stale', layers: { a: ['working'] } })));
-    await receive(
+  it('messages are applied in the order they arrived', async () => {
+    void receive(asMessage(thumbFrame('a')));
+    void receive(
       asMessage(
         encodeFrame({
           kind: 'lastCook',
@@ -161,8 +138,10 @@ describe('layer frames', () => {
         }),
       ),
     );
-    expect(cache.get('a', 'draft')).toBeDefined();
-    expect(cache.isStale('a', 'working')).toBe(true);
+    await receive(asMessage(thumbFrame('b')));
+    expect(cache.getThumb('a')).toBeDefined();
+    expect(useLastCookStore.getState().last?.nodeLabel).toBe('x');
+    expect(cache.getThumbSeq('b') ?? 0).toBeGreaterThan(cache.getThumbSeq('a') ?? 0);
   });
 });
 
@@ -200,10 +179,9 @@ describe('frame messages (Rust composites the picture)', () => {
     expect(drawn.map((d) => d.bitmap.width)).toEqual([4]);
   });
 
-  it('a frame does not touch the layer cache', async () => {
+  it('a frame does not touch the thumbnail map', async () => {
     await receive(frame(2, 1));
     expect(cache.getThumb('a')).toBeUndefined();
-    expect(cache.get('a', 'working')).toBeUndefined();
   });
 
   it('a frame with the wrong payload size is dropped and the next one lands', async () => {
@@ -217,13 +195,12 @@ describe('frame messages (Rust composites the picture)', () => {
 });
 
 describe('thumb messages (the layer list)', () => {
-  it('a thumb lands in the thumbnail map by layer id and not in the layer cache', async () => {
+  it('a thumb lands in the thumbnail map by layer id', async () => {
     await receive(
       asMessage(encodeFrame({ kind: 'thumb', id: 'a', width: 2, height: 1 }, rgba(2, 1))),
     );
     const thumb = cache.getThumb('a') as unknown as { data: Uint8ClampedArray };
     expect(Array.from(thumb.data)).toEqual(Array.from(rgba(2, 1)));
-    expect(cache.get('a', 'draft')).toBeUndefined();
     expect(cache.getThumbSeq('a')).toBeDefined();
   });
 
@@ -236,29 +213,6 @@ describe('thumb messages (the layer list)', () => {
     expect(cache.getThumbSeq('a')).toBeGreaterThan(first);
     cache.clearNode('a');
     expect(cache.getThumb('a')).toBeUndefined();
-  });
-});
-
-describe('stale frames drive the compositor', () => {
-  it('staleLookupFor reads what Rust said, and never calls baked stale', async () => {
-    await receive(
-      asMessage(
-        encodeFrame({ kind: 'stale', layers: { a: ['draft', 'working'], b: ['working'] } }),
-      ),
-    );
-    const stale = staleLookupFor();
-    expect(stale('a', 'draft')).toBe(true);
-    expect(stale('a', 'working')).toBe(true);
-    expect(stale('b', 'draft')).toBe(false);
-    expect(stale('b', 'working')).toBe(true);
-    expect(stale('a', 'baked')).toBe(false);
-    expect(stale('c', 'working')).toBe(false);
-  });
-
-  it('each stale frame replaces the last', async () => {
-    await receive(asMessage(encodeFrame({ kind: 'stale', layers: { a: ['working'] } })));
-    await receive(asMessage(encodeFrame({ kind: 'stale', layers: {} })));
-    expect(cache.isStale('a', 'working')).toBe(false);
   });
 });
 
@@ -337,10 +291,10 @@ describe('cookLayerFull', () => {
     expect((await cookLayerFull('t')).rect).toEqual(rect);
   });
 
-  it('does not touch the cache: the caller decides where the bitmap goes', async () => {
+  it('does not touch the thumbnail map: the caller decides where the bitmap goes', async () => {
     tauri.invoke.mockResolvedValueOnce(asMessage(layerFrame({ id: 'z', level: 'baked' })));
     await cookLayerFull('z');
-    expect(cache.get('z', 'baked')).toBeUndefined();
+    expect(cache.getThumb('z')).toBeUndefined();
   });
 
   it('rejects with the command words, which name the layer', async () => {
@@ -388,7 +342,7 @@ describe('cookLayerBitmap and cookLayerPixels (what Rust holds, on demand)', () 
   it('does not touch the cache', async () => {
     tauri.invoke.mockResolvedValueOnce(asMessage(layerFrame({ id: 'z', level: 'working' })));
     await cookLayerPixels('z', 'working');
-    expect(cache.get('z', 'working')).toBeUndefined();
+    expect(cache.getThumb('z')).toBeUndefined();
   });
 });
 
@@ -402,13 +356,5 @@ describe('putPendingFile', () => {
     const frame = tryDecodeFrame(body)?.frame;
     expect(frame?.header.path).toBe('pending://depth/x.png');
     expect(Array.from(frame?.payload ?? [])).toEqual(Array.from(png));
-  });
-});
-
-describe('pausing', () => {
-  it('stops filing what Rust sends (the parity dump runs its own cook)', async () => {
-    pauseCookFeed();
-    await receive(asMessage(layerFrame({ id: 'q', level: 'draft' })));
-    expect(cache.get('q', 'draft')).toBeUndefined();
   });
 });

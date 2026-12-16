@@ -164,7 +164,6 @@ export interface SceneNode {
   visible: boolean;
   blendMode: BlendMode;
   opacity: number; // 0-1
-  dirty: { draft: boolean; working: boolean };
   // NOTE: caches are NOT here — see cache.ts. Scene stays JSON-serialisable.
 }
 

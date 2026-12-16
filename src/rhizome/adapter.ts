@@ -209,7 +209,6 @@ export function layerNode(
     opacity: val(r, 'opacity'),
     cameraId: null,
     modifiers,
-    dirty: { draft: true, working: true },
   };
   const t = transform2d(r);
   if (t) node.transform2d = t;
@@ -482,13 +481,12 @@ export class Mirror {
 // ---------------------------------------------------------------- comparing
 
 /**
- * A scene's meaning for the reconcile: no cook state (`dirty`), no scene id (a new document's
+ * A scene's meaning for the reconcile: no scene id (a new document's
  * is rhizome's node id, a fresh store's is a random UUID, and nothing reads it), numbers as
  * numbers, absent and empty `maskRefs` the same.
  */
 export function normal(scene: Scene): unknown {
   const s = JSON.parse(JSON.stringify(scene)) as Record<string, unknown>;
-  for (const n of s.nodes as Record<string, unknown>[]) delete n.dirty;
   delete s.id;
   s.maskRefs ??= {};
   return s;

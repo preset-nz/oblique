@@ -21,7 +21,6 @@ const original = (): PixelNode => ({
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: { draft: false, working: false },
   sourcePath: '/tmp/eye.png',
   sourceSize: [100, 60],
   transform2d: { x: 30, y: 40, scaleX: 1, scaleY: 1, rotation: 0 },

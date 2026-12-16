@@ -65,7 +65,6 @@ describe('useActiveSelectionStore (selections-panel.md)', () => {
   it('survives edits that rebuild the nodes array while the node is still there', () => {
     const a = addSelection();
     useActiveSelectionStore.getState().activate(a);
-    useSceneStore.getState().markDirty(a, 'working');
     useSceneStore.getState().setNodeProp(a, { label: 'Sky' });
     expect(useActiveSelectionStore.getState().id).toBe(a);
   });

@@ -1,5 +1,4 @@
-import { compositeScene } from '@/compositor/composite';
-import type { Resolution, Scene } from '@/scene/types';
+import type { Resolution } from '@/scene/types';
 
 const CHECKER_SQUARE_PX = 16;
 const CHECKER_LIGHT = '#3a3a3a';
@@ -44,18 +43,6 @@ function drawCheckerboard(ctx: CanvasRenderingContext2D, w: number, h: number): 
   const pattern = getCheckerPattern(ctx);
   ctx.fillStyle = pattern ?? CHECKER_DARK; // flat fallback if pattern setup ever fails
   ctx.fillRect(0, 0, w, h);
-}
-
-/**
- * Rebuild `buffer`'s contents from the scene with the Canvas 2D compositor. The viewport no longer
- * calls it (Rust composites; `frameBuffer.ts`); only the dev parity dump (`dev/renderDump.ts`)
- * does. deferred: story 6 step 6 deletes it with `src/compositor/`.
- */
-export function recompositeBuffer(buffer: OffscreenCanvas, scene: Scene, level: Resolution): void {
-  const ctx = buffer.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, buffer.width, buffer.height);
-  compositeScene(ctx, scene, level);
 }
 
 /**

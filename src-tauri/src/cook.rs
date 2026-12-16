@@ -10,7 +10,7 @@
 //!   sidecar is up (`sidecar.rs`).
 //! - **Where it sends.** Every [`Out`] is one frame in the sidecar's format ([`encode`]) down the
 //!   subscribed `Channel`, as raw bytes: no JSON number array on any path. The layers, the stale
-//!   report, the missing sources and the background picture also go to the preview thread
+//!   report, the missing sources and the background picture go to the preview thread alone
 //!   (`preview.rs`), which composites them and sends a `frame` down the same channel. A cooked
 //!   layer reaches the webview only as a DRAFT `thumb` for the layer list; the viewport draws the
 //!   frames.
@@ -199,9 +199,10 @@ fn thumb_frame(id: &str, placed: &Placed) -> Vec<u8> {
 }
 
 /// One [`Out`] as one frame in the sidecar's format (`[u32 LE header_len][JSON header][payload]`),
-/// or `None` when the webview has no use for it. Only `thumb` has a payload. A cooked layer is
-/// the preview's to composite: the webview sees its DRAFT as a thumbnail, and nothing of the
-/// WORKING or BAKED bitmaps (the on-demand command for those is story 6's next step).
+/// or `None` when the webview has no use for it. Only `thumb` has a payload. A cooked layer, the
+/// stale report and a missing source are the preview's to composite with: the webview sees a
+/// layer's DRAFT as a thumbnail, and nothing of the rest (`cook_layer_bitmap` is the way to a
+/// WORKING or BAKED bitmap, on demand).
 pub fn encode(out: &Out) -> Option<Vec<u8>> {
     Some(match out {
         Out::Layer {
@@ -209,16 +210,9 @@ pub fn encode(out: &Out) -> Option<Vec<u8>> {
             level: Level::Draft,
             placed,
         } => thumb_frame(id, placed),
-        Out::Layer { .. } | Out::Background(_) => return None,
-        Out::Stale(layers) => {
-            let layers: Map<String, Value> = layers
-                .iter()
-                .map(|(id, levels)| {
-                    let names: Vec<&str> = levels.iter().map(|l| l.name()).collect();
-                    (id.clone(), json!(names))
-                })
-                .collect();
-            encode_frame(&json!({"kind": "stale", "layers": layers}), &[])
+        // the preview's alone: it reads staleness and a missing source to choose what to draw
+        Out::Layer { .. } | Out::Background(_) | Out::Stale(_) | Out::SourceMissing { .. } => {
+            return None;
         }
         Out::Histograms(entries) => {
             let entries: Vec<Value> = entries
@@ -249,11 +243,6 @@ pub fn encode(out: &Out) -> Option<Vec<u8>> {
             &[],
         ),
         Out::Failed(message) => encode_frame(&json!({"kind": "failed", "message": message}), &[]),
-        // the webview has no use for it: the preview draws the placeholder
-        Out::SourceMissing { id, missing } => encode_frame(
-            &json!({"kind": "sourceMissing", "id": id, "missing": missing}),
-            &[],
-        ),
     })
 }
 
@@ -551,27 +540,13 @@ mod tests {
     }
 
     #[test]
-    fn stale_lists_each_layers_levels_and_has_no_payload() {
-        let bytes = encode(&Out::Stale(vec![
-            ("a".into(), vec![Level::Draft, Level::Working]),
-            ("b".into(), vec![Level::Working]),
-        ]))
-        .unwrap();
-        let (header, payload) = split(&bytes);
-        assert_eq!(header["kind"], "stale");
-        assert_eq!(
-            header["layers"],
-            json!({"a": ["draft", "working"], "b": ["working"]})
-        );
-        assert_eq!(header["payload_bytes"], 0);
-        assert!(payload.is_empty());
-    }
-
-    #[test]
-    fn nothing_stale_is_an_empty_map() {
-        let bytes = encode(&Out::Stale(vec![])).unwrap();
-        let (header, _) = split(&bytes);
-        assert_eq!(header["layers"], json!({}));
+    fn staleness_and_a_missing_source_are_the_previews_alone() {
+        assert!(encode(&Out::Stale(vec![("a".into(), vec![Level::Working])])).is_none());
+        assert!(encode(&Out::SourceMissing {
+            id: "a".into(),
+            missing: true,
+        })
+        .is_none());
     }
 
     #[test]
@@ -616,21 +591,6 @@ mod tests {
                 "height": 480,
                 "payload_bytes": 0,
             })
-        );
-        assert!(payload.is_empty());
-    }
-
-    #[test]
-    fn a_missing_source_names_its_layer_and_has_no_payload() {
-        let bytes = encode(&Out::SourceMissing {
-            id: "a".into(),
-            missing: true,
-        })
-        .unwrap();
-        let (header, payload) = split(&bytes);
-        assert_eq!(
-            header,
-            json!({"kind": "sourceMissing", "id": "a", "missing": true, "payload_bytes": 0})
         );
         assert!(payload.is_empty());
     }

@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as compositor from '@/compositor/composite';
 import { blitScene, viewChangeNeedsPaint } from './paintScene';
 
 describe('pan and zoom never ask for a composite (Rust composites; the viewport only blits)', () => {
@@ -13,8 +12,7 @@ describe('pan and zoom never ask for a composite (Rust composites; the viewport 
     expect(viewChangeNeedsPaint({ ...base, docW: 200 }, base)).toBe(true);
   });
 
-  it('a repaint is a blit: the compositor is not called', () => {
-    const composite = vi.spyOn(compositor, 'compositeScene');
+  it('a repaint is a blit of the frame buffer: one drawImage of it, over the checkerboard', () => {
     const drawImage = vi.fn();
     const ctx = new Proxy(
       { drawImage },
@@ -22,7 +20,5 @@ describe('pan and zoom never ask for a composite (Rust composites; the viewport 
     );
     blitScene(ctx as unknown as CanvasRenderingContext2D, {} as OffscreenCanvas, 100, 80);
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 100, 80);
-    expect(composite).not.toHaveBeenCalled();
-    composite.mockRestore();
   });
 });

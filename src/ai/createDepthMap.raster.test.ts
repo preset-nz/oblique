@@ -22,7 +22,6 @@ const pixel = (id: string, state: PixelNode['state']): PixelNode => ({
   visible: true,
   blendMode: 'normal',
   opacity: 1,
-  dirty: { draft: false, working: false },
   sourcePath: `/tmp/${id}.png`,
   sourceSize: [2, 1],
 });

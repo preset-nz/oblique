@@ -47,18 +47,6 @@ export function specKey(spec: TextSpec): string {
 }
 
 /**
- * Everything a text cook reads: the spec plus the raster-time inputs (position,
- * fill, stroke). cook.ts's race guard compares this, not node identity —
- * markDirty/clearDirty replace the node object too.
- */
-export function textCookKey(node: TextNode): string {
-  return (
-    specKey(specFor(node)) +
-    JSON.stringify({ position: node.position, fill: node.fill, stroke: node.stroke })
-  );
-}
-
-/**
  * A text node's glyph paths in DOCUMENT space (text-modifier-masks.md): every
  * anchor point and handle translated by `node.position`. Pure — `geometry` is
  * the anchor-space result from the cache/Rust, so moving the text never needs
