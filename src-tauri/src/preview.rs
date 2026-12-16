@@ -109,6 +109,7 @@ pub struct PreviewState {
     needs_plan: bool,
     /// How many times a message wrote to `layers` (a put, a flag, a removal): what a test counts to
     /// see that a commit with nothing new cooked left the layers alone.
+    #[cfg_attr(not(test), allow(dead_code))]
     layer_writes: u64,
 }
 
@@ -125,6 +126,7 @@ impl PreviewState {
         &self.layers
     }
 
+    #[cfg(test)]
     pub fn layer_writes(&self) -> u64 {
         self.layer_writes
     }
