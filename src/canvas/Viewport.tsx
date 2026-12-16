@@ -268,41 +268,45 @@ export function Viewport() {
         if (targetId) {
           // Only the mapping frame is needed to seed the outline (its own
           // pixel bytes aren't) — `getTargetFrame` skips the OffscreenCanvas
-          // readback `getTargetPayload`/`fire()` pays for 150ms later.
-          const frame = getTargetFrame(targetId);
-          if (frame) {
-            const outline =
-              activeMarquee && isMaskableMarquee(activeMarquee)
-                ? {
-                    paths: marqueeToVectorPaths(activeMarquee),
-                    // fillRuleForMarquee, not a hardcoded 'nonzero': a
-                    // `polygons` marquee active here could be a
-                    // colour-range-select.md preview with holes (Escape
-                    // wasn't pressed before switching tools) — evenodd
-                    // keeps the coarse mask this seeds SAM's decoder with
-                    // consistent with how the shape actually rasterises
-                    // once committed (store.ts).
-                    fillRule: fillRuleForMarquee(activeMarquee),
-                  }
-                : node && isVectorNode(node)
-                  ? { paths: node.paths, fillRule: node.fillRule }
-                  : undefined;
-            const seed = outline && resolveOutlineSeed(outline.paths, outline.fillRule, frame);
-            if (seed) {
-              // OUTLINE_PROMPT_USES_MASK (sidecar dogfooding note,
-              // outlinePrompt.ts): box-only by default — `seed.mask` is
-              // `null` unless that flag is flipped back on.
-              if (seed.mask) {
-                useSmartSelectStore.getState().seedOutline(seed.box, seed.mask);
-              } else {
-                useSmartSelectStore.getState().setBox(seed.box);
+          // readback `getTargetPayload`/`fire()` pays for 150ms later. Rust is asked
+          // for the cooked layer, so the seed lands when it answers, and only if the
+          // tool is still on this target by then.
+          void getTargetFrame(targetId).then((frame) => {
+            if (useSmartSelectStore.getState().targetNodeId !== targetId) return;
+            if (frame) {
+              const outline =
+                activeMarquee && isMaskableMarquee(activeMarquee)
+                  ? {
+                      paths: marqueeToVectorPaths(activeMarquee),
+                      // fillRuleForMarquee, not a hardcoded 'nonzero': a
+                      // `polygons` marquee active here could be a
+                      // colour-range-select.md preview with holes (Escape
+                      // wasn't pressed before switching tools) — evenodd
+                      // keeps the coarse mask this seeds SAM's decoder with
+                      // consistent with how the shape actually rasterises
+                      // once committed (store.ts).
+                      fillRule: fillRuleForMarquee(activeMarquee),
+                    }
+                  : node && isVectorNode(node)
+                    ? { paths: node.paths, fillRule: node.fillRule }
+                    : undefined;
+              const seed = outline && resolveOutlineSeed(outline.paths, outline.fillRule, frame);
+              if (seed) {
+                // OUTLINE_PROMPT_USES_MASK (sidecar dogfooding note,
+                // outlinePrompt.ts): box-only by default — `seed.mask` is
+                // `null` unless that flag is flipped back on.
+                if (seed.mask) {
+                  useSmartSelectStore.getState().seedOutline(seed.box, seed.mask);
+                } else {
+                  useSmartSelectStore.getState().setBox(seed.box);
+                }
               }
+            } else {
+              // Nothing cooked yet to segment — honest status instead of a
+              // silent dead tool (epic acceptance: "never a silent failure").
+              useSmartSelectStore.getState().setStatus('error', 'Nothing cooked to segment yet');
             }
-          } else {
-            // Nothing cooked yet to segment — honest status instead of a
-            // silent dead tool (epic acceptance: "never a silent failure").
-            useSmartSelectStore.getState().setStatus('error', 'Nothing cooked to segment yet');
-          }
+          });
         } else {
           useSmartSelectStore
             .getState()

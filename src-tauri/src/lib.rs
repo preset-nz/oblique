@@ -47,6 +47,7 @@ pub fn run() {
             cook::cook_subscribe,
             cook::cook_pending_put,
             cook::cook_layer_full,
+            cook::cook_layer_bitmap,
             export::export_run,
             export::export_cancel,
             document::document_init,

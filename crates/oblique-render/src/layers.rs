@@ -134,6 +134,16 @@ impl Layers {
         self.background.is_some()
     }
 
+    /// The bitmap held for `id` at exactly `level`, and the rect it was cooked over: what a
+    /// caller that wants the pixels themselves (the app's on-demand bitmap, story 6) reads, as
+    /// the compositor reads them, with no fallback to another level.
+    pub fn bitmap(&self, id: &str, level: Level) -> Option<(&Bitmap, Option<Rect>)> {
+        self.nodes
+            .get(id)
+            .and_then(|l| l.get(&level))
+            .map(|e| (&e.bitmap, e.rect))
+    }
+
     pub fn has(&self, id: &str, level: Level) -> bool {
         self.nodes.get(id).is_some_and(|l| l.contains_key(&level))
     }
@@ -214,6 +224,23 @@ mod tests {
 
     fn level_of(l: &Layers, id: &str, at: Level) -> Option<Level> {
         l.pick_best(id, at).map(|p| p.level)
+    }
+
+    #[test]
+    fn a_held_bitmap_is_read_at_exactly_its_level_with_its_rect() {
+        let mut l = Layers::new();
+        let rect = Rect {
+            x: 1.0,
+            y: 2.0,
+            w: 3.0,
+            h: 4.0,
+        };
+        l.put("a", Level::Working, bmp(2, 2), Some(rect));
+        let (b, r) = l.bitmap("a", Level::Working).unwrap();
+        assert_eq!((b.width, b.height, r), (2, 2, Some(rect)));
+        // no cascade: a level that isn't held is not another level's bytes
+        assert!(l.bitmap("a", Level::Draft).is_none());
+        assert!(l.bitmap("nothing", Level::Working).is_none());
     }
 
     #[test]

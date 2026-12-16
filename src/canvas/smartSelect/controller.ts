@@ -9,7 +9,7 @@ import { hasPrompt, useSmartSelectStore } from './state';
 const DEBOUNCE_MS = 150;
 
 export interface SmartSelectControllerDeps {
-  getPayload: (nodeId: string) => TargetPayload | undefined;
+  getPayload: (nodeId: string) => Promise<TargetPayload | undefined>;
   segment: (options: SegmentOptions) => Promise<SegmentResult>;
   setMarquee: (marquee: MarqueeShape | null) => void;
 }
@@ -121,13 +121,16 @@ export class SmartSelectController {
     const { targetNodeId, points, box, outlineMask } = state;
     if (!targetNodeId || !hasPrompt(state)) return;
 
-    const payload = this.deps.getPayload(targetNodeId);
+    // the generation is taken before Rust is asked for the pixels, so a newer edit or a stop()
+    // that comes while it answers supersedes this one
+    const generation = ++this.generation;
+    const payload = await this.deps.getPayload(targetNodeId);
+    if (this.generation !== generation) return;
     if (!payload) {
       useSmartSelectStore.getState().setStatus('error', 'Nothing cooked to segment yet');
       return;
     }
 
-    const generation = ++this.generation;
     useSmartSelectStore.getState().setStatus('pending');
 
     const bufferPoints = docPointsToBuffer(points, payload.frame).map((p, i) => ({

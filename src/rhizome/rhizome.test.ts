@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CookScheduler } from '@/cook/scheduler';
 import { useFontCatalogueStore } from '@/fonts/catalogue';
 import { importFile } from '@/project/import';
 import * as backgroundSource from '@/scene/backgroundSource';
@@ -2773,14 +2772,16 @@ describe('document and lock (document.*, layer.set_state)', () => {
   describe('lock and unlock (layer.set_state)', () => {
     const cook = (b = bitmap()) => vi.fn(async () => ({ bitmap: b }));
 
-    it('lock bakes, fills the baked slot and commits locked, then sends the command', async () => {
+    it('lock cooks full size, commits locked, then sends the command; the webview keeps no bake', async () => {
       await setup([pixel('a'), pixel('z')]);
       const baked = bitmap();
       const run = state().lockNode('a', cook(baked));
       expect(state().bakingNodeIds.has('a')).toBe(true);
       await run;
       expect(node('a')?.state).toBe('locked'); // there before the command is answered
-      expect(cache.get('a', 'baked')).toBe(baked);
+      // Rust's cook loop holds the bake (`last_full`, then its rehydrate); the webview's copy goes
+      expect(cache.get('a', 'baked')).toBeUndefined();
+      expect(baked.close).toHaveBeenCalledTimes(1);
       expect(state().bakingNodeIds.size).toBe(0);
       await settle();
       expect(host.runs.map((r) => ({ id: r.id, payload: r.payload }))).toEqual([
@@ -2826,9 +2827,8 @@ describe('document and lock (document.*, layer.set_state)', () => {
       expect(sent()).toEqual(['layer.set_state']);
     });
 
-    it('unlock is commands first: the update drops the baked slot and dirties the layer', async () => {
+    it('unlock is commands first: the update dirties the layer', async () => {
       await setup([pixel('a', { state: 'locked' })]);
-      cache.set('a', 'baked', bitmap());
       state().unlockNode('a');
       expect(node('a')?.state).toBe('locked'); // nothing local yet
       await settle();
@@ -2837,7 +2837,6 @@ describe('document and lock (document.*, layer.set_state)', () => {
       ]);
       expect(node('a')?.state).toBe('active');
       expect(node('a')?.dirty).toEqual({ draft: true, working: true });
-      expect(cache.get('a', 'baked')).toBeUndefined();
       await agrees();
     });
 
@@ -2849,65 +2848,40 @@ describe('document and lock (document.*, layer.set_state)', () => {
       expect(host.runs).toHaveLength(0);
     });
 
-    it('lock, undo, redo leaves a usable layer: the scheduler rehydrates the bake', async () => {
+    it('lock, undo, redo leaves a usable layer: editable and dirty after the undo, locked and clean after the redo', async () => {
       await setup([pixel('a')], true, {}, restoring);
-      const rehydrate = vi.fn(async () => ({ bitmap: bitmap() }));
-      const scheduler = new CookScheduler(async () => undefined, rehydrate);
-      scheduler.start();
-      try {
-        const first = bitmap();
-        await state().lockNode('a', cook(first));
-        await settle();
-        expect(cache.get('a', 'baked')).toBe(first);
+      await state().lockNode('a', cook());
+      await settle();
 
-        await undo(); // the lock is taken back: the bake goes, the layer is editable and dirty
-        expect(node('a')?.state).toBe('active');
-        expect(cache.get('a', 'baked')).toBeUndefined();
-        expect(node('a')?.dirty).toEqual({ draft: true, working: true });
-        expect(rehydrate).not.toHaveBeenCalled();
+      await undo(); // the lock is taken back: the layer is editable and dirty
+      expect(node('a')?.state).toBe('active');
+      expect(node('a')?.dirty).toEqual({ draft: true, working: true });
 
-        await redo(); // locked again, with no bake: the one recovery path cooks it
-        expect(node('a')?.state).toBe('locked');
-        await vi.waitFor(() => expect(cache.get('a', 'baked')).toBeDefined());
-        expect(rehydrate).toHaveBeenCalledTimes(1);
-        expect(rehydrate).toHaveBeenCalledWith('a');
-        expect(cache.get('a', 'baked')).not.toBe(first);
-        await agrees();
-      } finally {
-        scheduler.stop();
-      }
+      await redo(); // locked again: no dirty flag, and Rust's cook loop rehydrates the bake
+      expect(node('a')?.state).toBe('locked');
+      expect(node('a')?.dirty).toEqual(clean);
+      await agrees();
     });
 
-    it('unlock, undo, redo: undo relocks and the scheduler rehydrates; redo unlocks again', async () => {
+    it('unlock, undo, redo: undo relocks; redo unlocks again', async () => {
       await setup([pixel('a')], true, {}, restoring);
-      const rehydrate = vi.fn(async () => ({ bitmap: bitmap() }));
-      const scheduler = new CookScheduler(async () => undefined, rehydrate);
-      scheduler.start();
-      try {
-        await state().lockNode('a', cook());
-        await settle();
-        state().unlockNode('a');
-        await settle();
-        expect(node('a')?.state).toBe('active');
-        expect(cache.get('a', 'baked')).toBeUndefined();
+      await state().lockNode('a', cook());
+      await settle();
+      state().unlockNode('a');
+      await settle();
+      expect(node('a')?.state).toBe('active');
 
-        await undo(); // the unlock is taken back, but the bake was dropped with it
-        expect(node('a')?.state).toBe('locked');
-        expect(node('a')?.dirty).toEqual(clean); // a locked layer carries no dirty flag
-        await vi.waitFor(() => expect(cache.get('a', 'baked')).toBeDefined());
-        expect(rehydrate).toHaveBeenCalledTimes(1);
+      await undo(); // the unlock is taken back
+      expect(node('a')?.state).toBe('locked');
+      expect(node('a')?.dirty).toEqual(clean); // a locked layer carries no dirty flag
 
-        await redo();
-        expect(node('a')?.state).toBe('active');
-        expect(cache.get('a', 'baked')).toBeUndefined();
-        expect(node('a')?.dirty).toEqual({ draft: true, working: true });
-        await agrees();
-      } finally {
-        scheduler.stop();
-      }
+      await redo();
+      expect(node('a')?.state).toBe('active');
+      expect(node('a')?.dirty).toEqual({ draft: true, working: true });
+      await agrees();
     });
 
-    it('a refusal from the host toasts, and the reconcile unlocks the layer and drops its bake', async () => {
+    it('a refusal from the host toasts, and the reconcile unlocks the layer', async () => {
       await setup([pixel('a')], true, {}, restoring);
       host.reject.add('layer.set_state');
       await state().lockNode('a', cook());

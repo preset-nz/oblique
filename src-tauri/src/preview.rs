@@ -10,6 +10,9 @@
 //! - **`Scene`**: the document committed (the host's `on_change` hook, which runs under the
 //!   document's lock and so only sends). The plan is read again, on this thread, outside any cook;
 //! - **`Reset`**: a document was opened or made; everything held belongs to the old one.
+//! - **`Bitmap`**: a caller wants a layer's cooked bytes ([`Preview::bitmap`], the command
+//!   `cook_layer_bitmap`). It rides the same channel, so it is answered after every result sent
+//!   before it, and it composites nothing.
 //!
 //! **Once per result.** The thread blocks for one message, takes every other that is waiting,
 //! applies them all and composites once at [`DISPLAY_LEVEL`]. A frame still being composited is
@@ -36,7 +39,7 @@ use std::thread;
 
 use oblique_cook::frame::encode_frame;
 use oblique_cook::live::Out;
-use oblique_cook::{Placed, Rgba8 as CookRgba8};
+use oblique_cook::{Placed, RasterRect, Rgba8 as CookRgba8};
 use oblique_render::{Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
 use serde_json::json;
 
@@ -65,6 +68,13 @@ pub enum Msg {
     Scene,
     /// A document was opened or made: drop everything.
     Reset,
+    /// A caller wants the bytes held for a layer at a level (a `layer` frame, or the words of why
+    /// not). Answered by [`PreviewState::step`], never applied.
+    Bitmap {
+        id: String,
+        level: Level,
+        reply: Sender<Result<Vec<u8>, String>>,
+    },
 }
 
 impl Msg {
@@ -180,6 +190,8 @@ impl PreviewState {
                 self.needs_plan = true;
                 self.wants_composite = true;
             }
+            // answered by `step`, after the plan is read; nothing to apply
+            Msg::Bitmap { .. } => {}
             Msg::Reset => {
                 self.layers = Layers::new();
                 self.layer_writes += 1;
@@ -208,6 +220,14 @@ impl PreviewState {
             self.layers.set_source_missing(&id, false);
             self.layer_writes += 1;
         }
+        // an unlock leaves the bake behind in `Layers`: it is not the layer's picture any more, and
+        // a lock after more edits must not be answered with it
+        for node in plan.nodes.iter().filter(|n| !n.locked) {
+            if self.layers.has(&node.id, Level::Baked) {
+                self.layers.remove(&node.id, Level::Baked);
+                self.layer_writes += 1;
+            }
+        }
         self.plan = Some(plan);
     }
 
@@ -223,10 +243,14 @@ impl PreviewState {
         msgs: impl IntoIterator<Item = Msg>,
         read_plan: impl FnOnce() -> Option<Plan>,
     ) -> bool {
+        let mut asks = vec![];
         for msg in msgs {
-            self.apply(msg);
+            match msg {
+                Msg::Bitmap { id, level, reply } => asks.push((id, level, reply)),
+                msg => self.apply(msg),
+            }
         }
-        if !self.wants_composite {
+        if !self.wants_composite && asks.is_empty() {
             return false;
         }
         if self.needs_plan || self.plan.is_none() {
@@ -236,6 +260,14 @@ impl PreviewState {
             }
             self.needs_plan = false;
         }
+        // every result and commit that came before the ask is applied, and the plan is read
+        // again if a commit came with them
+        for (id, level, reply) in asks {
+            let _ = reply.send(self.bitmap_frame(&id, level));
+        }
+        if !self.wants_composite {
+            return false;
+        }
         match &self.plan {
             Some(p) if p.document_size[0] >= 1.0 && p.document_size[1] >= 1.0 => {
                 self.wants_composite = false;
@@ -243,6 +275,58 @@ impl PreviewState {
             }
             _ => false,
         }
+    }
+
+    /// A `layer` frame of the bytes held for `id` at exactly `level`, or the words of why there
+    /// are none. Only what is true now is answered:
+    ///
+    /// - **BAKED** is a locked layer's, so the plan must say it is locked; it is never stale.
+    /// - **DRAFT and WORKING** are refused while the cook of that level is out of date (the
+    ///   caller waited for the loop to go idle first, so what is left is a cook that failed).
+    pub fn bitmap_frame(&self, id: &str, level: Level) -> Result<Vec<u8>, String> {
+        let at = level_name(level);
+        if level == Level::Baked {
+            let node = self
+                .plan
+                .as_ref()
+                .ok_or_else(|| "no document is open".to_string())?
+                .nodes
+                .iter()
+                .find(|n| n.id == id)
+                .ok_or_else(|| format!("no layer \"{id}\" in the document"))?;
+            if !node.locked {
+                return Err(format!("\"{id}\" isn't locked, so it has no bake"));
+            }
+        }
+        let (bitmap, rect) = self
+            .layers
+            .bitmap(id, level)
+            .ok_or_else(|| format!("\"{id}\" has no {at} cook yet"))?;
+        if self.layers.is_stale(id, level) {
+            return Err(format!("the {at} cook of \"{id}\" is out of date"));
+        }
+        let rect = rect.map(|r| RasterRect {
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+        });
+        Ok(crate::cook::bitmap_frame(
+            id,
+            level,
+            bitmap.width,
+            bitmap.height,
+            rect,
+            &bitmap.rgba,
+        ))
+    }
+}
+
+fn level_name(level: Level) -> &'static str {
+    match level {
+        Level::Draft => "DRAFT",
+        Level::Working => "WORKING",
+        Level::Baked => "BAKED",
     }
 }
 
@@ -297,6 +381,23 @@ impl Preview {
     pub fn send(&self, msg: Msg) {
         // the thread is gone only when the app is closing
         let _ = self.tx.send(msg);
+    }
+
+    /// The bytes held for a layer at a level, as a `layer` frame, or the words of why not
+    /// ([`PreviewState::bitmap_frame`]). Blocks until the thread has applied everything sent
+    /// before the ask: call it from a blocking context, never the main thread.
+    pub fn bitmap(&self, id: &str, level: Level) -> Result<Vec<u8>, String> {
+        let (reply, answer) = mpsc::channel();
+        self.tx
+            .send(Msg::Bitmap {
+                id: id.to_string(),
+                level,
+                reply,
+            })
+            .map_err(|_| "the preview has stopped".to_string())?;
+        answer
+            .recv()
+            .map_err(|_| "the preview has stopped".to_string())?
     }
 
     /// Passes on what the cook loop made that the preview shows.
@@ -403,6 +504,127 @@ mod tests {
         ];
         assert!(s.step(held, || Some(plan(&["a", "b"]))));
         s
+    }
+
+    /// The `layer` frame's header and payload, taken apart by hand.
+    fn parts(bytes: &[u8]) -> (serde_json::Value, Vec<u8>) {
+        let n = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        (
+            serde_json::from_slice(&bytes[4..4 + n]).unwrap(),
+            bytes[4 + n..].to_vec(),
+        )
+    }
+
+    fn locked_plan(ids: &[&str], locked: &[&str]) -> Plan {
+        let mut p = plan(ids);
+        for n in &mut p.nodes {
+            n.locked = locked.contains(&n.id.as_str());
+        }
+        p
+    }
+
+    /// What a `Msg::Bitmap` ask answers, with the batch it rides in.
+    fn ask(
+        s: &mut PreviewState,
+        before: Vec<Msg>,
+        read: Option<Plan>,
+        id: &str,
+        level: Level,
+    ) -> Result<Vec<u8>, String> {
+        let (reply, answer) = mpsc::channel();
+        let mut msgs = before;
+        msgs.push(Msg::Bitmap {
+            id: id.into(),
+            level,
+            reply,
+        });
+        s.step(msgs, || read);
+        answer.try_recv().expect("an ask is answered by its step")
+    }
+
+    #[test]
+    fn an_ask_is_answered_with_the_held_bytes_their_level_and_their_rect() {
+        let mut s = settled();
+        let frame = s.bitmap_frame("a", Level::Working).unwrap();
+        let (header, payload) = parts(&frame);
+        assert_eq!(header["kind"], "layer");
+        assert_eq!(header["id"], "a");
+        assert_eq!(header["level"], "working");
+        assert_eq!((header["width"].as_u64(), header["height"].as_u64()), (Some(2), Some(2)));
+        assert_eq!(header["rect"], serde_json::json!({"x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}));
+        assert_eq!(payload, vec![9; 16]);
+        // and through a step: nothing to composite for it
+        let (reply, answer) = mpsc::channel();
+        let due = s.step(
+            vec![Msg::Bitmap {
+                id: "a".into(),
+                level: Level::Draft,
+                reply,
+            }],
+            || panic!("no commit came with it: the plan is not read again"),
+        );
+        assert!(!due, "an ask composites nothing");
+        assert!(answer.try_recv().unwrap().is_ok());
+    }
+
+    #[test]
+    fn the_thread_answers_an_ask_after_the_results_sent_before_it_with_or_without_a_gpu() {
+        let preview = Preview::start(|| Some(plan(&["a"])), || false, |_| {});
+        preview.send(layer("a", Level::Working));
+        preview.send(Msg::Scene);
+        let frame = preview.bitmap("a", Level::Working).unwrap();
+        assert_eq!(parts(&frame).1, vec![9; 16]);
+        assert!(preview.bitmap("a", Level::Draft).is_err());
+        // a reset drops what it held
+        preview.send(Msg::Reset);
+        assert!(preview.bitmap("a", Level::Working).is_err());
+    }
+
+    #[test]
+    fn an_ask_sees_every_result_sent_before_it_and_a_missing_level_is_refused_in_words() {
+        let mut s = settled();
+        let e = ask(&mut s, vec![], None, "a", Level::Baked).unwrap_err();
+        assert!(e.contains("\"a\""), "{e}");
+        // the bake lands in the same batch as the ask, ahead of it, with the plan that locks it
+        let frame = ask(
+            &mut s,
+            vec![layer("a", Level::Baked), Msg::Scene],
+            Some(locked_plan(&["a", "b"], &["a"])),
+            "a",
+            Level::Baked,
+        )
+        .unwrap();
+        assert_eq!(parts(&frame).0["level"], "baked");
+        let e = ask(&mut s, vec![], None, "nope", Level::Working).unwrap_err();
+        assert!(e.contains("\"nope\""), "{e}");
+    }
+
+    #[test]
+    fn a_stale_level_is_refused_and_a_fresh_cook_of_it_is_answered() {
+        let mut s = settled();
+        s.step(vec![stale(&[("a", &[Level::Working])])], || None);
+        let e = s.bitmap_frame("a", Level::Working).unwrap_err();
+        assert!(e.contains("out of date") && e.contains("\"a\""), "{e}");
+        assert!(s.bitmap_frame("a", Level::Draft).is_ok(), "the other level is fresh");
+        s.step(vec![layer("a", Level::Working)], || None);
+        assert!(s.bitmap_frame("a", Level::Working).is_ok());
+    }
+
+    #[test]
+    fn a_bake_is_answered_only_while_the_plan_says_the_layer_is_locked() {
+        let mut s = settled();
+        s.step(
+            vec![layer("a", Level::Baked), Msg::Scene],
+            || Some(locked_plan(&["a", "b"], &["a"])),
+        );
+        assert!(s.bitmap_frame("a", Level::Baked).is_ok());
+        // not locked: refused, even before the plan is read again
+        assert!(s.bitmap_frame("b", Level::Baked).unwrap_err().contains("isn't locked"));
+        // an unlock drops the bake, so a lock after more edits is never answered with it
+        s.step(vec![Msg::Scene], || Some(locked_plan(&["a", "b"], &[])));
+        assert!(!s.layers().has("a", Level::Baked));
+        s.step(vec![Msg::Scene], || Some(locked_plan(&["a", "b"], &["a"])));
+        assert!(s.bitmap_frame("a", Level::Baked).unwrap_err().contains("no BAKED cook"));
     }
 
     #[test]

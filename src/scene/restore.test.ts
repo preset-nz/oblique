@@ -295,14 +295,12 @@ describe('dirty-diff correctness on restore', () => {
 });
 
 describe('lock/unlock reconciliation (lock-state-machine.md)', () => {
-  it('undo across a lock drops the baked cache and dirties both levels', async () => {
+  it('undo across a lock dirties both levels', async () => {
     useSceneStore.setState({ scene: emptyScene([pixelNode('a')]) });
     sources.set('a', fakeBitmap());
     reset();
 
-    // Simulate a completed lockNode: commit state: 'locked' as the store
-    // action would, with a baked bitmap already in the cache.
-    cache.set('a', 'baked', fakeBitmap());
+    // Simulate a completed lockNode: commit state: 'locked' as the store action would.
     useSceneStore.setState((s) => ({
       scene: {
         ...s.scene,
@@ -315,7 +313,6 @@ describe('lock/unlock reconciliation (lock-state-machine.md)', () => {
     const restored = useSceneStore.getState().scene.nodes[0];
     expect(restored.state).toBe('active');
     expect(restored.dirty).toEqual({ draft: true, working: true });
-    expect(cache.get('a', 'baked')).toBeUndefined();
   });
 
   it('redo re-locks without setting any dirty flag (rehydrate is the scheduler’s job, not restore’s)', async () => {
@@ -323,7 +320,6 @@ describe('lock/unlock reconciliation (lock-state-machine.md)', () => {
     sources.set('a', fakeBitmap());
     reset();
 
-    cache.set('a', 'baked', fakeBitmap());
     useSceneStore.setState((s) => ({
       scene: {
         ...s.scene,
@@ -348,7 +344,6 @@ describe('lock/unlock reconciliation (lock-state-machine.md)', () => {
       ]),
     });
     sources.set('a', fakeBitmap());
-    cache.set('a', 'baked', fakeBitmap());
     reset();
 
     useSceneStore.getState().unlockNode('a');

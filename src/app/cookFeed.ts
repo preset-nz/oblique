@@ -17,8 +17,10 @@ import { encodeFrame, type Frame, tryDecodeFrame } from '@/sidecar/frame';
  *   viewport's buffer (`canvas/frameBuffer.ts`). A frame a newer one has overtaken is not drawn;
  * - `thumb`: a layer's DRAFT bitmap for the layer list, into `cache.setThumb`;
  * - `layer`: a cooked bitmap, into `cache.set` with the rect it was cooked over. Rust no longer
- *   sends it for compositing (the full-size cook's answer is read by `cookLayerFull`, not here);
- *   deferred: story 6 step 6 deletes the case;
+ *   sends it down the channel. The answers of `cookLayerFull` (the full-size cook) and
+ *   `cookLayerBitmap` / `cookLayerPixels` (what Rust holds, on demand: a save's bake, smart
+ *   select's input, Create Depth Map) are `layer` frames decoded by `placedFrom`, not by this
+ *   case; deferred: story 6 step 6 deletes the case and keeps `placedFrom`;
  * - `stale`: every layer that is stale at some level (`cache.setStale`), which the compositor's
  *   freshness rule reads instead of a dirty flag;
  * - `histograms`: the bins under each modifier that asked for them;
@@ -65,17 +67,23 @@ async function bitmapFrom(frame: Frame): Promise<ImageBitmap> {
   return createImageBitmap(new ImageData(data, width, height));
 }
 
-/** The bitmap of a `layer` frame, and the rect it was cooked over (absent for a pixel layer). */
-async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
-  const bitmap = await bitmapFrom(frame);
+/** The rect a `layer` frame was cooked over (absent for a pixel layer). */
+function rectFrom(frame: Frame): RasterRect | undefined {
   const { width, height, rect } = frame.header as {
     width: number;
     height: number;
     rect?: Partial<RasterRect>;
   };
+  if (!rect) return undefined;
+  return { x: rect.x ?? 0, y: rect.y ?? 0, w: rect.w ?? width, h: rect.h ?? height };
+}
+
+/** The bitmap of a `layer` frame, and the rect it was cooked over (absent for a pixel layer). */
+async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
+  const bitmap = await bitmapFrom(frame);
   const placed: cache.PlacedBitmap = { bitmap };
-  if (rect)
-    placed.rect = { x: rect.x ?? 0, y: rect.y ?? 0, w: rect.w ?? width, h: rect.h ?? height };
+  const rect = rectFrom(frame);
+  if (rect) placed.rect = rect;
   return placed;
 }
 
@@ -197,14 +205,15 @@ export async function putPendingFile(path: string, bytes: Uint8Array): Promise<v
   await invoke('cook_pending_put', encodeFrame({ path }, bytes));
 }
 
-/**
- * One layer cooked at its full size, ahead of everything queued (Lock & Bake, Create Depth Map).
- * Rejects with the cook's own words, which name the layer.
- */
-export async function cookLayerFull(layer: string): Promise<cache.PlacedBitmap> {
+/** What a command that answers with one `layer` frame says, or the words it rejected with. */
+async function layerFrameFrom(
+  command: string,
+  layer: string,
+  args: Record<string, unknown>,
+): Promise<Frame> {
   let reply: unknown;
   try {
-    reply = await invoke('cook_layer_full', { layer });
+    reply = await invoke(command, args);
   } catch (err) {
     throw new Error(
       typeof err === 'string' ? err : err instanceof Error ? err.message : String(err),
@@ -214,7 +223,55 @@ export async function cookLayerFull(layer: string): Promise<cache.PlacedBitmap> 
   if (frame?.header.kind !== 'layer') {
     throw new Error(`the cook of "${layer}" came back as something else than a layer`);
   }
-  return placedFrom(frame);
+  return frame;
+}
+
+/**
+ * One layer cooked at its full size, ahead of everything queued (Lock & Bake, Create Depth Map).
+ * Rejects with the cook's own words, which name the layer.
+ */
+export async function cookLayerFull(layer: string): Promise<cache.PlacedBitmap> {
+  return placedFrom(await layerFrameFrom('cook_layer_full', layer, { layer }));
+}
+
+/**
+ * A layer's cooked bitmap at a level, from what Rust holds (Epic 29 story 6): the bake a save
+ * writes, the baked picture Create Depth Map reads. Nothing is cooked for it. Rust waits for its
+ * cook loop to finish what it has in hand (a locked layer's bake only when it is absent), then
+ * answers or rejects with words naming the layer: never a stale or missing picture passed off as
+ * the real one. The caller owns the bitmap and closes it.
+ */
+export async function cookLayerBitmap(layer: string, level: Level): Promise<cache.PlacedBitmap> {
+  return placedFrom(await layerFrameFrom('cook_layer_bitmap', layer, { layer, level }));
+}
+
+/** A layer's cooked pixels as they came, straight-alpha RGBA8 (`width * height * 4`). */
+export interface LayerPixels {
+  width: number;
+  height: number;
+  data: Uint8Array;
+  rect?: RasterRect;
+}
+
+/**
+ * [`cookLayerBitmap`] as bytes, with no bitmap in between (smart select and colour select read
+ * pixels, and a canvas round trip would premultiply them). The bytes are a copy of the message.
+ */
+export async function cookLayerPixels(layer: string, level: Level): Promise<LayerPixels> {
+  const frame = await layerFrameFrom('cook_layer_bitmap', layer, { layer, level });
+  const { width, height } = frame.header as { width?: unknown; height?: unknown };
+  if (typeof width !== 'number' || typeof height !== 'number') {
+    throw new Error(`the cook of "${layer}" came back without a size`);
+  }
+  if (frame.payload.byteLength !== width * height * 4) {
+    throw new Error(
+      `the ${width}x${height} cook of "${layer}" carries ${frame.payload.byteLength} bytes`,
+    );
+  }
+  const pixels: LayerPixels = { width, height, data: frame.payload.slice() };
+  const rect = rectFrom(frame);
+  if (rect) pixels.rect = rect;
+  return pixels;
 }
 
 subscribeCookFeed().catch((err) => console.error('[cookFeed] could not subscribe', err));

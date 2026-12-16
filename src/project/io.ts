@@ -2,9 +2,11 @@ import { notify } from '@preset.nz/ux-kit';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { mkdir, readDir, remove, writeFile } from '@tauri-apps/plugin-fs';
 import { createElement } from 'react';
+import { cookLayerBitmap } from '@/app/cookFeed';
 import { useMissingFontsStore } from '@/fonts/missingFonts';
 import type { DocumentEvents } from '@/rhizome/rhizome';
 import * as backgroundSource from '@/scene/backgroundSource';
+import type { PlacedBitmap } from '@/scene/cache';
 import * as cache from '@/scene/cache';
 import { clearAllHistograms } from '@/scene/histograms';
 import * as prefixStore from '@/scene/prefixStore';
@@ -57,6 +59,12 @@ export interface ProjectIoDeps {
   readDir: (path: string) => Promise<DirEntry[]>;
   remove: (path: string, options?: { recursive?: boolean }) => Promise<void>;
   encodePng: (bitmap: ImageBitmap) => Promise<Uint8Array>;
+  /**
+   * A locked layer's bake as Rust holds it (`cookLayerBitmap` at `baked`): the picture to write
+   * and the rect it was cooked over. Rejects, in words naming the layer, when Rust has no bake it
+   * can vouch for. The caller owns the bitmap and closes it.
+   */
+  bakedBitmap: (nodeId: string) => Promise<PlacedBitmap>;
 }
 
 async function encodeBitmapPng(bitmap: ImageBitmap): Promise<Uint8Array> {
@@ -76,6 +84,7 @@ export const tauriProjectIoDeps: ProjectIoDeps = {
   readDir: (path) => readDir(path),
   remove: (path, options) => remove(path, options),
   encodePng: encodeBitmapPng,
+  bakedBitmap: (nodeId) => cookLayerBitmap(nodeId, 'baked'),
 };
 
 /** `/art/piece.oblique` -> `/art/piece.oblique.baked` (baked-persistence.md sidecar layout). */
@@ -104,29 +113,21 @@ function rectJson(rect: RasterRect): Uint8Array {
   return new TextEncoder().encode(JSON.stringify({ x: rect.x, y: rect.y, w: rect.w, h: rect.h }));
 }
 
-/** A `<id>.json` read back, or `undefined` when it isn't a rect (then the logical frame stands). */
-function parseRectJson(bytes: Uint8Array): RasterRect | undefined {
-  const j = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
-  const n = (k: string) => (typeof j[k] === 'number' && Number.isFinite(j[k]) ? j[k] : undefined);
-  const [x, y, w, h] = [n('x'), n('y'), n('w'), n('h')];
-  if (x === undefined || y === undefined || w === undefined || h === undefined) return undefined;
-  if (w <= 0 || h <= 0) return undefined;
-  return { x, y, w, h };
-}
-
 /** The node id a file in the baked directory belongs to: `<id>.png` or `<id>.json`. */
 function bakedIdOf(name: string): string {
   return name.replace(/\.(png|json)$/, '');
 }
 
 /**
- * Persist the `baked` cache slot for every locked node as a PNG beside the
- * project file, sweep stale files (unlocked-then-saved, deleted nodes), and
- * drop the whole directory once nothing locked remains. A locked node whose
- * `baked` cache is empty (mid-rehydrate — lock-state-machine.md) is skipped,
- * not an error: its existing on-disk PNG (if any) is left alone since its
- * node id is still locked, and the next save after rehydration completes
- * writes the fresh bitmap.
+ * Persist the bake of every locked node as a PNG beside the project file, sweep stale files
+ * (unlocked-then-saved, deleted nodes), and drop the whole directory once nothing locked remains.
+ *
+ * The bake is Rust's (`deps.bakedBitmap`): this asks for it, so a layer locked a moment ago, or
+ * one whose bake changed, is written as it is now, never from an older copy kept here. A node
+ * Rust can't give a bake for (still rehydrating after the wait, or no bake it can vouch for) is
+ * not skipped in silence: its older PNG, if there is one, is left alone (its node id is still
+ * locked, so the sweep keeps it), the other nodes are written, and the failures are thrown at
+ * the end for `saved` to tell the user.
  *
  * A bake whose raster rect differs from the node's logical frame at this save
  * (layer-overflow.md) gets `<id>.json` beside its PNG; a written node whose rect
@@ -149,14 +150,24 @@ export async function writeBakedSidecar(
 
   const writtenIds = new Set<string>();
   const rectIds = new Set<string>();
+  const failures: string[] = [];
   for (const node of scene.nodes) {
     const id = node.id;
     if (!lockedIds.has(id)) continue;
-    const bitmap = cache.get(id, 'baked');
-    if (!bitmap) continue; // mid-rehydrate: skipped, not an error — next save catches it
-    await deps.writeFile(`${dir}/${id}.png`, await deps.encodePng(bitmap));
+    let baked: PlacedBitmap;
+    try {
+      baked = await deps.bakedBitmap(id);
+    } catch (err) {
+      failures.push(`${node.label}: ${messageOf(err)}`);
+      continue;
+    }
+    try {
+      await deps.writeFile(`${dir}/${id}.png`, await deps.encodePng(baked.bitmap));
+    } finally {
+      (baked.bitmap as sources.Closable).close?.();
+    }
     writtenIds.add(id);
-    const rect = cache.getRect(id, 'baked');
+    const { rect } = baked;
     if (rect && !sameRect(rect, logicalFrameFor(node, scene.documentSize))) {
       await deps.writeFile(`${dir}/${id}.json`, rectJson(rect));
       rectIds.add(id);
@@ -173,7 +184,8 @@ export async function writeBakedSidecar(
   // Files this call just wrote definitely survive, whether or not `readDir`
   // reflects them (real fs does; test stubs may not). Anything else in the
   // listing survives only if it still belongs to a currently-locked node
-  // (a mid-rehydrate node's older PNG); everything else is stale and swept.
+  // (one whose bake Rust couldn't give just now keeps its older PNG); everything else is stale
+  // and swept.
   let survivingCount = writtenIds.size;
   for (const entry of entries) {
     const id = bakedIdOf(entry.name);
@@ -192,6 +204,7 @@ export async function writeBakedSidecar(
   }
 
   if (survivingCount === 0) await removeIfExists(dir, deps, { recursive: true });
+  if (failures.length > 0) throw new Error(failures.join('\n'));
 }
 
 /**
@@ -243,72 +256,24 @@ export async function recheckRelativeSources(
 }
 
 /**
- * Baked-bitmap rehydration (baked-persistence.md) runs BEFORE the scene lands in the store:
- * the scheduler subscribes to scene changes and its rehydrate check (cook/scheduler.ts)
- * fires synchronously on that subscription. Populating the `baked` cache slot first means a
- * normal reopen finds every locked node's slot already full and issues zero cook requests;
- * only a missing/corrupt PNG leaves the slot empty for the scheduler's one-shot rehydrate
- * cook to recover (the single recovery path — never a second mechanism here).
- */
-async function rehydrateBaked(path: string, target: Scene, deps: ProjectIoDeps): Promise<void> {
-  for (const node of target.nodes) {
-    if (node.state !== 'locked') continue;
-    try {
-      const bytes = await deps.readFile(`${bakedDirFor(path)}/${node.id}.png`);
-      const bitmap = await deps.decode(bytes);
-      cache.set(node.id, 'baked', bitmap as ImageBitmap, await bakedRect(path, node, target, deps));
-    } catch (err) {
-      // Non-fatal by design: a missing sidecar or a corrupt one both fall through to the
-      // scheduler's rehydrate path.
-      console.warn(`[project] baked bitmap for ${node.id} missing/corrupt, will recook`, err);
-    }
-  }
-}
-
-/**
- * The raster rect a bake was made over (layer-overflow.md): its `<id>.json`, else the node's
- * logical frame in the scene being opened. Explicit for text and vector, so a later resize can't
- * reread an absent rect as the new page; absent for a pixel layer (its `sourceSize`, as always).
- */
-async function bakedRect(
-  path: string,
-  node: Scene['nodes'][number],
-  target: Scene,
-  deps: ProjectIoDeps,
-): Promise<RasterRect | undefined> {
-  if (isPixelNode(node)) return undefined; // a pixel bake always spans its sourceSize
-  const frame = logicalFrameFor(node, target.documentSize);
-  let bytes: Uint8Array;
-  try {
-    bytes = await deps.readFile(`${bakedDirFor(path)}/${node.id}.json`);
-  } catch {
-    return frame; // none written: the bake spans the logical frame
-  }
-  try {
-    return parseRectJson(bytes) ?? frame;
-  } catch (err) {
-    console.warn(`[project] baked rect for ${node.id} unreadable, reading the logical frame`, err);
-    return frame;
-  }
-}
-
-/**
  * What the project does when Rust opens or saves the document (rhizome's `DocumentEvents`).
  *
  * **Opened** (File > Open, Open Recent, Revert, a Finder open, relaunch restore, New), in this
  * order and no other:
- * 1. clear the caches, so the old project's bitmaps don't leak into this one;
- * 2. read the baked bitmaps (`rehydrateBaked`), **before** the scene reaches the store;
- * 3. `restoreScene` (inside `adopt`), which re-decodes every pixel source;
- * 4. mark every node draft-dirty, because the caches were just cleared and a reopened file keeps
+ * 1. clear the caches, so the old project's thumbnails don't leak into this one;
+ * 2. `restoreScene` (inside `adopt`), which re-decodes every pixel source;
+ * 3. mark every node draft-dirty, because the caches were just cleared and a reopened file keeps
  *    its node ids, which `restoreScene` reads as unchanged;
- * 5. the issues toast, for what the load couldn't take as written;
- * 6. the missing-fonts warning (missing-fonts.md), shown now or as soon as the catalogue is in.
+ * 4. the issues toast, for what the load couldn't take as written;
+ * 5. the missing-fonts warning (missing-fonts.md), shown now or as soon as the catalogue is in.
  *
- * Steps 1 to 3 are the work `adopt` runs; the document host has already held back its own
+ * The baked bitmaps are not read here: Rust's cook loop reads `<project>.baked/` itself when it
+ * rehydrates a locked layer (`Cooker::read_bake`).
+ *
+ * Steps 1 and 2 are the work `adopt` runs; the document host has already held back its own
  * rebuild and the reconcile until this handler is done (`rhizome.ts`).
  *
- * **Saved:** the baked bitmaps of locked layers are written beside the file it names
+ * **Saved:** the bakes of locked layers, asked of Rust, are written beside the file it names
  * (baked-persistence.md), and when the file moved (a first Save, or a Save As elsewhere) the
  * relative sources are re-checked, since they resolve against the project's folder. Without that
  * re-check a Save As would silently stop flagging images that no longer resolve.
@@ -322,14 +287,13 @@ let followUp: { previous: string | null } | null = null;
 export function projectDocumentEvents(deps: ProjectIoDeps = tauriProjectIoDeps): DocumentEvents {
   return {
     async opened({ issues, path }, adopt) {
-      await adopt(async (target) => {
+      await adopt(async () => {
         cache.clearAll();
         clearAllHistograms();
         prefixStore.clearAll();
         sources.clearAll();
         clearPending(); // a new or opened document owns none of the last one's unsaved files
         backgroundSource.clear(); // like sources: a load always re-decodes
-        if (path) await rehydrateBaked(path, target, deps);
       });
 
       for (const node of useSceneStore.getState().scene.nodes) {

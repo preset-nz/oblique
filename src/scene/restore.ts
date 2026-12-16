@@ -219,21 +219,19 @@ export async function restoreScene(
     const previous = currentById.get(node.id);
 
     // Lock/unlock reconciliation (lock-state-machine.md) — an ordinary
-    // undoable scene change like any other, but the cache-map side effect
-    // (module-level, outside the snapshot) has to be driven explicitly here:
+    // undoable scene change like any other:
     if (previous?.state === 'locked' && node.state !== 'locked') {
-      // locked -> active (undo of a lock, or redo of an unlock): drop the
-      // baked bitmap and resume the normal draft/working cook.
-      cache.clearLevel(node.id, 'baked');
+      // locked -> active (undo of a lock, or redo of an unlock): resume the
+      // normal draft/working cook. The bake is Rust's; it drops it with the lock.
       return { ...node, dirty: { draft: true, working: true } };
     }
     if (node.state === 'locked') {
       // A locked node NEVER carries a dirty flag (dirty rule: baked is only
       // cleared by explicit unlock) — even if `previous` disagrees on
       // modifiers/paths/etc (e.g. redo of a lock after further edits while
-      // active). If its baked cache is missing (unlock cleared it, or this
-      // is the first time this session sees it locked), the scheduler's
-      // rehydrate path — the single recovery mechanism — cooks it, not this
+      // active). If Rust holds no bake for it (an unlock dropped it, or this
+      // is the first time this session sees it locked), the cook loop's
+      // rehydrate — the single recovery mechanism — makes it, not this
       // function.
       return { ...node, dirty: { draft: false, working: false } };
     }

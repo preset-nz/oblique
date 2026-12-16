@@ -23,11 +23,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use oblique_cook::frame::{encode_frame, try_decode_frame};
 use oblique_cook::live::{CookLoop, Out};
 use oblique_cook::scene::read_scene_lenient;
-use oblique_cook::{Level, Placed};
+use oblique_cook::{Level, Placed, RasterRect};
 use oblique_render::plan_from;
 use serde_json::{json, Map, Value};
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request as IpcRequest, Response};
@@ -143,23 +144,43 @@ impl CookState {
 }
 
 /// The wire form of a layer's bitmap: the header the webview's `cookFeed` reads, then
-/// `width * height * 4` bytes of straight-alpha RGBA8. Only the full-size cook's answer
-/// ([`cook_layer_full`]) is made this way now.
+/// `width * height * 4` bytes of straight-alpha RGBA8. The full-size cook's answer
+/// ([`cook_layer_full`]) and the on-demand one ([`cook_layer_bitmap`]) are made this way.
 fn layer_frame(id: &str, level: Level, placed: &Placed) -> Vec<u8> {
+    bitmap_frame(
+        id,
+        level,
+        placed.bitmap.width,
+        placed.bitmap.height,
+        placed.rect,
+        &placed.bitmap.data,
+    )
+}
+
+/// [`layer_frame`] from the parts, for the preview thread, whose `Layers` hold the bytes in the
+/// compositor's own type.
+pub(crate) fn bitmap_frame(
+    id: &str,
+    level: Level,
+    width: u32,
+    height: u32,
+    rect: Option<RasterRect>,
+    rgba: &[u8],
+) -> Vec<u8> {
     let mut header = Map::new();
     header.insert("kind".into(), json!("layer"));
     header.insert("id".into(), json!(id));
     header.insert("level".into(), json!(level.name()));
-    header.insert("width".into(), json!(placed.bitmap.width));
-    header.insert("height".into(), json!(placed.bitmap.height));
+    header.insert("width".into(), json!(width));
+    header.insert("height".into(), json!(height));
     // a pixel layer sits on the page and has no rect: the key is left out, not null
-    if let Some(r) = placed.rect {
+    if let Some(r) = rect {
         header.insert(
             "rect".into(),
             json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h}),
         );
     }
-    encode_frame(&Value::Object(header), &placed.bitmap.data)
+    encode_frame(&Value::Object(header), rgba)
 }
 
 /// A layer's DRAFT bitmap for the layer list's thumbnail: header `{kind: "thumb", id, width,
@@ -297,6 +318,69 @@ pub async fn cook_layer_full(
     )))
 }
 
+/// How long [`fetch_bitmap`] waits for the cook loop to finish what it has in hand.
+const BITMAP_WAIT: Duration = Duration::from_secs(30);
+
+/// The bytes of one layer at one level, as a `layer` frame, from what Rust already holds (the
+/// preview's `Layers`, which every cook result reaches in order). Nothing is cooked for it.
+///
+/// - **DRAFT and WORKING** are read once the loop is idle (`wait_idle`): a request that follows an
+///   edit by a few milliseconds would otherwise find the picture from before it. A level that is
+///   still out of date after that is refused ([`PreviewState::bitmap_frame`]).
+/// - **BAKED** is read straight away, since a locked layer's bake never goes stale, and waits for
+///   the loop only when it is absent (a lock whose rehydrate has not run yet, a document just
+///   opened).
+///
+/// `ask` reads the preview; `wait_idle` is `true` once the loop has nothing armed, queued or
+/// running, and `false` when [`BITMAP_WAIT`] ran out.
+fn fetch_bitmap(
+    id: &str,
+    level: Level,
+    ask: impl Fn() -> Result<Vec<u8>, String>,
+    wait_idle: impl Fn() -> bool,
+) -> Result<Vec<u8>, String> {
+    let busy = || {
+        format!(
+            "\"{id}\" is still cooking after {} seconds",
+            BITMAP_WAIT.as_secs()
+        )
+    };
+    if level != Level::Baked {
+        return if wait_idle() { ask() } else { Err(busy()) };
+    }
+    match ask() {
+        Ok(frame) => Ok(frame),
+        Err(_) if wait_idle() => ask(),
+        Err(_) => Err(busy()),
+    }
+}
+
+/// One layer's cooked bitmap at `level` (`draft`, `working` or `baked`), as one `layer` frame:
+/// smart select's input, the bake a save writes, the baked picture Create Depth Map reads. The
+/// wait is on the blocking pool, not the main thread. Rejects with words naming the layer when
+/// nothing true can be said of it ([`fetch_bitmap`]).
+#[tauri::command]
+pub async fn cook_layer_bitmap(
+    state: State<'_, CookState>,
+    layer: String,
+    level: String,
+) -> Result<Response, String> {
+    let level = Level::parse(&level).ok_or_else(|| format!("\"{level}\" isn't a cook level"))?;
+    let preview = state.preview.clone();
+    let cook = state.cook.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        fetch_bitmap(
+            &layer,
+            level,
+            || preview.bitmap(&layer, level),
+            || cook.when_idle().recv_timeout(BITMAP_WAIT).is_ok(),
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(Response::new(bytes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,6 +473,81 @@ mod tests {
         let (header, _) = split(&bytes);
         assert_eq!(header["level"], "working");
         assert!(header.get("rect").is_none(), "left out, not null: {header}");
+    }
+
+    #[test]
+    fn the_on_demand_frame_is_the_layer_frame_made_from_parts() {
+        let rect = RasterRect {
+            x: 1.0,
+            y: 2.0,
+            w: 3.0,
+            h: 4.0,
+        };
+        let p = placed(2, 2, Some(rect));
+        assert_eq!(
+            bitmap_frame("t", Level::Working, 2, 2, Some(rect), &p.bitmap.data),
+            layer_frame("t", Level::Working, &p)
+        );
+    }
+
+    /// `fetch_bitmap` with an `ask` that answers from a queue and a `wait_idle` that is counted.
+    fn fetch(
+        level: Level,
+        answers: Vec<Result<Vec<u8>, String>>,
+        idle: bool,
+    ) -> (Result<Vec<u8>, String>, usize, usize) {
+        use std::cell::{Cell, RefCell};
+        let answers = RefCell::new(answers.into_iter());
+        let (asked, waited) = (Cell::new(0), Cell::new(0));
+        let got = fetch_bitmap(
+            "a",
+            level,
+            || {
+                asked.set(asked.get() + 1);
+                answers.borrow_mut().next().expect("asked more than planned")
+            },
+            || {
+                waited.set(waited.get() + 1);
+                idle
+            },
+        );
+        (got, asked.get(), waited.get())
+    }
+
+    #[test]
+    fn a_working_bitmap_waits_for_the_loop_before_it_reads() {
+        let (got, asked, waited) = fetch(Level::Working, vec![Ok(vec![1])], true);
+        assert_eq!((got, asked, waited), (Ok(vec![1]), 1, 1));
+        // never idle: refused in words naming the layer, and nothing is read
+        let (got, asked, _) = fetch(Level::Working, vec![], false);
+        assert!(got.unwrap_err().contains("\"a\" is still cooking"));
+        assert_eq!(asked, 0);
+        // idle but still stale: the cook's refusal stands
+        let (got, _, _) = fetch(Level::Draft, vec![Err("out of date".into())], true);
+        assert_eq!(got, Err("out of date".into()));
+    }
+
+    #[test]
+    fn a_bake_is_read_at_once_and_waits_only_when_it_is_missing() {
+        let (got, asked, waited) = fetch(Level::Baked, vec![Ok(vec![2])], true);
+        assert_eq!((got, asked, waited), (Ok(vec![2]), 1, 0));
+        // a lock whose rehydrate hasn't run: wait for it, then read again
+        let (got, asked, waited) = fetch(
+            Level::Baked,
+            vec![Err("no bake yet".into()), Ok(vec![3])],
+            true,
+        );
+        assert_eq!((got, asked, waited), (Ok(vec![3]), 2, 1));
+        // still absent after the loop went idle: refused, not written
+        let (got, _, _) = fetch(
+            Level::Baked,
+            vec![Err("no bake yet".into()), Err("still no bake".into())],
+            true,
+        );
+        assert_eq!(got, Err("still no bake".into()));
+        let (got, asked, _) = fetch(Level::Baked, vec![Err("no bake yet".into())], false);
+        assert!(got.unwrap_err().contains("still cooking"));
+        assert_eq!(asked, 1);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import * as backgroundSource from './backgroundSource';
-import * as cache from './cache';
+import type * as cache from './cache';
 import {
   fillRuleForMarquee,
   isMaskableMarquee,
@@ -719,9 +719,10 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
 
       set((s) => ({ bakingNodeIds: new Set(s.bakingNodeIds).add(nodeId) }));
       try {
-        // the rect the bake was cooked over travels with it (layer-overflow.md)
-        const { bitmap, rect } = await cookFullRes(nodeId);
-        cache.set(nodeId, 'baked', bitmap, rect);
+        // The full cook proves the layer bakes, and leaves its bitmap with Rust's cook loop
+        // (`last_full`), which makes it the bake once the lock commits. The webview keeps none.
+        const { bitmap } = await cookFullRes(nodeId);
+        (bitmap as cache.Closable).close?.();
         set((s) => ({
           scene: {
             ...s.scene,
@@ -741,7 +742,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       set((s) => {
         const target = s.scene.nodes.find((n) => n.id === nodeId);
         if (target?.state !== 'locked') return s;
-        cache.clearLevel(nodeId, 'baked');
         return {
           scene: {
             ...s.scene,

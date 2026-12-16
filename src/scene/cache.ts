@@ -6,6 +6,15 @@ export interface Closable {
   close?: () => void;
 }
 
+/*
+ * What is live in this module (Epic 29 story 6): the thumbnail map (`getThumb`, `setThumb`,
+ * `getThumbSeq`), `clearNode`, `clearAll`, the version store and `PlacedBitmap`. Rust holds every
+ * other cooked bitmap, and the webview asks for one on demand (`cookLayerBitmap` in
+ * `app/cookFeed.ts`). The per-level maps below (`get`, `set`, `getSeq`, `getRect`, `isStale`,
+ * `setStale`, `clearLevel`) are read and written only by `src/cook/`, `src/compositor/` and
+ * `src/dev/`, which still compile against them and which step 6 deletes; no live code touches
+ * them. deferred: story 6 step 6 removes them with those folders.
+ */
 export interface NodeCacheEntry {
   draft?: ImageBitmap;
   working?: ImageBitmap;

@@ -24,7 +24,9 @@ import * as cache from '@/scene/cache';
 import { getHistogram, histogramKey } from '@/scene/histograms';
 import { encodeFrame, tryDecodeFrame } from '@/sidecar/frame';
 import {
+  cookLayerBitmap,
   cookLayerFull,
+  cookLayerPixels,
   pauseCookFeed,
   putPendingFile,
   receive,
@@ -344,6 +346,49 @@ describe('cookLayerFull', () => {
   it('rejects with the command words, which name the layer', async () => {
     tauri.invoke.mockRejectedValueOnce('"Photo" has no decoded source loaded');
     await expect(cookLayerFull('p')).rejects.toThrow('"Photo" has no decoded source loaded');
+  });
+});
+
+describe('cookLayerBitmap and cookLayerPixels (what Rust holds, on demand)', () => {
+  it('asks for the layer at a level and decodes the frame it answers with', async () => {
+    const rect = { x: -8, y: 0, w: 40, h: 30 };
+    tauri.invoke.mockResolvedValueOnce(asMessage(layerFrame({ id: 't', level: 'baked', rect })));
+    const placed = await cookLayerBitmap('t', 'baked');
+    expect(tauri.invoke).toHaveBeenLastCalledWith('cook_layer_bitmap', {
+      layer: 't',
+      level: 'baked',
+    });
+    expect(placed.bitmap).toMatchObject({ width: 2, height: 1 });
+    expect(placed.rect).toEqual(rect);
+  });
+
+  it('gives the pixels as they came: straight-alpha RGBA8, a copy, with the rect', async () => {
+    const message = asMessage(layerFrame({ id: 'a', level: 'working', rect: { x: 1, y: 2 } }));
+    tauri.invoke.mockResolvedValueOnce(message);
+    const pixels = await cookLayerPixels('a', 'working');
+    expect(tauri.invoke).toHaveBeenLastCalledWith('cook_layer_bitmap', {
+      layer: 'a',
+      level: 'working',
+    });
+    expect([pixels.width, pixels.height]).toEqual([2, 1]);
+    expect(Array.from(pixels.data)).toEqual(Array.from(rgba(2, 1)));
+    // a rect with parts missing falls back to the layer's own size
+    expect(pixels.rect).toEqual({ x: 1, y: 2, w: 2, h: 1 });
+    // a copy: the bytes don't alias the message
+    expect(pixels.data.buffer).not.toBe(message);
+  });
+
+  it('rejects with the words Rust gave, naming the layer, so nothing stale is passed off', async () => {
+    tauri.invoke.mockRejectedValueOnce('"Photo" is still cooking after 30 seconds');
+    await expect(cookLayerBitmap('p', 'baked')).rejects.toThrow('"Photo" is still cooking');
+    tauri.invoke.mockRejectedValueOnce('the WORKING cook of "Photo" is out of date');
+    await expect(cookLayerPixels('p', 'working')).rejects.toThrow('out of date');
+  });
+
+  it('does not touch the cache', async () => {
+    tauri.invoke.mockResolvedValueOnce(asMessage(layerFrame({ id: 'z', level: 'working' })));
+    await cookLayerPixels('z', 'working');
+    expect(cache.get('z', 'working')).toBeUndefined();
   });
 });
 
