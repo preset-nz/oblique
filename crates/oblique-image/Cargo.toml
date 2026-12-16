@@ -13,6 +13,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 moxcms = "0.8"
 
 [dev-dependencies]
+# `tests/baseline.rs` holds the pinned parity dumps by their SHA-256. Nothing ships.
+sha2 = "0.10"
 # The parity dumps and renders are PNG files; the generated document is built through the object
 # model. Nothing ships.
 png = "0.17"

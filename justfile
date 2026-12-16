@@ -65,13 +65,13 @@ check:
     # output isn't there, and checking doesn't need it. An existing build is left alone.
     mkdir -p sidecar/dist/oblique-sidecar
     cargo test --workspace --lib
-    # The render crate's tests that need a window's worth of nothing but a GPU: parity with today's
-    # compositor on the dumps in crates/oblique-render/tests/parity/, and tiny documents with known
+    # The render crate's tests that need a window's worth of nothing but a GPU: parity with the pinned
+    # TypeScript compositor on the dumps in crates/oblique-render/tests/parity/, and tiny documents with known
     # answers. With no adapter (CI on Ubuntu) they skip and print why; on a developer's Mac
     # OBLIQUE_REQUIRE_GPU=1 makes a missing GPU a failure, so they never skip silently there.
     OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-render --tests -- --nocapture
     # The raster crate's tests need no GPU, so they run everywhere, CI included: the pure maths against
-    # the TypeScript's cases, the fills on tiny shapes, and parity with today's Canvas 2D rasterisers
+    # the TypeScript's cases, the fills on tiny shapes, and parity with the pinned TypeScript's Canvas 2D rasterisers
     # on the dumps in crates/oblique-raster/tests/parity/.
     cargo test -p oblique-raster --tests -- --nocapture
     # The image crate's tests need no GPU either: decode and resize against the dumps in
@@ -80,14 +80,14 @@ check:
     # The cook crate cooks without a GPU. Its sidecar client is held against the real sidecar through
     # uv (CI has it): ping, the op catalogue, a debug_echo and a masked cook round trip byte for
     # byte, and the errors it names, on stand-ins for the sidecar that die or never answer. Its cook
-    # is held to small documents with known answers, and to today's on the dumps in
+    # is held to small documents with known answers, and to the pinned TypeScript's on the dumps in
     # crates/oblique-cook/tests/parity/ (and story 2's, for WORKING). Those need the fonts of their
     # documents (Helvetica), which Ubuntu lacks: with no font they skip and say so, unless
     # OBLIQUE_REQUIRE_FONTS=1, which a developer's Mac sets (as it does OBLIQUE_REQUIRE_GPU) so
     # nothing skips silently there. Only the last step, compositing what was cooked, needs the GPU.
     OBLIQUE_REQUIRE_FONTS="${OBLIQUE_REQUIRE_FONTS:-$([ -z "${CI:-}" ] && echo 1)}" OBLIQUE_REQUIRE_GPU="${OBLIQUE_REQUIRE_GPU:-$([ -z "${CI:-}" ] && echo 1)}" cargo test -p oblique-cook --tests -- --nocapture
     # The render command, run as the built binary on every document with a cook dump (story 8): its PNG
-    # equals the in-process render and today's export within the cook's composite limits, its colour
+    # equals the in-process render and the pinned TypeScript's export within the cook's composite limits, its colour
     # chunks match, and every refusal exits with its code and writes nothing. The tests that cook need
     # the GPU and the fonts like the ones above; the refusals that fail before the handler asks for a
     # GPU (a bad --set, -o not a PNG, no sidecar) run everywhere. `just render` runs the same binary
@@ -223,7 +223,7 @@ _parity-dump mode *names:
         fi
     done
 
-# Epic 29 story 2: the parity renders to judge by eye. For each parity dump, today's compositor,
+# Epic 29 story 2: the parity renders to judge by eye. For each parity dump, the pinned TypeScript compositor's,
 # the render crate's and their difference side by side, written to ~/Desktop/Claude/oblique-render-parity/
 # with a README saying what to look for. Needs a GPU. `just render-parity` or `just render-parity text-overflow`
 [group('eval')]
@@ -242,7 +242,7 @@ render-parity-doc:
     RENDER_PARITY_DOC=write cargo test -p oblique-render --test gen_doc
 
 # Epic 29 story 3: the rasterisers' parity renders to judge by eye. For each rasteriser call the
-# cook made, today's output, the raster crate's and their amplified difference side by side, one
+# cook made, the pinned TypeScript's output, the raster crate's and their amplified difference side by side, one
 # contact sheet per document, written to ~/Desktop/Claude/oblique-raster-parity/ with a README
 # saying what to look for. No GPU needed. `just raster-parity` or `just raster-parity text-overflow`
 [group('eval')]
@@ -261,7 +261,7 @@ raster-parity-doc:
     RASTER_PARITY_DOC=write cargo test -p oblique-raster --test gen_doc
 
 # Epic 29 story 4: the picture decoder's parity renders to judge by eye. For each recorded source and
-# cook size, today's draw, the image crate's and their amplified difference side by side, written to
+# cook size, the pinned TypeScript's draw, the image crate's and their amplified difference side by side, written to
 # ~/Desktop/Claude/oblique-image-parity/ with a README saying what to look for. No GPU needed.
 # `just image-parity` or `just image-parity image-parity`
 [group('eval')]
@@ -315,8 +315,8 @@ render-cli-parity *names:
     cargo run -q -p oblique-cli --profile render --example cli_sheet -- "$out" {{names}}
     open "$out"
 
-# Epic 29 story 5a: the headless cook's parity renders to judge by eye. For each parity dump, today's
-# export, the crate's (cooked, then composited by the render crate) and their amplified difference
+# Epic 29 story 5a: the headless cook's parity renders to judge by eye. For each parity dump, the pinned
+# TypeScript's export, the crate's (cooked, then composited by the render crate) and their amplified difference
 # side by side, and a contact sheet of the layers that differ, written to
 # ~/Desktop/Claude/oblique-cook-parity/ with a README saying what to look for. Needs the sidecar
 # (uv) and a GPU. `just cook-parity` or `just cook-parity cook-parity`
@@ -330,7 +330,7 @@ cook-parity *names:
     open "$out"
 
 # Epic 29 story 7: the Rust export's renders to judge by eye. For each document with a proof dump, the
-# plain Export PNG and four Export Proof… sets as today's webview export made them, as the Rust
+# plain Export PNG and four Export Proof… sets as the pinned webview export made them, as the Rust
 # export (`export_document`, the path the menu runs) makes them, and their brightened difference, plus
 # a close-up of the top-left registration mark, written to ~/Desktop/Claude/oblique-export-rust/ with a
 # README saying what to look for. Needs the sidecar (uv), the fonts of the documents and a GPU.

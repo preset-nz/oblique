@@ -18,6 +18,8 @@ serde = { version = "1", features = ["derive"] }
 zeno = "0.3"
 
 [dev-dependencies]
+# `tests/baseline.rs` holds the pinned parity dumps by their SHA-256. Nothing ships.
+sha2 = "0.10"
 serde_json = "1"
 # Parity dumps and renders are PNG files, and the generated test document's pictures. Nothing ships.
 png = "0.17"

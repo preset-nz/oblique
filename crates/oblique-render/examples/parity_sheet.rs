@@ -1,4 +1,4 @@
-//! `just render-parity`: for each parity dump, today's compositor, this one and the difference
+//! `just render-parity`: for each parity dump, the pinned TypeScript compositor's, this one and the difference
 //! side by side in one PNG, and a README saying what to look at. `cargo run -p oblique-render
 //! --example parity_sheet -- <folder> [name...]`.
 
@@ -122,7 +122,7 @@ fn main() -> Result<(), String> {
     let mut readme = String::from(
         "# Oblique render parity\n\n\
          Each PNG here is one document, composited at the working size (half the page) three ways, left to right:\n\n\
-         1. **today**: what the app's Canvas 2D compositor makes of it (what you see in the window now);\n\
+         1. **pinned**: what the TypeScript Canvas 2D compositor made of it, kept as the baseline and never regenerated;\n\
          2. **new**: the same layers composited by the new render crate on the GPU;\n\
          3. **difference**: the two subtracted and brightened eight times, so a difference of 2 levels out of 255 is faintly visible. Black means identical.\n\n\
          Transparent areas show as a grey checkerboard in the first two panels. What matters is whether panels 1 and 2 look the same to you; the third only shows where they don't.\n\n\
