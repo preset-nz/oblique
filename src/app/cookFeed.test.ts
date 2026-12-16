@@ -18,6 +18,7 @@ const notify = vi.hoisted(() => vi.fn());
 vi.mock('@preset.nz/ux-kit', () => ({ notify }));
 
 import { useLastCookStore } from '@/app/lastCook';
+import { clearFrame, getFrameBuffer } from '@/canvas/frameBuffer';
 import { staleLookupFor } from '@/compositor/composite';
 import * as cache from '@/scene/cache';
 import { getHistogram, histogramKey } from '@/scene/histograms';
@@ -46,6 +47,26 @@ vi.stubGlobal('createImageBitmap', async (img: FakeImageData) => ({
   close: () => {},
 }));
 
+// no OffscreenCanvas in node either: a buffer records what was drawn into it
+const drawn: {
+  canvas: unknown;
+  bitmap: { width: number; height: number; data: Uint8ClampedArray };
+}[] = [];
+class FakeCanvas {
+  constructor(
+    public width: number,
+    public height: number,
+  ) {}
+  getContext() {
+    return {
+      clearRect: () => {},
+      drawImage: (bitmap: { width: number; height: number; data: Uint8ClampedArray }) =>
+        drawn.push({ canvas: this, bitmap }),
+    };
+  }
+}
+vi.stubGlobal('OffscreenCanvas', FakeCanvas);
+
 const rgba = (w: number, h: number) => new Uint8Array(w * h * 4).map((_, i) => i % 251);
 const layerFrame = (extra: Record<string, unknown>, w = 2, h = 1) =>
   encodeFrame({ kind: 'layer', width: w, height: h, ...extra }, rgba(w, h));
@@ -59,6 +80,8 @@ const bins = () => ({
 });
 
 beforeEach(() => {
+  drawn.length = 0;
+  clearFrame();
   cache.clearAll();
   cache.setStale([]);
   useLastCookStore.setState({ last: null });
@@ -138,6 +161,79 @@ describe('layer frames', () => {
     );
     expect(cache.get('a', 'draft')).toBeDefined();
     expect(cache.isStale('a', 'working')).toBe(true);
+  });
+});
+
+describe('frame messages (Rust composites the picture)', () => {
+  const frame = (w: number, h: number, extra: Record<string, unknown> = {}) =>
+    asMessage(
+      encodeFrame(
+        { kind: 'frame', width: w, height: h, docWidth: w * 2, docHeight: h * 2, ...extra },
+        rgba(w, h),
+      ),
+    );
+
+  it('a frame lands in the buffer canvas at its own size, bytes as sent', async () => {
+    await receive(frame(3, 2));
+    const buffer = getFrameBuffer() as unknown as FakeCanvas;
+    expect([buffer.width, buffer.height]).toEqual([3, 2]);
+    expect(drawn).toHaveLength(1);
+    expect(Array.from(drawn[0].bitmap.data)).toEqual(Array.from(rgba(3, 2)));
+  });
+
+  it('the next frame of the same size reuses the buffer, a new size makes another', async () => {
+    await receive(frame(3, 2));
+    const first = getFrameBuffer();
+    await receive(frame(3, 2));
+    expect(getFrameBuffer()).toBe(first);
+    await receive(frame(6, 4));
+    expect(getFrameBuffer()).not.toBe(first);
+    expect((getFrameBuffer() as unknown as FakeCanvas).width).toBe(6);
+  });
+
+  it('a frame that a newer one has overtaken is not drawn', async () => {
+    void receive(frame(2, 1));
+    void receive(frame(2, 1));
+    await receive(frame(4, 2));
+    expect(drawn.map((d) => d.bitmap.width)).toEqual([4]);
+  });
+
+  it('a frame does not touch the layer cache', async () => {
+    await receive(frame(2, 1));
+    expect(cache.getThumb('a')).toBeUndefined();
+    expect(cache.get('a', 'working')).toBeUndefined();
+  });
+
+  it('a frame with the wrong payload size is dropped and the next one lands', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await receive(asMessage(encodeFrame({ kind: 'frame', width: 4, height: 4 }, rgba(1, 1))));
+    expect(getFrameBuffer()).toBeNull();
+    await receive(frame(2, 1));
+    expect(getFrameBuffer()).not.toBeNull();
+    spy.mockRestore();
+  });
+});
+
+describe('thumb messages (the layer list)', () => {
+  it('a thumb lands in the thumbnail map by layer id and not in the layer cache', async () => {
+    await receive(
+      asMessage(encodeFrame({ kind: 'thumb', id: 'a', width: 2, height: 1 }, rgba(2, 1))),
+    );
+    const thumb = cache.getThumb('a') as unknown as { data: Uint8ClampedArray };
+    expect(Array.from(thumb.data)).toEqual(Array.from(rgba(2, 1)));
+    expect(cache.get('a', 'draft')).toBeUndefined();
+    expect(cache.getThumbSeq('a')).toBeDefined();
+  });
+
+  it('a newer thumb replaces the older, and clearing the node drops it', async () => {
+    const send = () =>
+      receive(asMessage(encodeFrame({ kind: 'thumb', id: 'a', width: 2, height: 1 }, rgba(2, 1))));
+    await send();
+    const first = cache.getThumbSeq('a') ?? 0;
+    await send();
+    expect(cache.getThumbSeq('a')).toBeGreaterThan(first);
+    cache.clearNode('a');
+    expect(cache.getThumb('a')).toBeUndefined();
   });
 });
 

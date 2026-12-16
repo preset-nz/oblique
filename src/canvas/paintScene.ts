@@ -5,7 +5,7 @@ const CHECKER_SQUARE_PX = 16;
 const CHECKER_LIGHT = '#3a3a3a';
 const CHECKER_DARK = '#2a2a2a';
 
-/** On-screen composite target — the WORKING resolution (architecture.md §Compositor). */
+/** On-screen composite target — the WORKING resolution (architecture.md §Compositor). Rust composites at it. */
 export const DISPLAY_LEVEL: Resolution = 'working';
 
 /**
@@ -46,24 +46,6 @@ function drawCheckerboard(ctx: CanvasRenderingContext2D, w: number, h: number): 
   ctx.fillRect(0, 0, w, h);
 }
 
-/**
- * The `useViewTransformStore` half of the recompute-vs-reblit decision:
- * true only when the document's own dimensions changed, false for a pure
- * pan/zoom (`view.scale`/`tx`/`ty`) change. `Viewport.tsx`'s view-store
- * subscription calls this directly; the scene-store and cache-version
- * subscriptions always force a recompute unconditionally (any scene or
- * cache mutation is scene content, not a viewport concern) — this predicate
- * only needs to exist for the case that must NOT trigger one
- * (architecture.md §Compositor acceptance: "pan/zoom never triggers a
- * recomposite").
- */
-export function viewChangeNeedsRecomposite(
-  prev: { docW: number; docH: number },
-  next: { docW: number; docH: number },
-): boolean {
-  return prev.docW !== next.docW || prev.docH !== next.docH;
-}
-
 /** Composite-buffer size at `level`: document size scaled by the level's factor, minimum 1px per side. */
 export function computeBufferSize(docW: number, docH: number, level: Resolution): [number, number] {
   const factor = resolutionFactorFor(level);
@@ -80,7 +62,11 @@ export function ensureBuffer(
   return new OffscreenCanvas(width, height);
 }
 
-/** Rebuild `buffer`'s contents from the scene — the expensive, dirty-gated step. */
+/**
+ * Rebuild `buffer`'s contents from the scene with the Canvas 2D compositor. The viewport no longer
+ * calls it (Rust composites; `frameBuffer.ts`); only the dev parity dump (`dev/renderDump.ts`)
+ * does. deferred: story 6 step 6 deletes it with `src/compositor/`.
+ */
 export function recompositeBuffer(buffer: OffscreenCanvas, scene: Scene, level: Resolution): void {
   const ctx = buffer.getContext('2d');
   if (!ctx) return;
@@ -89,7 +75,19 @@ export function recompositeBuffer(buffer: OffscreenCanvas, scene: Scene, level: 
 }
 
 /**
- * Blit the composite buffer onto the visible canvas: checkerboard first (so
+ * Does a view-transform store change need a repaint? Pan and zoom (`view`) and a document size
+ * change do; the cursor position, which moves on every pointermove, does not. A repaint is only
+ * `blitScene`: nothing here asks Rust for a composite, so pan and zoom never cost a cook.
+ */
+export function viewChangeNeedsPaint(
+  next: { view: unknown; docW: number; docH: number },
+  prev: { view: unknown; docW: number; docH: number },
+): boolean {
+  return next.view !== prev.view || next.docW !== prev.docW || next.docH !== prev.docH;
+}
+
+/**
+ * Blit the frame buffer (Rust's last composite, `frameBuffer.ts`) onto the visible canvas: checkerboard first (so
  * transparency in the composite shows through), then the buffer scaled up
  * to document size. `ctx` is expected to already carry the document->screen
  * view transform (see `Viewport.tsx`); this draws purely in document space

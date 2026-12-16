@@ -10,8 +10,10 @@
 //!   sidecar is up (`sidecar.rs`).
 //! - **Where it sends.** Every [`Out`] is one frame in the sidecar's format ([`encode`]) down the
 //!   subscribed `Channel`, as raw bytes: no JSON number array on any path. The layers, the stale
-//!   report and the missing sources also go to the preview thread (`preview.rs`), which composites
-//!   them and sends a `frame` down the same channel.
+//!   report, the missing sources and the background picture also go to the preview thread
+//!   (`preview.rs`), which composites them and sends a `frame` down the same channel. A cooked
+//!   layer reaches the webview only as a DRAFT `thumb` for the layer list; the viewport draws the
+//!   frames.
 //!
 //! **It cooks nothing until [`cook_subscribe`].** Until then the window behaves as it did before
 //! the loop existed; the only thing the loop does on its own is build its `Cooker` when a sidecar
@@ -107,7 +109,7 @@ impl CookState {
             },
             move |out| {
                 feeding.feed(&out);
-                let bytes = encode(&out);
+                let Some(bytes) = encode(&out) else { return };
                 if let Some(channel) = to.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
                     // the webview is gone (closing, or reloading): the next subscribe says all again
                     let _ = channel.send(InvokeResponseBody::Raw(bytes));
@@ -123,23 +125,26 @@ impl CookState {
 
     /// Tells the loop what the document host does: a commit is an edit, and an open or new
     /// document drops every cache. (`sidecar_up` is `supervise`'s to say.) The preview thread is
-    /// told the same two things, after the loop: a commit reads the plan again, and a replaced
+    /// told the same two things, before the loop: a commit reads the plan again, and a replaced
     /// document drops its layers.
     pub fn listen_to(&self, host: &DocumentHost) {
+        // the preview's hooks come first: a replaced document drops its layers before anything the
+        // cook loop makes for the new one can reach it
+        // (under the document's lock: a send, and nothing that reads it)
+        let preview = self.preview.clone();
+        host.on_replaced(move || preview.send(Msg::Reset));
+        let preview = self.preview.clone();
+        host.on_change(move || preview.send(Msg::Scene));
         let cook = self.cook.clone();
         host.on_change(move || cook.changed());
         let cook = self.cook.clone();
         host.on_replaced(move || cook.reset());
-        // under the document's lock: a send, and nothing that reads it
-        let preview = self.preview.clone();
-        host.on_change(move || preview.send(Msg::Scene));
-        let preview = self.preview.clone();
-        host.on_replaced(move || preview.send(Msg::Reset));
     }
 }
 
 /// The wire form of a layer's bitmap: the header the webview's `cookFeed` reads, then
-/// `width * height * 4` bytes of straight-alpha RGBA8.
+/// `width * height * 4` bytes of straight-alpha RGBA8. Only the full-size cook's answer
+/// ([`cook_layer_full`]) is made this way now.
 fn layer_frame(id: &str, level: Level, placed: &Placed) -> Vec<u8> {
     let mut header = Map::new();
     header.insert("kind".into(), json!("layer"));
@@ -157,11 +162,33 @@ fn layer_frame(id: &str, level: Level, placed: &Placed) -> Vec<u8> {
     encode_frame(&Value::Object(header), &placed.bitmap.data)
 }
 
-/// One [`Out`] as one frame, in the sidecar's format (`[u32 LE header_len][JSON header][payload]`).
-/// Only `layer` has a payload.
-pub fn encode(out: &Out) -> Vec<u8> {
-    match out {
-        Out::Layer { id, level, placed } => layer_frame(id, *level, placed),
+/// A layer's DRAFT bitmap for the layer list's thumbnail: header `{kind: "thumb", id, width,
+/// height}`, then `width * height * 4` bytes of straight-alpha RGBA8. DRAFT is one eighth of the
+/// size, so it is small.
+fn thumb_frame(id: &str, placed: &Placed) -> Vec<u8> {
+    encode_frame(
+        &json!({
+            "kind": "thumb",
+            "id": id,
+            "width": placed.bitmap.width,
+            "height": placed.bitmap.height,
+        }),
+        &placed.bitmap.data,
+    )
+}
+
+/// One [`Out`] as one frame in the sidecar's format (`[u32 LE header_len][JSON header][payload]`),
+/// or `None` when the webview has no use for it. Only `thumb` has a payload. A cooked layer is
+/// the preview's to composite: the webview sees its DRAFT as a thumbnail, and nothing of the
+/// WORKING or BAKED bitmaps (the on-demand command for those is story 6's next step).
+pub fn encode(out: &Out) -> Option<Vec<u8>> {
+    Some(match out {
+        Out::Layer {
+            id,
+            level: Level::Draft,
+            placed,
+        } => thumb_frame(id, placed),
+        Out::Layer { .. } | Out::Background(_) => return None,
         Out::Stale(layers) => {
             let layers: Map<String, Value> = layers
                 .iter()
@@ -201,12 +228,12 @@ pub fn encode(out: &Out) -> Vec<u8> {
             &[],
         ),
         Out::Failed(message) => encode_frame(&json!({"kind": "failed", "message": message}), &[]),
-        // the webview has no use for it yet: the preview draws the placeholder (step 2 of story 6)
+        // the webview has no use for it: the preview draws the placeholder
         Out::SourceMissing { id, missing } => encode_frame(
             &json!({"kind": "sourceMissing", "id": id, "missing": missing}),
             &[],
         ),
-    }
+    })
 }
 
 /// The webview is listening: register its channel, then let the loop cook. The loop sends what
@@ -295,26 +322,24 @@ mod tests {
     }
 
     #[test]
-    fn a_pixel_layer_is_a_header_and_its_rgba_with_no_rect() {
+    fn a_draft_layer_is_a_thumb_a_header_and_its_rgba() {
         let p = placed(3, 2, None);
         let bytes = encode(&Out::Layer {
             id: "a".into(),
             level: Level::Draft,
             placed: Arc::clone(&p),
-        });
+        })
+        .expect("a draft goes to the layer list");
         let (header, payload) = split(&bytes);
-        assert_eq!(header["kind"], "layer");
-        assert_eq!(header["id"], "a");
-        assert_eq!(header["level"], "draft");
-        assert_eq!(header["width"], 3);
-        assert_eq!(header["height"], 2);
-        assert_eq!(header["payload_bytes"], 24);
-        assert!(header.get("rect").is_none(), "left out, not null: {header}");
+        assert_eq!(
+            header,
+            json!({"kind": "thumb", "id": "a", "width": 3, "height": 2, "payload_bytes": 24})
+        );
         assert_eq!(payload, p.bitmap.data.as_slice());
     }
 
     #[test]
-    fn a_placed_layer_carries_its_rect_and_the_level_is_named() {
+    fn a_placed_layers_thumb_has_no_rect_and_a_working_or_baked_layer_is_not_sent() {
         let rect = RasterRect {
             x: -10.0,
             y: 5.5,
@@ -323,26 +348,47 @@ mod tests {
         };
         let bytes = encode(&Out::Layer {
             id: "t".into(),
-            level: Level::Baked,
+            level: Level::Draft,
             placed: placed(2, 2, Some(rect)),
-        });
+        })
+        .unwrap();
         let (header, payload) = split(&bytes);
+        assert!(header.get("rect").is_none(), "{header}");
+        assert_eq!(payload.len(), 16);
+        // the preview composites these; the webview doesn't hold them
+        for level in [Level::Working, Level::Baked] {
+            assert!(encode(&Out::Layer {
+                id: "t".into(),
+                level,
+                placed: placed(2, 2, None),
+            })
+            .is_none());
+        }
+        assert!(encode(&Out::Background(None)).is_none());
+    }
+
+    #[test]
+    fn the_full_size_cooks_answer_is_still_a_layer_frame_with_its_rect_and_level() {
+        let rect = RasterRect {
+            x: -10.0,
+            y: 5.5,
+            w: 120.0,
+            h: 80.0,
+        };
+        let p = placed(2, 2, Some(rect));
+        let bytes = layer_frame("t", Level::Baked, &p);
+        let (header, payload) = split(&bytes);
+        assert_eq!(header["kind"], "layer");
         assert_eq!(header["level"], "baked");
         assert_eq!(
             header["rect"],
             json!({"x": -10.0, "y": 5.5, "w": 120.0, "h": 80.0})
         );
         assert_eq!(payload.len(), 16);
-    }
-
-    #[test]
-    fn working_is_named_working() {
-        let bytes = encode(&Out::Layer {
-            id: "a".into(),
-            level: Level::Working,
-            placed: placed(1, 1, None),
-        });
-        assert_eq!(split(&bytes).0["level"], "working");
+        let bytes = layer_frame("a", Level::Working, &placed(1, 1, None));
+        let (header, _) = split(&bytes);
+        assert_eq!(header["level"], "working");
+        assert!(header.get("rect").is_none(), "left out, not null: {header}");
     }
 
     #[test]
@@ -350,7 +396,8 @@ mod tests {
         let bytes = encode(&Out::Stale(vec![
             ("a".into(), vec![Level::Draft, Level::Working]),
             ("b".into(), vec![Level::Working]),
-        ]));
+        ]))
+        .unwrap();
         let (header, payload) = split(&bytes);
         assert_eq!(header["kind"], "stale");
         assert_eq!(
@@ -363,7 +410,7 @@ mod tests {
 
     #[test]
     fn nothing_stale_is_an_empty_map() {
-        let bytes = encode(&Out::Stale(vec![]));
+        let bytes = encode(&Out::Stale(vec![])).unwrap();
         let (header, _) = split(&bytes);
         assert_eq!(header["layers"], json!({}));
     }
@@ -375,7 +422,8 @@ mod tests {
             "a".into(),
             "m1".into(),
             bins.clone(),
-        )]));
+        )]))
+        .unwrap();
         let (header, payload) = split(&bytes);
         assert_eq!(header["kind"], "histograms");
         assert_eq!(
@@ -394,7 +442,8 @@ mod tests {
             sidecar_ms: 8.0,
             width: 640,
             height: 480,
-        });
+        })
+        .unwrap();
         let (header, payload) = split(&bytes);
         assert_eq!(
             header,
@@ -417,7 +466,8 @@ mod tests {
         let bytes = encode(&Out::SourceMissing {
             id: "a".into(),
             missing: true,
-        });
+        })
+        .unwrap();
         let (header, payload) = split(&bytes);
         assert_eq!(
             header,
@@ -428,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_failure_is_its_message() {
-        let bytes = encode(&Out::Failed("the sidecar exited".into()));
+        let bytes = encode(&Out::Failed("the sidecar exited".into())).unwrap();
         let (header, payload) = split(&bytes);
         assert_eq!(header["kind"], "failed");
         assert_eq!(header["message"], "the sidecar exited");
@@ -442,7 +492,8 @@ mod tests {
             id: "a".into(),
             level: Level::Draft,
             placed: Arc::clone(&p),
-        });
+        })
+        .unwrap();
         let (frame, used) = try_decode_frame(&bytes).unwrap().unwrap();
         assert_eq!(used, bytes.len());
         assert_eq!(frame.payload, p.bitmap.data);

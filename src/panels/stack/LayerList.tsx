@@ -85,7 +85,7 @@ function Thumbnail({ node }: { node: SceneNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cacheVersion = useCacheVersionStore((s) => s.cacheVersion);
 
-  // cacheVersion is a redraw trigger only (cache.get reads the module-scope
+  // cacheVersion is a redraw trigger only (cache.getThumb reads the module-scope
   // cache map, not React state) — it must stay in the deps array.
   // biome-ignore lint/correctness/useExhaustiveDependencies: trigger-only dep, not read in the body
   useEffect(() => {
@@ -94,7 +94,7 @@ function Thumbnail({ node }: { node: SceneNode }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, THUMB_SIZE, THUMB_SIZE);
-    const bitmap = cache.get(node.id, 'draft');
+    const bitmap = cache.getThumb(node.id);
     if (!bitmap) return;
     const { x, y, w, h } = fitContain(bitmap.width, bitmap.height, THUMB_SIZE);
     ctx.drawImage(bitmap, x, y, w, h);

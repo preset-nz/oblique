@@ -4,7 +4,9 @@
 //! The thread owns one [`Renderer`] (built on it, never moved onto it), one [`Layers`] and the
 //! latest [`Plan`]. It is told four things, in order, on one channel:
 //!
-//! - **`Layer`, `Stale`, `SourceMissing`**: the cook loop's [`Out`]s ([`Preview::feed`]);
+//! - **`Layer`, `Stale`, `SourceMissing`, `Background`**: the cook loop's [`Out`]s
+//!   ([`Preview::feed`]). An image background is decoded by the loop (the one-shot cook's decode,
+//!   `Cooker::background_picture`) and put into `Layers` here, so a frame draws it as an export does;
 //! - **`Scene`**: the document committed (the host's `on_change` hook, which runs under the
 //!   document's lock and so only sends). The plan is read again, on this thread, outside any cook;
 //! - **`Reset`**: a document was opened or made; everything held belongs to the old one.
@@ -22,8 +24,8 @@
 //! **The frame** is `[u32 LE header_len][JSON header][payload]` (`oblique_cook::frame`): the header
 //! is `{kind: "frame", width, height, docWidth, docHeight, payload_bytes}` and the payload is
 //! `width * height * 4` bytes of straight-alpha RGBA8 from [`Renderer::composite`]. No checkerboard
-//! is in it: transparent pixels stay transparent for the webview to draw through. In this step the
-//! webview ignores it.
+//! is in it: transparent pixels stay transparent for the webview to draw through. The viewport
+//! blits it (`src/app/cookFeed.ts`).
 //!
 //! See `guidance/projects/oblique/features/29-render-cli/delete-webview-cook.md`.
 
@@ -34,7 +36,7 @@ use std::thread;
 
 use oblique_cook::frame::encode_frame;
 use oblique_cook::live::Out;
-use oblique_cook::Placed;
+use oblique_cook::{Placed, Rgba8 as CookRgba8};
 use oblique_render::{Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
 use serde_json::json;
 
@@ -56,6 +58,9 @@ pub enum Msg {
     Stale(Vec<(String, Vec<Level>)>),
     /// A layer's picture can't be read, or can again (`Out::SourceMissing`).
     SourceMissing { id: String, missing: bool },
+    /// The decoded picture of an image background, or `None` when it is a colour or can't be read
+    /// (`Out::Background`).
+    Background(Option<Arc<CookRgba8>>),
     /// The document committed: read the plan again and composite.
     Scene,
     /// A document was opened or made: drop everything.
@@ -77,6 +82,7 @@ impl Msg {
                 id: id.clone(),
                 missing: *missing,
             }),
+            Out::Background(picture) => Some(Msg::Background(picture.clone())),
             Out::Histograms(_) | Out::LastCook { .. } | Out::Failed(_) => None,
         }
     }
@@ -161,6 +167,14 @@ impl PreviewState {
                     self.layer_writes += 1;
                     self.wants_composite = true;
                 }
+            }
+            Msg::Background(picture) => {
+                // a picture with no pixels is no picture: the background draws nothing
+                let bitmap = picture
+                    .and_then(|b| Bitmap::new(b.width, b.height, b.data.clone()).ok());
+                self.layers.set_background(bitmap);
+                self.layer_writes += 1;
+                self.wants_composite = true;
             }
             Msg::Scene => {
                 self.needs_plan = true;
@@ -695,6 +709,132 @@ mod tests {
             payload(&got),
             want.data,
             "a moved layer is a fresh composite"
+        );
+    }
+
+    #[test]
+    fn a_background_picture_is_put_into_the_layers_and_composites_once_and_a_reset_drops_it() {
+        let mut s = settled();
+        let picture = Arc::new(CookRgba8 {
+            width: 2,
+            height: 2,
+            data: vec![7; 16],
+        });
+        assert!(s.step(vec![Msg::Background(Some(picture))], || None));
+        assert!(s.layers().has_background());
+        // none: a colour background, or a picture that can't be read
+        assert!(s.step(vec![Msg::Background(None)], || None));
+        assert!(!s.layers().has_background());
+        let picture = Arc::new(CookRgba8 {
+            width: 1,
+            height: 1,
+            data: vec![1, 2, 3, 4],
+        });
+        s.step(vec![Msg::Background(Some(picture))], || None);
+        s.step(vec![Msg::Reset], || Some(plan(&["a"])));
+        assert!(!s.layers().has_background(), "the old document's picture");
+    }
+
+    #[test]
+    fn what_the_cook_says_of_the_background_reaches_the_preview() {
+        assert!(matches!(
+            Msg::from_out(&Out::Background(None)),
+            Some(Msg::Background(None))
+        ));
+    }
+
+    /// A link with a catalogue of nothing: a document with no layers asks the sidecar for nothing.
+    struct NoSidecar;
+
+    impl oblique_cook::sidecar::SidecarLink for NoSidecar {
+        fn request(
+            &mut self,
+            _header: serde_json::Value,
+            _payload: &[u8],
+            _timeout: std::time::Duration,
+            _cancel: Option<&oblique_cook::Cancel>,
+        ) -> Result<(serde_json::Value, Vec<u8>), oblique_cook::CookError> {
+            Ok((json!({"ok": true, "ops": []}), vec![]))
+        }
+    }
+
+    #[test]
+    fn an_image_background_is_drawn_in_the_frame_as_the_one_shot_composite_draws_it() {
+        use oblique_cook::scene::{Background as SceneBackground, Scene};
+        use oblique_cook::{Caches, Cooked, Cooker};
+
+        let Some(mut direct) = gpu() else { return };
+        // the picture is a pending file, so no disk is touched: 6 x 4, opaque (the decode of a
+        // translucent pixel is premultiplied and back, as the webview's was), every pixel different
+        let picture = CookRgba8 {
+            width: 6,
+            height: 4,
+            data: (0..6 * 4 * 4)
+                .map(|i| if i % 4 == 3 { 255 } else { (i * 9 + 5) as u8 })
+                .collect(),
+        };
+        let mut caches = Caches::default();
+        caches.set_pending(
+            "pending://bg.png".into(),
+            oblique_render::encode_png(&picture),
+        );
+        let scene = Scene {
+            document_size: [16.0, 8.0],
+            background: Some(SceneBackground::Image {
+                source: "pending://bg.png".into(),
+            }),
+            layers: vec![],
+        };
+        let mut cooker = Cooker::over(NoSidecar).expect("a cooker over a stub");
+        // what the loop decodes (and `cook_scene` decodes the same way)
+        let decoded = cooker
+            .background_picture(&mut caches, &scene, None)
+            .unwrap()
+            .expect("an image background has a picture");
+        assert_eq!(*decoded, picture, "the decode is the picture that was encoded");
+
+        let mut plan = plan(&[]);
+        plan.background = Some(oblique_render::Background::Image {
+            source_path: "pending://bg.png".into(),
+            source_size: [6.0, 4.0],
+        });
+        // the one-shot's way: the cooked result as the compositor takes it
+        let cooked = Cooked {
+            level: DISPLAY_LEVEL,
+            layers: vec![],
+            background: Some((*decoded).clone()),
+        };
+        let want = direct
+            .composite(&plan, &Layers::from_cooked(&cooked), DISPLAY_LEVEL)
+            .unwrap();
+        assert!(
+            want.data.iter().any(|&b| b != 0),
+            "the background is in the picture"
+        );
+
+        let current = Arc::new(std::sync::Mutex::new(plan.clone()));
+        let reading = Arc::clone(&current);
+        let (frames, rx) = mpsc::channel();
+        let preview = Preview::start(
+            move || Some(reading.lock().unwrap().clone()),
+            || true,
+            move |bytes| {
+                let _ = frames.send(bytes);
+            },
+        );
+        preview.feed(&Out::Background(Some(decoded)));
+        preview.send(Msg::Scene);
+        let mut got = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("a frame");
+        while let Ok(more) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
+            got = more;
+        }
+        let n = u32::from_le_bytes(got[..4].try_into().unwrap()) as usize;
+        assert_eq!(
+            &got[4 + n..],
+            want.data.as_slice(),
+            "the frame is the one-shot composite, image background and all"
         );
     }
 }

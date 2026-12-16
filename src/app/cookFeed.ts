@@ -1,6 +1,7 @@
 import { notify } from '@preset.nz/ux-kit';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLastCookStore } from '@/app/lastCook';
+import { drawFrame } from '@/canvas/frameBuffer';
 import * as cache from '@/scene/cache';
 import { histogramFromWire, histogramKey, setHistogram } from '@/scene/histograms';
 import type { RasterRect } from '@/scene/rasterRect';
@@ -12,7 +13,12 @@ import { encodeFrame, type Frame, tryDecodeFrame } from '@/sidecar/frame';
  * watches the document and cooks stale layers over the one sidecar; this is the end that files
  * the results where the compositor reads them:
  *
- * - `layer`: a cooked bitmap, into `cache.set` with the rect it was cooked over;
+ * - `frame` (Epic 29 story 6): the document composited in Rust at WORKING, drawn into the
+ *   viewport's buffer (`canvas/frameBuffer.ts`). A frame a newer one has overtaken is not drawn;
+ * - `thumb`: a layer's DRAFT bitmap for the layer list, into `cache.setThumb`;
+ * - `layer`: a cooked bitmap, into `cache.set` with the rect it was cooked over. Rust no longer
+ *   sends it for compositing (the full-size cook's answer is read by `cookLayerFull`, not here);
+ *   deferred: story 6 step 6 deletes the case;
  * - `stale`: every layer that is stale at some level (`cache.setStale`), which the compositor's
  *   freshness rule reads instead of a dirty flag;
  * - `histograms`: the bins under each modifier that asked for them;
@@ -38,19 +44,17 @@ function toBytes(message: unknown): Uint8Array {
   return new Uint8Array(message as number[]); // defensive: JSON fallback shape
 }
 
-/** The bitmap of a `layer` frame, and the rect it was cooked over (absent for a pixel layer). */
-async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
-  const { width, height, rect } = frame.header as {
-    width?: unknown;
-    height?: unknown;
-    rect?: Partial<RasterRect>;
-  };
+/** The bitmap a `layer`, `thumb` or `frame` message carries: straight-alpha RGBA8, `width * height * 4`. */
+async function bitmapFrom(frame: Frame): Promise<ImageBitmap> {
+  const { width, height } = frame.header as { width?: unknown; height?: unknown };
   if (typeof width !== 'number' || typeof height !== 'number') {
-    throw new Error('a layer frame without a size');
+    throw new Error(`a ${String(frame.header.kind)} frame without a size`);
   }
   const { payload } = frame;
   if (payload.byteLength !== width * height * 4) {
-    throw new Error(`a ${width}x${height} layer frame carries ${payload.byteLength} bytes`);
+    throw new Error(
+      `a ${width}x${height} ${String(frame.header.kind)} frame carries ${payload.byteLength} bytes`,
+    );
   }
   // a view over the message, no copy: the bytes are straight-alpha RGBA8, as the sidecar sends them
   const data = new Uint8ClampedArray(
@@ -58,7 +62,17 @@ async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
     payload.byteOffset,
     payload.byteLength,
   );
-  const bitmap = await createImageBitmap(new ImageData(data, width, height));
+  return createImageBitmap(new ImageData(data, width, height));
+}
+
+/** The bitmap of a `layer` frame, and the rect it was cooked over (absent for a pixel layer). */
+async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
+  const bitmap = await bitmapFrom(frame);
+  const { width, height, rect } = frame.header as {
+    width: number;
+    height: number;
+    rect?: Partial<RasterRect>;
+  };
   const placed: cache.PlacedBitmap = { bitmap };
   if (rect)
     placed.rect = { x: rect.x ?? 0, y: rect.y ?? 0, w: rect.w ?? width, h: rect.h ?? height };
@@ -68,6 +82,17 @@ async function placedFrom(frame: Frame): Promise<cache.PlacedBitmap> {
 async function apply(frame: Frame): Promise<void> {
   const h = frame.header;
   switch (h.kind) {
+    case 'frame': {
+      const bitmap = await bitmapFrom(frame);
+      drawFrame(bitmap);
+      bitmap.close?.();
+      return;
+    }
+    case 'thumb': {
+      if (typeof h.id !== 'string') return;
+      cache.setThumb(h.id, await bitmapFrom(frame));
+      return;
+    }
     case 'layer': {
       if (typeof h.id !== 'string' || !isLevel(h.level)) return;
       const { bitmap, rect } = await placedFrom(frame);
@@ -115,16 +140,29 @@ async function apply(frame: Frame): Promise<void> {
 
 let queue: Promise<void> = Promise.resolve();
 let paused = false;
+/** How many `frame` messages have arrived: the one with the highest number is the only one drawn. */
+let newestFrame = 0;
 
 /**
  * Takes one message off the channel. They are applied in arrival order; one that can't be
- * decoded or applied is logged and the ones after it still land.
+ * decoded or applied is logged and the ones after it still land. A `frame` that a newer `frame`
+ * has overtaken by the time its turn comes is skipped, never decoded: a 4096² frame is 16 MB, and
+ * drawing every one of a backlog would only show the picture late.
  */
 export function receive(message: unknown): Promise<void> {
+  let decoded: ReturnType<typeof tryDecodeFrame> = null;
+  let decodeError: unknown;
+  try {
+    decoded = tryDecodeFrame(toBytes(message));
+  } catch (err) {
+    decodeError = err;
+  }
+  const frameNumber = decoded?.frame.header.kind === 'frame' ? ++newestFrame : 0;
   queue = queue.then(async () => {
     if (paused) return;
+    if (frameNumber !== 0 && frameNumber !== newestFrame) return;
     try {
-      const decoded = tryDecodeFrame(toBytes(message));
+      if (decodeError) throw decodeError;
       if (decoded) await apply(decoded.frame);
     } catch (err) {
       console.error('[cookFeed]', err);

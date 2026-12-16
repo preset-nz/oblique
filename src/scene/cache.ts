@@ -55,6 +55,15 @@ const rectMap = new Map<string, RasterRect>();
  */
 const staleMap = new Map<string, ReadonlySet<CacheLevel>>();
 
+/**
+ * Each layer's DRAFT bitmap for the layer list's thumbnail (Epic 29 story 6): Rust pushes it as a
+ * `thumb` message when the DRAFT cook finishes. The compositor's pictures are Rust's now, so this
+ * is the one per-layer bitmap the layer list still reads. Keyed by layer id; DRAFT is one eighth
+ * of the size, so it is small.
+ */
+const thumbMap = new Map<string, ImageBitmap>();
+const thumbSeqMap = new Map<string, number>();
+
 /** A cooked bitmap and the rect it was cooked over (the full-size cook's result; absent rect = the logical frame). */
 export interface PlacedBitmap {
   bitmap: ImageBitmap;
@@ -110,6 +119,24 @@ export function set(
   useCacheVersionStore.getState().bump();
 }
 
+/** The layer's thumbnail bitmap (its DRAFT cook), if Rust has sent one. */
+export function getThumb(nodeId: string): ImageBitmap | undefined {
+  return thumbMap.get(nodeId);
+}
+
+/** Write order of the layer's thumbnail; `undefined` when it has none. */
+export function getThumbSeq(nodeId: string): number | undefined {
+  return thumbSeqMap.get(nodeId);
+}
+
+/** Store a layer's thumbnail, closing the one it replaces. */
+export function setThumb(nodeId: string, bitmap: ImageBitmap): void {
+  closeBitmap(thumbMap.get(nodeId));
+  thumbMap.set(nodeId, bitmap);
+  thumbSeqMap.set(nodeId, ++writeSeq);
+  useCacheVersionStore.getState().bump();
+}
+
 /** True when Rust's cook says `level` of the node is stale. BAKED is never stale: no key stands behind it. */
 export function isStale(nodeId: string, level: CacheLevel): boolean {
   return level !== 'baked' && (staleMap.get(nodeId)?.has(level) ?? false);
@@ -155,6 +182,9 @@ export function clearLevel(nodeId: string, level: CacheLevel): void {
 /** Evict and close every level's bitmap for a node, then drop the entry. */
 export function clearNode(nodeId: string): void {
   staleMap.delete(nodeId);
+  closeBitmap(thumbMap.get(nodeId));
+  thumbMap.delete(nodeId);
+  thumbSeqMap.delete(nodeId);
   const entry = cacheMap.get(nodeId);
   if (!entry) return;
   closeBitmap(entry.draft);
@@ -171,5 +201,5 @@ export function clearNode(nodeId: string): void {
 /** Test-only escape hatch: drop everything without a version bump per-call. */
 export function clearAll(): void {
   staleMap.clear();
-  for (const nodeId of cacheMap.keys()) clearNode(nodeId);
+  for (const nodeId of [...cacheMap.keys(), ...thumbMap.keys()]) clearNode(nodeId);
 }

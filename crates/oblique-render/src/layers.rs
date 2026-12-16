@@ -129,6 +129,11 @@ impl Layers {
         self.background = image.map(|b| (b, next_generation()));
     }
 
+    /// Whether a decoded background image is held.
+    pub fn has_background(&self) -> bool {
+        self.background.is_some()
+    }
+
     pub fn has(&self, id: &str, level: Level) -> bool {
         self.nodes.get(id).is_some_and(|l| l.contains_key(&level))
     }
