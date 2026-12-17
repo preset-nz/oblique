@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use oblique_cook::scene::{
-    read_scene, Generator, Kind, Layer, Scene, ScriptSource, SpriteSource, DEFAULT_PALETTE,
+    read_scene, Generator, Kind, Layer, Modifier, Scene, ScriptSource, SpriteSource, DEFAULT_PALETTE,
 };
 use oblique_cook::sidecar::SidecarLink;
 use oblique_cook::{Caches, Cancel, CookError, Cooker, Level};
@@ -42,6 +42,13 @@ impl SidecarLink for Fake {
     ) -> Result<(Value, Vec<u8>), CookError> {
         if header["op"] == "list_ops" {
             return Ok((json!({"ok": true, "ops": []}), vec![]));
+        }
+        if header["op"] == "cook" {
+            // a modifier hands the page back unchanged
+            let n = header["width"].as_u64().unwrap() as usize
+                * header["height"].as_u64().unwrap() as usize
+                * 4;
+            return Ok((json!({"ok": true}), _payload[..n].to_vec()));
         }
         self.runs.borrow_mut().push(header);
         // three specks across the middle: sprites 4 (the layer), 4 and 5 (the file), by value
@@ -227,6 +234,39 @@ fn repainting_the_sprite_layer_redraws_the_script_layer_and_runs_nothing() {
         3,
         "the layer's sprite again, and the file's kept"
     );
+}
+
+#[test]
+fn a_modifier_change_above_a_script_layer_reuses_its_drawn_page() {
+    let mut r = rig("modifier");
+    let with = |k: i64| {
+        let mut s = scene(8.0, warm(), "extra.png");
+        s.layers[1].modifiers.push(Modifier {
+            id: "m".into(),
+            op: "mix".into(),
+            enabled: true,
+            params: vec![("k".into(), json!(k))],
+            mask: None,
+            driver: None,
+        });
+        s
+    };
+    r.cook(&with(1), Level::Working);
+    r.repainted = false;
+    r.cook(&with(2), Level::Working);
+    assert_eq!(r.cooker.script_runs(), 1);
+    assert_eq!(r.cooker.script_draws_reused(), 1, "the page wasn't drawn again");
+    // a palette edit still draws
+    let mut s = with(2);
+    if let Kind::Pixel {
+        generator: Some(Generator::Script(g)),
+        ..
+    } = &mut s.layers[1].kind
+    {
+        g.palette = DEFAULT_PALETTE.to_vec();
+    }
+    r.cook(&s, Level::Working);
+    assert_eq!(r.cooker.script_draws_reused(), 1);
 }
 
 #[test]
