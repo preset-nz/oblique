@@ -16,7 +16,8 @@ import { deleteNode } from '@/scene/deleteNode';
 import { usePointerGesture } from '@/scene/gestures';
 import { useSceneStore } from '@/scene/store';
 import type { BlendMode, SceneNode, TextNode } from '@/scene/types';
-import { isTextNode, isVectorNode } from '@/scene/types';
+import { isScriptNode, isTextNode, isVectorNode } from '@/scene/types';
+import { badgeOf, firstLine, useScriptStatusStore } from '@/scripts/scriptStatus';
 import { layerDrop, layerNodes } from './dragReorder';
 import { padlockAriaLabel, padlockClickIgnored, padlockVisualState } from './lockUi';
 import { useNodeRename } from './nodeRename';
@@ -132,6 +133,34 @@ function FontMissingBadge({ node }: { node: TextNode }) {
   );
 }
 
+/**
+ * On a script row: red for an error or a script that hasn't been allowed to run, amber for
+ * warnings (sketchbook story 1). The tooltip is the first line of the message.
+ */
+function ScriptBadge({ layerId }: { layerId: string }) {
+  const status = useScriptStatusStore((s) => s.byLayer[layerId]);
+  const kind = badgeOf(status);
+  if (!kind || !status) return null;
+  const hint = status.error
+    ? firstLine(status.error.message)
+    : `${status.warnings} ${status.warnings === 1 ? 'warning' : 'warnings'} from the last run`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Icons.WarningIcon
+            size={14}
+            className={`shrink-0 ${kind === 'error' ? 'text-red-400' : 'text-amber-400'}`}
+            role="img"
+            aria-label={hint}
+          />
+        }
+      />
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 // Mask-span members (layer-list-span-indent.md): indented one level with a muted
 // left rail. The rail extends up across the list's gap-1 so consecutive members
 // (and the mask row above) read as one connected guide. Padding only, no nesting.
@@ -207,6 +236,7 @@ function LayerRow({
         </Tooltip>
       )}
       {isTextNode(node) && <FontMissingBadge node={node} />}
+      {isScriptNode(node) && <ScriptBadge layerId={node.id} />}
     </>
   );
 

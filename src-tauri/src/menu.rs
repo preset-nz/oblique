@@ -139,6 +139,14 @@ fn all_commands() -> Vec<Command> {
         layer("layer.add:solid", "Solid Colour", 0)
             .submenu("Add")
             .disabled(),
+        // Sketchbook story 1: a Python file that places points and lines. A script lives beside
+        // the saved document, so the webview enables both once it has a path. No accelerator.
+        layer("layer.add:script", "Script", 0)
+            .submenu("Add")
+            .disabled(),
+        layer("layer.add:script-file", "Script from File…", 0)
+            .submenu("Add")
+            .disabled(),
         layer("layer-forward", "Bring Forward", 1),
         layer("layer-backward", "Send Backward", 1),
         layer("layer-front", "Bring to Front", 2),
@@ -332,6 +340,8 @@ mod tests {
             "view-left-panel",
             "view-right-panel",
             "layer.add:solid",
+            "layer.add:script",
+            "layer.add:script-file",
             "layer-forward",
             "layer-backward",
             "layer-front",

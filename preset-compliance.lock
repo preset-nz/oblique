@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "cda975fb98f4739c70b307417716d38786b4c2dab704f087b20d77847f68187f"
+sha256 = "f8874fc0a0406c83a466c979a34d6a1fa8246415314d2ac3c31b326399b55c51"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -18,7 +18,7 @@ sha256 = "41d59e9af561136f7a4038e4f21c189ec6b67e0c3125d8a08bb6cff2aed128ee"
 
 [[inputs]]
 path = "crates/oblique-cook/Cargo.toml"
-sha256 = "e74971e2b60a91f51c60564bc4914e18a473562cbce013607d04e0028ab1b0cd"
+sha256 = "04244b4f799e3a23b1d90aaab03d059ac85f86eb26fd17231dace0dd2d7d8bbc"
 
 [[inputs]]
 path = "crates/oblique-image/Cargo.toml"
@@ -70,7 +70,7 @@ sha256 = "6cc674ee3be7d66abc7f67d5dc5374f3943bfd424cfd14c49a5fec00bb0f8f32"
 
 [[inputs]]
 path = "src-tauri/Cargo.toml"
-sha256 = "57efe2bf5eeb2b1927201290cdf4572d721880ad07997bdb0f65fc2fc4347e00"
+sha256 = "8ee60148fbbc552bde8c8efe71adb3e1651fba590148194e53c3193f5143c277"
 
 [[packages]]
 ecosystem = "cargo"
@@ -366,7 +366,7 @@ name = "block-buffer"
 version = "0.10.4"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -702,7 +702,7 @@ name = "cpufeatures"
 version = "0.2.17"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -766,7 +766,7 @@ name = "crypto-common"
 version = "0.1.7"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -862,7 +862,7 @@ name = "digest"
 version = "0.10.7"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1326,7 +1326,7 @@ name = "generic-array"
 version = "0.14.7"
 source = "registry"
 declared = "MIT"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -1722,6 +1722,22 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "inotify"
+version = "0.11.5"
+source = "registry"
+declared = "ISC"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "inotify-sys"
+version = "0.1.8"
+source = "registry"
+declared = "ISC"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "ipnet"
 version = "2.12.3"
 source = "registry"
@@ -1918,6 +1934,22 @@ name = "keyboard-types"
 version = "0.8.3"
 source = "registry"
 declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "kqueue"
+version = "1.2.1"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "kqueue-sys"
+version = "1.1.2"
+source = "registry"
+declared = "MIT"
 scope = "shipped"
 
 [[packages]]
@@ -2202,6 +2234,22 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "notify"
+version = "8.2.2"
+source = "registry"
+declared = "CC0-1.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "notify-types"
+version = "2.3.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "num-complex"
 version = "0.4.6"
 source = "registry"
@@ -2323,6 +2371,14 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "objc2-core-location"
+version = "0.3.2"
+source = "registry"
+declared = "Zlib OR Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "objc2-core-services"
 version = "0.3.2"
 source = "registry"
 declared = "Zlib OR Apache-2.0 OR MIT"
@@ -2716,6 +2772,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "preset-docs"
 version = "0.2.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "preset-geometry"
+version = "0.1.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
@@ -3302,7 +3366,7 @@ name = "sha2"
 version = "0.10.9"
 source = "registry"
 declared = "MIT OR Apache-2.0"
-scope = "dev"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"

@@ -91,6 +91,7 @@ impl Rig {
         let hook: Arc<Mutex<Option<Hook>>> = Arc::default();
         let (tx, rx) = mpsc::channel();
         let options = Options {
+            trust: None,
             tap: Some({
                 let (requests, hook) = (Arc::clone(&requests), Arc::clone(&hook));
                 Arc::new(move |t| {

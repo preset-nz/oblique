@@ -33,13 +33,20 @@ use oblique_raster::{
     VectorRaster,
 };
 use oblique_text::{effective_font, widen, TextSpec};
+use preset_geometry::{draw, Canvas, Geometry};
 use rhizome_core::{IdSource, Tree};
 use rhizome_pom::{Document, FileStore};
 use serde_json::{json, Map, Value as Json};
+use sha2::{Digest, Sha256};
 
-use crate::keys::{cook_key, driver_raster_level, picture_key, stack_of, CookKey, SourceKey};
+use crate::keys::{
+    cook_key, driver_raster_level, picture_key, stack_of, stamp_of, CookKey, SourceKey,
+};
 use crate::prefix::{first_diff, is_prefix, Prefix, PrefixEntry};
-use crate::scene::{read_scene, Background, Driver, Kind, Layer, Mask, Scene, TextLayer};
+use crate::scene::{
+    read_scene, Background, Driver, Generator, Kind, Layer, Mask, Scene, ScriptSource, TextLayer,
+};
+use crate::script;
 use crate::sidecar::{is_cancelled, Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
 use crate::sources::{Pending, Sources};
 use crate::{Cancel, CookError, Progress, SourceFailure};
@@ -98,6 +105,9 @@ pub struct Cooker {
     ops: Arc<Catalogue>,
     tap: Option<Tap>,
     calls: usize,
+    /// How many `script.run` requests the sidecar has been sent: a level change, a pan or a zoom
+    /// only redraws, so a test shows one sends nothing.
+    script_runs: usize,
     cancel: Option<Cancel>,
     /// Whether a locked layer's bake on disk is read (the default) or the layer is cooked.
     use_bakes: bool,
@@ -119,6 +129,7 @@ impl Cooker {
             ops: Arc::new(ops),
             tap: None,
             calls: 0,
+            script_runs: 0,
             cancel: None,
             use_bakes: true,
         })
@@ -159,6 +170,11 @@ impl Cooker {
     /// How many `cook` requests the sidecar has been sent.
     pub fn sidecar_calls(&self) -> usize {
         self.calls
+    }
+
+    /// How many `script.run` requests the sidecar has been sent.
+    pub fn script_runs(&self) -> usize {
+        self.script_runs
     }
 
     /// Opens `path` with the live catalogue, applies `overrides` to the copy in memory as one
@@ -412,6 +428,29 @@ pub struct Caches {
     /// holds the generation of each driver raster it was cooked from, so a driver's recook
     /// always reads as a change.
     generation: u64,
+    /// Per script layer, the last run's geometry and the key it was run from. One entry per layer,
+    /// so a new key replaces the old one. Here and not on `Cooker` because the live loop builds a
+    /// new `Cooker` on every `sidecar_up`.
+    pub scripts: HashMap<String, ScriptEntry>,
+    /// The sibling files each script layer's last describe said it imported.
+    script_imports: HashMap<String, Vec<PathBuf>>,
+    /// Whether a script with this content hash may run. `None` trusts everything (the CLI).
+    trust: Option<TrustCheck>,
+}
+
+/// Whether the script with this SHA-256 has been run on this machine before, or was written by
+/// Oblique. The app's list is `trusted-scripts.json`.
+pub type TrustCheck = Arc<dyn Fn(&[u8; 32]) -> bool + Send + Sync>;
+
+/// One script layer's last run: what it was run from, what it placed, and what it said.
+#[derive(Clone, Debug)]
+pub struct ScriptEntry {
+    pub run_key: String,
+    pub geometry: Arc<Geometry>,
+    pub log: Vec<(String, String)>,
+    pub warnings: u32,
+    /// The sibling files the run imported.
+    pub imports: Vec<PathBuf>,
 }
 
 struct Stored {
@@ -509,7 +548,68 @@ impl Caches {
         if let SourceKey::Pending { path, version } = &mut key.source {
             *version = self.pending_versions.get(path).copied().unwrap_or(0);
         }
+        if let SourceKey::Script {
+            path,
+            imports,
+            trusted,
+            ..
+        } = &mut key.source
+        {
+            *imports = self
+                .script_imports
+                .get(&layer.id)
+                .into_iter()
+                .flatten()
+                .map(|p| (p.clone(), stamp_of(p)))
+                .collect();
+            *trusted = self
+                .trust
+                .as_ref()
+                .is_none_or(|t| std::fs::read(&*path).is_ok_and(|b| t(&Sha256::digest(b).into())));
+        }
         key
+    }
+
+    /// What a script's last run is keyed on: the file's hash, its imports' hashes, the params,
+    /// the seed, the units and the page size. Not the level: that only redraws.
+    fn run_key(&self, layer: &str, hash: &[u8; 32], s: &ScriptSource, page: [f64; 2]) -> String {
+        let imports: Vec<String> = self
+            .script_imports
+            .get(layer)
+            .into_iter()
+            .flatten()
+            .map(|p| {
+                let h =
+                    std::fs::read(p).map_or_else(|_| "gone".into(), |b| hex(&Sha256::digest(b)));
+                format!("{}={h}", p.display())
+            })
+            .collect();
+        format!(
+            "{}|{}|{}|{}|{}|{}x{}",
+            hex(hash),
+            imports.join(","),
+            s.params,
+            s.seed,
+            s.units,
+            page[0],
+            page[1]
+        )
+    }
+
+    /// Hands the cook the check a script must pass before it runs (`None`: everything runs).
+    pub fn set_trust(&mut self, trust: Option<TrustCheck>) {
+        self.trust = trust;
+    }
+
+    /// The sibling files a layer's script imported, from its last describe: part of the layer's
+    /// key and of its run key. A changed list changes the key.
+    pub fn set_script_imports(&mut self, layer: &str, imports: Vec<PathBuf>) {
+        self.script_imports.insert(layer.to_string(), imports);
+    }
+
+    /// The last run of a script layer, if one is held.
+    pub fn script(&self, layer: &str) -> Option<&ScriptEntry> {
+        self.scripts.get(layer)
     }
 
     /// What the scene's background picture is read from, as it stands: `None` for a colour (or no)
@@ -617,6 +717,8 @@ impl Caches {
         self.sources.clear();
         self.pending.clear();
         self.pending_versions.clear();
+        self.scripts.clear();
+        self.script_imports.clear();
     }
 
     /// Lets go of the decoded pictures no layer of `scene` reads any more.
@@ -970,6 +1072,134 @@ impl Run<'_> {
             .key_for(self.scene, layer, level, self.project, &self.cooker.ops)
     }
 
+    /// A script layer's page at `width` x `height` (sketchbook story 1): the file is resolved,
+    /// read and hashed, checked for trust, run when the run key has changed, and drawn in Rust.
+    /// The level isn't in the run key: a level change, a pan or a zoom only redraws.
+    fn script_page(
+        &mut self,
+        layer: &Layer,
+        s: &ScriptSource,
+        width: u32,
+        height: u32,
+        factor: f64,
+    ) -> Result<Vec<u8>, CookError> {
+        let missing = |reason| CookError::Source {
+            label: layer.label.clone(),
+            path: s.file.clone(),
+            reason,
+        };
+        let path = resolve_source_path(&s.file, self.project).map_err(missing)?;
+        let bytes =
+            std::fs::read(&path).map_err(|e| missing(SourceFailure::Unreadable(e.to_string())))?;
+        let hash: [u8; 32] = Sha256::digest(&bytes).into();
+        let script_error = |code: &str, message: String| CookError::Script {
+            file: path.display().to_string(),
+            message,
+            line: None,
+            code: code.into(),
+        };
+        if let Some(trust) = &self.caches.trust {
+            if !trust(&hash) {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                return Err(script_error(
+                    "untrusted",
+                    format!("Run this script? {name} hasn't run on this Mac."),
+                ));
+            }
+        }
+        let doc = self.scene.document_size;
+        let page_px = layer.extent(doc);
+        let run_key = self.caches.run_key(&layer.id, &hash, s, page_px);
+        let held = self
+            .caches
+            .scripts
+            .get(&layer.id)
+            .filter(|e| e.run_key == run_key)
+            .map(|e| Arc::clone(&e.geometry));
+        let geometry = match held {
+            Some(g) => g,
+            None => {
+                self.check_cancel()?;
+                let header = script::run_request(
+                    &layer.id,
+                    &path.display().to_string(),
+                    &s.params,
+                    s.seed,
+                    &s.units,
+                    page_px,
+                );
+                let cancel = self.cooker.cancel.clone();
+                let timeout = Duration::from_secs_f64(script::RUN_TIMEOUT_S + 5.0);
+                self.cooker.script_runs += 1;
+                let (reply, payload) = self
+                    .cooker
+                    .link
+                    .request(header, &[], timeout, cancel.as_ref())
+                    .map_err(|e| match e {
+                        CookError::Script {
+                            file,
+                            message,
+                            line,
+                            code,
+                        } if file.is_empty() => CookError::Script {
+                            file: path.display().to_string(),
+                            message,
+                            line,
+                            code,
+                        },
+                        other => other,
+                    })?;
+                let geometry = Arc::new(script::decode_geometry(&reply, &payload)?);
+                let imports: Vec<PathBuf> = reply
+                    .get("imports")
+                    .and_then(Json::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| p.as_str().map(PathBuf::from))
+                    .collect();
+                let log = reply
+                    .get("log")
+                    .and_then(Json::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|l| {
+                        Some((
+                            l.get(0)?.as_str()?.to_string(),
+                            l.get(1)?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect();
+                // what it imported is part of what the next run is keyed on
+                self.caches
+                    .script_imports
+                    .insert(layer.id.clone(), imports.clone());
+                let run_key = self.caches.run_key(&layer.id, &hash, s, page_px);
+                self.caches.scripts.insert(
+                    layer.id.clone(),
+                    ScriptEntry {
+                        run_key,
+                        geometry: Arc::clone(&geometry),
+                        log,
+                        warnings: reply.get("warnings").and_then(Json::as_u64).unwrap_or(0) as u32,
+                        imports,
+                    },
+                );
+                geometry
+            }
+        };
+        let (per_unit, _) = script::page_in(&s.units, doc);
+        let canvas = Canvas {
+            width,
+            height,
+            scale: (per_unit * factor) as f32,
+            colour: [s.colour[0] as f32, s.colour[1] as f32, s.colour[2] as f32],
+            line_width: s.line_width as f32,
+        };
+        Ok(draw(&geometry, &canvas))
+    }
+
     /// The layer's source pixels at `width` x `height`, before any step.
     #[allow(clippy::too_many_arguments)]
     fn source_bytes(
@@ -984,6 +1214,11 @@ impl Run<'_> {
         Ok(match &layer.kind {
             // a generator layer: a transparent page for the generator, the stack's first step,
             // to draw on
+            // a script's page is drawn in Rust from what the script placed
+            Kind::Pixel {
+                generator: Some(Generator::Script(s)),
+                ..
+            } => self.script_page(layer, s, width, height, factor)?,
             Kind::Pixel {
                 generator: Some(_), ..
             } => vec![0u8; width as usize * height as usize * 4],
@@ -1547,4 +1782,8 @@ fn histogram_from_wire(entry: &Json) -> Option<Json> {
         out.insert(channel.to_string(), Json::Array(counts.clone()));
     }
     Some(Json::Object(out))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

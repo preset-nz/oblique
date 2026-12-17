@@ -10,9 +10,10 @@ import { useProjectMetaStore } from '@/project/projectMeta';
 import { resolveSourcePath } from '@/project/resolvePath';
 import { replacePixelSource } from '@/scene/replaceSource';
 import { type SourceMissingReason, useSourceMissingStore } from '@/scene/sources';
-import type { PixelNode } from '@/scene/types';
+import { isGeneratorNode, isScriptNode, type PixelNode } from '@/scene/types';
 import { opLabel, useOpsCacheStore } from '@/sidecar/opsCache';
 import { useImageSectionStore } from './imageSectionCollapse';
+import { ScriptInspector } from './ScriptInspector';
 
 const STRATA_REFUSAL = "Strata references aren't supported yet";
 
@@ -39,6 +40,7 @@ function missingText(reason: SourceMissingReason): string {
  * it inert, like the Text section.
  */
 export function ImageInspector({ node }: { node: PixelNode }) {
+  if (isScriptNode(node)) return <ScriptInspector node={node} />;
   return node.generator ? <GeneratorInspector node={node} /> : <FileInspector node={node} />;
 }
 
@@ -52,7 +54,7 @@ function GeneratorInspector({ node }: { node: PixelNode }) {
   const locked = stackControlsDisabled(node);
   const collapsed = useImageSectionStore((s) => s.collapsed);
   const toggle = useImageSectionStore((s) => s.toggle);
-  const generator = node.generator;
+  const generator = isGeneratorNode(node) ? node.generator : undefined;
   const descriptor = useOpsCacheStore((s) => s.ops.find((o) => o.name === generator?.op));
   if (!generator) return null;
   const heading = descriptor ? opLabel(descriptor) : generator.op;

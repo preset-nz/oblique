@@ -1,0 +1,437 @@
+//! What the app knows of each script layer outside the cook (sketchbook story 1): its declared
+//! params (`script.describe`), the folders it is watched in, and the status the webview shows.
+//!
+//! - **Describe.** Rust asks the sidecar for each script layer's declarations when a document
+//!   opens or changes a script, when the file (or a sibling it imports) is saved, and after a
+//!   trust. The reply is kept per layer, so a webview that reloads gets it again
+//!   ([`script_status_all`]).
+//! - **Watch.** `notify` watches the folder of every script and of every sibling it imported,
+//!   each non-recursive, and filters by file name because editors save by replacing the file.
+//!   A save is debounced 100 ms per burst; then the layer is described again and the loop is
+//!   told to cook. The new stamp makes the layer's key differ, so the cook goes through the usual
+//!   throttle.
+//! - **Status.** One `script-status` event per layer: `{layerId, describe?, error?, warnings,
+//!   log, running}`, the describe reply merged with what the last run said ([`ScriptState::said`]).
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use oblique_cook::keys::stamp_of;
+use oblique_cook::live::ScriptStatus;
+use oblique_cook::resolve_source_path;
+use oblique_cook::scene::{read_scene_lenient, Generator, Kind};
+use oblique_cook::script::describe_request;
+use oblique_cook::shared::Shared;
+use oblique_cook::sidecar::SidecarLink;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::cook::CookState;
+use crate::document::DocumentHost;
+use crate::sidecar::SidecarState;
+
+/// A save is a burst of events (a write, a rename, a chmod): wait for it to end.
+const DEBOUNCE: Duration = Duration::from_millis(100);
+
+/// A script layer as the document has it.
+pub struct ScriptLayer {
+    pub layer: String,
+    pub units: String,
+    /// The file as resolved, or why it can't be.
+    pub path: Result<PathBuf, String>,
+}
+
+/// The document's script layers, `None` while there is no document to read.
+pub fn script_layers(app: &AppHandle) -> Option<Vec<ScriptLayer>> {
+    let host = app.try_state::<DocumentHost>()?;
+    let (scene, project) =
+        host.read(|tree, path| (read_scene_lenient(tree), path.map(Path::to_path_buf)))?;
+    let scene = scene.ok()?;
+    Some(
+        scene
+            .layers
+            .iter()
+            .filter_map(|l| match &l.kind {
+                Kind::Pixel {
+                    generator: Some(Generator::Script(s)),
+                    ..
+                } => Some(ScriptLayer {
+                    layer: l.id.clone(),
+                    units: s.units.clone(),
+                    path: resolve_source_path(&s.file, project.as_deref())
+                        .map_err(|_| format!("{} can't be found", s.file)),
+                }),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+/// What the loop is asked to do, on the watcher's thread.
+enum Job {
+    /// The document changed or opened, or a sidecar came up: describe what isn't described.
+    Refresh,
+    /// A file was saved.
+    Saved(PathBuf),
+    /// Forget everything (a new document).
+    Reset,
+}
+
+/// What is held for one layer.
+#[derive(Default)]
+struct Held {
+    file: Option<(PathBuf, (u64, i128))>,
+    describe: Option<Value>,
+    run: Option<ScriptStatus>,
+    imports: Vec<PathBuf>,
+    /// The describe failed for a reason that isn't the script's (no sidecar yet): ask again.
+    retry: bool,
+}
+
+struct Inner {
+    app: AppHandle,
+    held: Mutex<HashMap<String, Held>>,
+    tx: Mutex<Sender<Job>>,
+}
+
+/// Managed at launch. Cloning shares it.
+#[derive(Clone)]
+pub struct ScriptState {
+    inner: Arc<Inner>,
+}
+
+impl ScriptState {
+    /// Starts the thread. The document host and the sidecar are found with `app.state` as they
+    /// are needed.
+    pub fn start(app: &AppHandle) -> ScriptState {
+        let (tx, rx) = mpsc::channel();
+        let inner = Arc::new(Inner {
+            app: app.clone(),
+            held: Mutex::new(HashMap::new()),
+            tx: Mutex::new(tx.clone()),
+        });
+        let state = ScriptState {
+            inner: Arc::clone(&inner),
+        };
+        let working = ScriptState { inner };
+        thread::Builder::new()
+            .name("oblique-script-watch".into())
+            .spawn(move || working.run(rx, tx))
+            .expect("the script watcher thread starts");
+        state
+    }
+
+    fn send(&self, job: Job) {
+        let _ = self
+            .inner
+            .tx
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(job);
+    }
+
+    /// Tells it to look at the document again: every commit, and a sidecar coming up.
+    pub fn refresh_soon(&self) {
+        self.send(Job::Refresh);
+    }
+
+    /// Hooks the document: a commit may add, remove or repoint a script layer, and a replaced
+    /// document starts from nothing.
+    pub fn listen_to(&self, host: &DocumentHost) {
+        let state = self.clone();
+        host.on_change(move || state.send(Job::Refresh));
+        let state = self.clone();
+        host.on_replaced(move || {
+            state.send(Job::Reset);
+            state.send(Job::Refresh);
+        });
+    }
+
+    /// What the cook loop said of a layer's run: kept, and sent as the layer's status.
+    pub fn said(&self, layer: &str, status: &ScriptStatus) {
+        {
+            let mut held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            held.entry(layer.to_string()).or_default().run = Some(status.clone());
+        }
+        self.emit(layer);
+    }
+
+    /// Every layer's status, for a webview that has just loaded.
+    pub fn all(&self) -> Vec<Value> {
+        let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.iter().map(|(id, h)| status_json(id, h)).collect()
+    }
+
+    fn emit(&self, layer: &str) {
+        let payload = {
+            let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            held.get(layer).map(|h| status_json(layer, h))
+        };
+        if let Some(payload) = payload {
+            let _ = self.inner.app.emit("script-status", payload);
+        }
+    }
+
+    fn run(&self, rx: Receiver<Job>, tx: Sender<Job>) {
+        let mut watcher: Option<RecommendedWatcher> = None;
+        let mut watched: HashSet<PathBuf> = HashSet::new();
+        let files: Arc<Mutex<HashSet<PathBuf>>> = Arc::default();
+        loop {
+            let Ok(first) = rx.recv() else { return };
+            // a burst is one job: wait for it to end, then take everything that came meanwhile
+            thread::sleep(DEBOUNCE);
+            let mut jobs = vec![first];
+            jobs.extend(rx.try_iter());
+            let mut saved: HashSet<PathBuf> = HashSet::new();
+            for job in jobs {
+                match job {
+                    Job::Refresh => {}
+                    Job::Saved(p) => {
+                        saved.insert(p);
+                    }
+                    Job::Reset => {
+                        self.inner
+                            .held
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clear();
+                    }
+                }
+            }
+            let changed = self.refresh(&saved);
+            // the folders to watch: each script's and each import's
+            let mut folders: HashSet<PathBuf> = HashSet::new();
+            let mut names: HashSet<PathBuf> = HashSet::new();
+            for h in self
+                .inner
+                .held
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .values()
+            {
+                for p in h.file.iter().map(|(p, _)| p).chain(h.imports.iter()) {
+                    if let Some(dir) = p.parent() {
+                        folders.insert(dir.to_path_buf());
+                    }
+                    names.insert(p.clone());
+                }
+            }
+            *files.lock().unwrap_or_else(|e| e.into_inner()) = names;
+            if folders != watched {
+                let sending = tx.clone();
+                let filter = Arc::clone(&files);
+                let made =
+                    notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                        let Ok(event) = event else { return };
+                        if event.kind.is_access() {
+                            return;
+                        }
+                        let known = filter.lock().unwrap_or_else(|e| e.into_inner());
+                        for path in event.paths {
+                            if known.contains(&path) {
+                                let _ = sending.send(Job::Saved(path));
+                            }
+                        }
+                    });
+                watcher = match made {
+                    Ok(mut w) => {
+                        for dir in &folders {
+                            let _ = w.watch(dir, RecursiveMode::NonRecursive);
+                        }
+                        Some(w)
+                    }
+                    Err(e) => {
+                        eprintln!("[script] can't watch for saves: {e}");
+                        None
+                    }
+                };
+                watched = folders;
+            }
+            if changed {
+                if let Some(cook) = self.inner.app.try_state::<CookState>() {
+                    cook.cook.changed();
+                }
+            }
+            let _ = &watcher;
+        }
+    }
+
+    /// Describes each layer whose file is new, was saved, or has an import that was; forgets the
+    /// layers that are gone. Returns whether a saved file was among them (so the loop should
+    /// cook).
+    fn refresh(&self, saved: &HashSet<PathBuf>) -> bool {
+        let Some(layers) = script_layers(&self.inner.app) else {
+            return false;
+        };
+        {
+            let mut held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            let alive: HashSet<&str> = layers.iter().map(|l| l.layer.as_str()).collect();
+            held.retain(|id, _| alive.contains(id.as_str()));
+        }
+        let mut any = false;
+        for l in layers {
+            let stamp = l.path.as_ref().ok().map(|p| stamp_of(p));
+            let (due, was_saved) = {
+                let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+                match (held.get(&l.layer), &l.path) {
+                    (Some(h), Ok(p)) => {
+                        let hit = saved.contains(p) || h.imports.iter().any(|i| saved.contains(i));
+                        let moved =
+                            h.file.as_ref().map(|(hp, hs)| (hp, *hs)) != stamp.map(|s| (p, s));
+                        (hit || moved || h.retry || h.describe.is_none(), hit)
+                    }
+                    (None, _) => (true, false),
+                    (Some(_), Err(_)) => (false, false),
+                }
+            };
+            if !due {
+                continue;
+            }
+            any |= was_saved;
+            self.describe(&l, stamp);
+        }
+        any
+    }
+
+    fn describe(&self, l: &ScriptLayer, stamp: Option<(u64, i128)>) {
+        let mut retry = false;
+        let reply = match &l.path {
+            Err(why) => json!({"ok": false, "error": {"code": "script", "message": why}}),
+            Ok(path) => {
+                let Some(sidecar) = self.inner.app.try_state::<SidecarState>() else {
+                    return;
+                };
+                let mut link: Shared = sidecar.shared.clone();
+                let request = describe_request(&path.display().to_string(), &l.units);
+                match link.request(request, &[], Duration::from_secs(35), None) {
+                    Ok((header, _)) => header,
+                    Err(e) => {
+                        retry = !matches!(e, oblique_cook::CookError::Script { .. });
+                        json!({"ok": false, "error": {"code": "script", "message": e.to_string()}})
+                    }
+                }
+            }
+        };
+        let imports: Vec<PathBuf> = reply
+            .get("imports")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.as_str().map(PathBuf::from))
+            .collect();
+        {
+            let mut held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            let h = held.entry(l.layer.clone()).or_default();
+            h.file = l.path.as_ref().ok().cloned().zip(stamp);
+            h.describe = Some(reply);
+            h.imports = imports;
+            h.retry = retry;
+        }
+        self.emit(&l.layer);
+    }
+}
+
+/// The payload of `script-status`.
+fn status_json(layer: &str, h: &Held) -> Value {
+    let mut out = json!({"layerId": layer, "warnings": 0, "log": [], "running": false});
+    if let Some(d) = &h.describe {
+        if d.get("ok") == Some(&Value::Bool(false)) {
+            out["error"] = d.get("error").cloned().unwrap_or_else(|| {
+                json!({"code": d.get("code"), "message": d.get("error"), "file": d.get("file"), "line": d.get("line")})
+            });
+        } else {
+            out["describe"] = d.clone();
+            if let Some(e) = d.get("error").filter(|e| !e.is_null()) {
+                out["error"] = e.clone();
+            }
+        }
+    }
+    match &h.run {
+        Some(ScriptStatus::Ran { log, warnings }) => {
+            out["warnings"] = json!(warnings);
+            out["log"] = json!(log);
+        }
+        Some(ScriptStatus::Failed {
+            code,
+            message,
+            file,
+            line,
+        }) => {
+            out["error"] = json!({"code": code, "message": message, "file": file, "line": line});
+        }
+        None => {}
+    }
+    out
+}
+
+/// Every script layer's status, for a webview that has just loaded or reloaded.
+#[tauri::command]
+pub fn script_status_all(state: State<ScriptState>) -> Vec<Value> {
+    state.all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_failure_wins_over_the_describe_and_a_good_run_carries_the_log() {
+        let mut h = Held {
+            describe: Some(json!({"ok": true, "class": "Swirl", "params": []})),
+            ..Held::default()
+        };
+        let s = status_json("a", &h);
+        assert_eq!(s["describe"]["class"], "Swirl");
+        assert!(s.get("error").is_none());
+        h.run = Some(ScriptStatus::Ran {
+            log: vec![("warn".into(), "thin".into())],
+            warnings: 1,
+        });
+        let s = status_json("a", &h);
+        assert_eq!(s["warnings"], 1);
+        assert_eq!(s["log"][0][1], "thin");
+        h.run = Some(ScriptStatus::Failed {
+            code: "untrusted".into(),
+            message: "Run this script?".into(),
+            file: "/x/sketch.py".into(),
+            line: None,
+        });
+        let s = status_json("a", &h);
+        assert_eq!(s["error"]["code"], "untrusted");
+        assert_eq!(
+            s["describe"]["class"], "Swirl",
+            "the last good params stay beside the error"
+        );
+    }
+
+    #[test]
+    fn a_describe_with_a_declaration_error_keeps_its_params_and_shows_the_error() {
+        let h = Held {
+            describe: Some(
+                json!({"ok": true, "params": [], "error": {"message": "no Sketch subclass", "line": 1}}),
+            ),
+            ..Held::default()
+        };
+        let s = status_json("a", &h);
+        assert_eq!(s["error"]["message"], "no Sketch subclass");
+        assert!(s["describe"]["params"].is_array());
+    }
+
+    #[test]
+    fn a_failed_describe_is_an_error_with_no_describe() {
+        let h = Held {
+            describe: Some(
+                json!({"ok": false, "error": {"code": "script", "message": "process stopped (exit 1)"}}),
+            ),
+            ..Held::default()
+        };
+        let s = status_json("a", &h);
+        assert_eq!(s["error"]["message"], "process stopped (exit 1)");
+        assert!(s.get("describe").is_none());
+    }
+}

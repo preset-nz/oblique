@@ -26,6 +26,7 @@ const state = {
   depthSource: false,
   replaceableImage: false,
   generators: ['solid'] as readonly string[],
+  documentSaved: true,
   savableSelection: false,
   deselectable: false,
   snapToLayers: true,

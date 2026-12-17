@@ -12,6 +12,7 @@ import { loadFontPreferences } from './fonts/preferences';
 import { projectDocumentEvents } from './project/io';
 import { installRhizome } from './rhizome/rhizome';
 import { onDocumentNote } from './rhizome/transport';
+import { startScriptStatus } from './scripts/scriptStatus';
 // Side-effecting import: subscribes to Rust's cook loop (Epic 29 story 5b) the first time this
 // module loads, and files what it cooks in the cache the compositor reads. Module scope, so
 // React StrictMode's double-invoked effects can't subscribe twice.
@@ -57,6 +58,12 @@ function App() {
   // Settings dialog shows the persisted endpoint the first time it opens,
   // per acceptance ("enter an endpoint, restart the app: same value").
   useEffect(() => void loadAiSettings(), []);
+  // What Rust says of each script layer (sketchbook story 1): its declarations, last run and
+  // errors, from the `script-status` event and from what Rust already holds.
+  useEffect(() => {
+    const started = startScriptStatus();
+    return () => void started.then((stop) => stop()).catch(() => {});
+  }, []);
   // Installed-font catalogue (Epic 20 story 1) — idempotent, so StrictMode re-runs are safe.
   useEffect(() => void useFontCatalogueStore.getState().load(), []);
   // Picker favourites and recents (font-picker-curation.md) — app-data JSON, loaded beside the catalogue.

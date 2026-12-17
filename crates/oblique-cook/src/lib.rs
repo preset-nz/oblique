@@ -21,13 +21,14 @@ pub mod live;
 pub mod prefix;
 pub mod scene;
 pub mod schedule;
+pub mod script;
 pub mod shared;
 pub mod sidecar;
 pub mod sources;
 
 pub use cook::{
     js_json, resolve_source_path, Caches, Cooked, CookedLayer, Cooker, LayerCook, Override, Placed,
-    Tap, Tapped, BAKED_TIMEOUT,
+    ScriptEntry, Tap, Tapped, TrustCheck, BAKED_TIMEOUT,
 };
 pub use oblique_model::{Level, Rgba8};
 pub use oblique_raster::RasterRect;
@@ -84,6 +85,14 @@ pub enum CookError {
     Layer {
         label: String,
         cause: Box<CookError>,
+    },
+    /// A script layer's run failed. `code` is `script`, `timeout`, `superseded` or `untrusted`;
+    /// `line` is in `file` (the script or a sibling it imported).
+    Script {
+        file: String,
+        message: String,
+        line: Option<u32>,
+        code: String,
     },
     /// Text that couldn't be shaped (a font that isn't installed and has no substitute).
     Text(String),
@@ -170,6 +179,20 @@ impl fmt::Display for CookError {
                 write!(f, "\"{label}\": rust op backend not yet implemented ({op})")
             }
             CookError::Layer { label, cause } => write!(f, "\"{label}\": {cause}"),
+            CookError::Script {
+                file,
+                message,
+                line,
+                ..
+            } => {
+                let name = std::path::Path::new(file)
+                    .file_name()
+                    .map_or_else(|| file.clone(), |n| n.to_string_lossy().into_owned());
+                match line {
+                    Some(line) => write!(f, "{name}, line {line}: {message}"),
+                    None => write!(f, "{name}: {message}"),
+                }
+            }
             CookError::Text(why) => f.write_str(why),
             CookError::Raster(why) => f.write_str(why),
             CookError::Cancelled => f.write_str("cancelled"),

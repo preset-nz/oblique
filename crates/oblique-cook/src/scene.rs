@@ -23,13 +23,48 @@ pub enum Kind {
         source_size: [f64; 2],
         /// A generator layer's source (Epic 30): an op that draws the page instead of a file.
         /// It is cooked before the layer's modifiers and is not one of them. `source` is empty.
-        generator: Option<Modifier>,
+        generator: Option<Generator>,
     },
     Vector {
         paths: Vec<VectorPath>,
         fill_rule: FillRule,
     },
     Text(Box<TextLayer>),
+}
+
+/// A generator layer's source: an op that draws the page, or a script that places points and
+/// lines which Rust draws (sketchbook story 1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Generator {
+    Op(Modifier),
+    Script(ScriptSource),
+}
+
+/// A `script` node read: the file as stored, and the values the run depends on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScriptSource {
+    /// The node's tree name.
+    pub id: String,
+    /// The `file` reference as stored: relative to the document, or absolute.
+    pub file: String,
+    /// The stored `params` list, as JSON.
+    pub params: Json,
+    pub seed: i64,
+    pub units: String,
+    /// RGBA 0 to 1: what a point or line with no colour is drawn in.
+    pub colour: [f64; 4],
+    /// In the script's units.
+    pub line_width: f64,
+}
+
+impl Generator {
+    /// The op, when the source is one.
+    pub fn op(&self) -> Option<&Modifier> {
+        match self {
+            Generator::Op(m) => Some(m),
+            Generator::Script(_) => None,
+        }
+    }
 }
 
 /// What `specFor` (`src/scene/textGeometryCache.ts`) and the text rasteriser read of a text layer.
@@ -335,6 +370,40 @@ fn reads_of(n: &Node<'_>) -> Vec<String> {
     out
 }
 
+fn generator_of(g: &Node<'_>) -> Generator {
+    if g.type_name() != oblique_model::SCRIPT {
+        return Generator::Op(modifier_of(g));
+    }
+    let colour = match g.value("colour") {
+        Some(Value::Colour(c)) => c,
+        _ => [0.0, 0.0, 0.0, 1.0],
+    };
+    Generator::Script(ScriptSource {
+        id: g.name().to_string(),
+        file: g
+            .reference("file")
+            .and_then(|r| r.file.clone())
+            .unwrap_or_default(),
+        params: match g.value("params") {
+            Some(Value::Shaped(j)) => j,
+            _ => Json::Array(vec![]),
+        },
+        seed: match g.value("seed") {
+            Some(Value::Int(i)) => i,
+            _ => 0,
+        },
+        units: match g.value("units") {
+            Some(Value::Choice(c)) => c,
+            _ => "mm".into(),
+        },
+        colour,
+        line_width: match g.value("lineWidth") {
+            Some(Value::Float(f)) => f,
+            _ => 0.3,
+        },
+    })
+}
+
 fn layer_of(n: &Node<'_>) -> Result<Layer, CookError> {
     let id = n.name().to_string();
     let label = text(n, "label").unwrap_or_default();
@@ -345,7 +414,7 @@ fn layer_of(n: &Node<'_>) -> Result<Layer, CookError> {
                 .and_then(|r| r.file.clone())
                 .unwrap_or_default(),
             source_size: vec2(n, "sourceSize").unwrap_or([0.0, 0.0]),
-            generator: n.resolve("generator").map(|g| modifier_of(&g)),
+            generator: n.resolve("generator").map(|g| generator_of(&g)),
         },
         "vector" => Kind::Vector {
             paths: shaped(n, "paths")

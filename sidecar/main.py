@@ -39,8 +39,29 @@ def handle_list_ops(
     }, b""
 
 
-def dispatch(header: dict[str, Any], payload: bytes) -> tuple[dict[str, Any], bytes]:
+_relay = None
+
+
+def relay():
+    """The script relay, made on the first script request. Its replies go out of order from its
+    own thread (`protocol.write_frame` takes a lock for it)."""
+    global _relay
+    if _relay is None:
+        from script.relay import Relay
+
+        _relay = Relay(lambda h, p: write_frame(stdout_buffer(), h, p))
+    return _relay
+
+
+def dispatch(
+    header: dict[str, Any], payload: bytes
+) -> tuple[dict[str, Any], bytes] | None:
+    """The answer, or `None` for a request the relay answers later."""
     op_name = header.get("op")
+
+    if op_name in ("script.describe", "script.run"):
+        relay().submit(header, payload)
+        return None
 
     if op_name == "ping":
         return handle_ping(header, payload)
@@ -83,16 +104,22 @@ def main() -> None:
             break
 
         try:
-            response_header, response_payload = dispatch(header, payload)
+            response = dispatch(header, payload)
         except Exception:  # noqa: BLE001 - per-request guard, must never crash the loop
             last_line = traceback.format_exc().strip().splitlines()[-1]
-            response_header = {"id": header.get("id"), "ok": False, "error": last_line}
-            response_payload = b""
+            response = ({"id": header.get("id"), "ok": False, "error": last_line}, b"")
 
-        write_frame(stdout, response_header, response_payload)
+        if response is None:
+            continue
+        write_frame(stdout, *response)
 
 
 if __name__ == "__main__":
+    if "--script-worker" in sys.argv:
+        from script.worker import main as worker_main
+
+        worker_main()
+        sys.exit(0)
     try:
         main()
     except BrokenPipeError:

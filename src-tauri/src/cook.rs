@@ -54,7 +54,7 @@ pub struct CookState {
 impl CookState {
     /// Starts the loop's thread over the app's sidecar and document. Both states must be managed
     /// already (`SidecarState` by the builder, `DocumentHost` in `setup`).
-    pub fn start(app: &AppHandle) -> CookState {
+    pub fn start(app: &AppHandle, trust: oblique_cook::TrustCheck) -> CookState {
         let shared = app.state::<SidecarState>().shared.clone();
         let sink = Sink::default();
         let to = Arc::clone(&sink);
@@ -82,6 +82,7 @@ impl CookState {
         );
         let feeding = preview.clone();
         let reading = app.clone();
+        let reporting = app.clone();
         // a document the cook can't read is said once, until a read works again
         let said = AtomicBool::new(false);
         let cook = CookLoop::start(
@@ -109,6 +110,13 @@ impl CookState {
                 }
             },
             move |out| {
+                // a script's log, warnings and failures are the panel's, not a frame's
+                if let Out::Script { layer, status } = &out {
+                    if let Some(scripts) = reporting.try_state::<crate::script_watch::ScriptState>()
+                    {
+                        scripts.said(layer, status);
+                    }
+                }
                 feeding.feed(&out);
                 let Some(bytes) = encode(&out) else { return };
                 if let Some(channel) = to.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -116,6 +124,7 @@ impl CookState {
                     let _ = channel.send(InvokeResponseBody::Raw(bytes));
                 }
             },
+            Some(trust),
         );
         CookState {
             cook,
@@ -214,6 +223,8 @@ pub fn encode(out: &Out) -> Option<Vec<u8>> {
         Out::Layer { .. } | Out::Background(_) | Out::Stale(_) | Out::SourceMissing { .. } => {
             return None;
         }
+        // the script panel's, over its own event (`script_watch.rs`)
+        Out::Script { .. } => return None,
         Out::Histograms(entries) => {
             let entries: Vec<Value> = entries
                 .iter()
@@ -493,7 +504,10 @@ mod tests {
             level,
             || {
                 asked.set(asked.get() + 1);
-                answers.borrow_mut().next().expect("asked more than planned")
+                answers
+                    .borrow_mut()
+                    .next()
+                    .expect("asked more than planned")
             },
             || {
                 waited.set(waited.get() + 1);

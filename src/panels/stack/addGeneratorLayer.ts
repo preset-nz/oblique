@@ -1,6 +1,6 @@
 import { useSelectionStore } from '@/scene/selection';
 import { useSceneStore } from '@/scene/store';
-import type { PixelGenerator } from '@/scene/types';
+import type { OpGenerator } from '@/scene/types';
 import { type OpDescriptor, opLabel, useOpsCacheStore } from '@/sidecar/opsCache';
 
 /** The ops that can be a generator layer's source: the backend's own `generate` category. */
@@ -17,7 +17,7 @@ export function generatorOps(ops: OpDescriptor[]): OpDescriptor[] {
 export function addGeneratorLayer(name: string): string | null {
   const descriptor = generatorOps(useOpsCacheStore.getState().ops).find((op) => op.name === name);
   if (!descriptor) return null;
-  const params: PixelGenerator['params'] = {};
+  const params: OpGenerator['params'] = {};
   for (const p of descriptor.params) params[p.name] = p.default as number | string | boolean;
   const id = useSceneStore.getState().addGeneratorLayer(name, params, opLabel(descriptor));
   useSelectionStore.getState().selectNode(id);

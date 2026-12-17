@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use rhizome_core::{IdSource, On, Value};
+use rhizome_core::{IdSource, On, Ref, Value};
 use rhizome_pom::{Document, FileStore, Host, MemoryStore, Outcome, Pom};
 use serde_json::{json, Value as Json};
 
@@ -771,7 +771,10 @@ fn a_generate_ops_kind_is_not_a_modifier_but_every_other_op_is_unchanged() {
     let gen = reg.node_type("op.solid").unwrap();
     let keys: Vec<&str> = gen.values().iter().map(|s| s.key.as_str()).collect();
     assert_eq!(keys, ["params.colour", "params.opacity"], "no `enabled`");
-    assert!(gen.slots().is_empty(), "a generator takes no mask or driver");
+    assert!(
+        gen.slots().is_empty(),
+        "a generator takes no mask or driver"
+    );
     assert_eq!(gen.group_tag(), Some("generator"));
     assert_eq!(gen.category_tag(), Some("generate"));
 
@@ -790,7 +793,10 @@ fn only_a_param_the_op_declares_hard_max_refuses_a_value_past_its_max() {
     };
     let opacity = spec("op.solid", "params.opacity");
     assert_eq!(opacity.range, Some((0.0, 1.0)));
-    assert!(!opacity.soft_max, "solid clamps at 1: a typed 1.5 is refused");
+    assert!(
+        !opacity.soft_max,
+        "solid clamps at 1: a typed 1.5 is refused"
+    );
     // blur's radius is declared the same way minus the flag: still soft
     assert!(spec("op.blur", "params.radius").soft_max);
     assert!(spec("op.blur", "params.steps").soft_max);
@@ -5150,7 +5156,10 @@ fn a_generator_has_no_enabled_switch_and_no_mask_to_set() {
     let gen = d.tree().at("/layers/fill/gen").unwrap();
     assert_eq!(gen.value("enabled"), None, "no switch is stored");
     let off = json!({"at": "/layers/fill/gen", "key": "enabled", "value": false});
-    assert!(d.run("modifier.set", &off).is_err(), "a generator can't be switched off");
+    assert!(
+        d.run("modifier.set", &off).is_err(),
+        "a generator can't be switched off"
+    );
 }
 
 #[test]
@@ -5282,10 +5291,138 @@ fn a_generator_layer_has_no_image_to_replace() {
 fn an_op_says_whether_it_draws_a_histogram_and_absent_means_it_does_not() {
     let wire = |extra: Json| {
         let mut op = json!({"name": "levels", "params": [], "drivers": [], "backend": "python"});
-        op.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        op.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
         serde_json::from_value::<Op>(op).unwrap()
     };
     assert!(wire(json!({"histogram": true})).histogram);
     assert!(!wire(json!({"histogram": false})).histogram);
     assert!(!wire(json!({})).histogram);
+}
+
+// ---- script generators (sketchbook story 1) ----
+
+/// A page-sized layer whose generator is a Python file, as `addScriptLayer` builds it.
+fn scripted(id: &str, generator: &str, file: &str) -> Json {
+    let mut n = node(id, "pixel");
+    let o = n.as_object_mut().unwrap();
+    o.insert("sourcePath".into(), json!(""));
+    o.insert("sourceSize".into(), json!([2048.0, 1536.0]));
+    o.insert(
+        "generator".into(),
+        json!({"id": generator, "kind": "script", "file": file, "seed": 7}),
+    );
+    n
+}
+
+fn script_file(d: &Document<Oblique>, at: &str) -> Option<Ref> {
+    d.tree().at(at)?.reference("file").cloned()
+}
+
+#[test]
+fn layer_add_with_a_script_generator_is_one_undo_step() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    assert_eq!(stack(&d), ["art"]);
+    let layer = d.tree().at("/layers/art").unwrap();
+    assert!(layer.reference("source").is_none());
+    assert!(layer.order("modifiers").is_empty());
+    assert_eq!(generator_id(&d, "/layers/art").as_deref(), Some("scr"));
+    let s = d.tree().at("/layers/art/scr").unwrap();
+    assert_eq!(s.type_name(), "script");
+    assert_eq!(s.value("seed"), Some(Value::Int(7)));
+    assert_eq!(s.value("units"), Some(Value::Choice("mm".into())));
+    assert_eq!(s.value("lineWidth"), Some(Value::Float(0.3)));
+    assert_eq!(
+        script_file(&d, "/layers/art/scr"),
+        Some(Ref::file("scripts/sketch.py"))
+    );
+    d.undo().unwrap();
+    assert!(stack(&d).is_empty());
+    assert!(d.tree().at("/layers/art/scr").is_none());
+}
+
+#[test]
+fn setting_the_params_list_is_one_undo_step_and_a_bad_value_is_refused() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "s.py")).unwrap();
+    let before = d.tree().history_len();
+    set(
+        &mut d,
+        "/layers/art/scr",
+        "params",
+        json!([{"name": "count", "number": 500.0}, {"name": "trails", "flag": false}]),
+    )
+    .unwrap();
+    assert_eq!(d.tree().history_len(), before + 1);
+    assert!(matches!(
+        value(&d, "/layers/art/scr", "params"),
+        Some(Value::Shaped(l)) if l.as_array().is_some_and(|a| a.len() == 2)
+    ));
+    // a value outside the record's shape
+    let r = set(
+        &mut d,
+        "/layers/art/scr",
+        "params",
+        json!([{"name": "count", "number": "lots"}]),
+    );
+    assert!(r.is_err());
+    assert!(set(&mut d, "/layers/art/scr", "bogus", json!(1)).is_err());
+    assert_eq!(d.tree().history_len(), before + 1);
+    d.undo().unwrap();
+    assert!(matches!(
+        value(&d, "/layers/art/scr", "params"),
+        Some(Value::Shaped(l)) if l.as_array().is_some_and(Vec::is_empty)
+    ));
+}
+
+#[test]
+fn duplicating_a_script_layer_copies_the_file_reference_and_values() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    set(&mut d, "/layers/art/scr", "seed", json!(99)).unwrap();
+    d.run(
+        "layer.duplicate",
+        &json!({"at": "/layers/art", "id": "copy", "modifierIds": [], "maskIds": [],
+                "generatorId": "scr2"}),
+    )
+    .unwrap();
+    assert_eq!(generator_id(&d, "/layers/copy").as_deref(), Some("scr2"));
+    assert_eq!(
+        script_file(&d, "/layers/copy/scr2"),
+        Some(Ref::file("scripts/sketch.py"))
+    );
+    assert_eq!(value(&d, "/layers/copy/scr2", "seed"), Some(Value::Int(99)));
+}
+
+#[test]
+fn a_script_layer_survives_save_and_open_with_its_relative_file() {
+    let store = MemoryStore::default();
+    let mut d =
+        Document::<Oblique>::new_in(catalogue(), store.clone(), IdSource::sequential()).unwrap();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    set(
+        &mut d,
+        "/layers/art/scr",
+        "params",
+        json!([{"name": "count", "number": 12.0}]),
+    )
+    .unwrap();
+    d.save_as("/mem/scr").unwrap();
+    let saved = d.tree().serialise();
+    let (back, report) = Document::<Oblique>::open_in(
+        catalogue(),
+        store,
+        "/mem/scr.oblique",
+        IdSource::sequential(),
+    )
+    .unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(back.tree().serialise(), saved);
+    assert_eq!(
+        script_file(&back, "/layers/art/scr"),
+        Some(Ref::file("scripts/sketch.py"))
+    );
+    assert_eq!(generator_id(&back, "/layers/art").as_deref(), Some("scr"));
 }

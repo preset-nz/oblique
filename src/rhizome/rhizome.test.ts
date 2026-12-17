@@ -10,6 +10,7 @@ import { useSceneStore } from '@/scene/store';
 import { beginNewTextAt, commitActiveTextEdit, useTextEditStore } from '@/scene/textEditState';
 import * as transaction from '@/scene/transaction';
 import type {
+  OpGenerator,
   PixelNode,
   Scene,
   SceneNode,
@@ -2865,7 +2866,7 @@ describe('a document resize keeps text and vector layers in place, locked ones t
 
 describe('generator layers (Epic 30 story 1)', () => {
   const GEN = { colour: '#000000', opacity: 1 };
-  const generated = (id: string) => (node(id) as PixelNode).generator;
+  const generated = (id: string) => (node(id) as PixelNode).generator as OpGenerator | undefined;
 
   async function withSolid() {
     await setup([pixel('a')], true, { documentSize: [200, 100] });

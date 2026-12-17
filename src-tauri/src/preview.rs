@@ -93,7 +93,7 @@ impl Msg {
                 missing: *missing,
             }),
             Out::Background(picture) => Some(Msg::Background(picture.clone())),
-            Out::Histograms(_) | Out::LastCook { .. } | Out::Failed(_) => None,
+            Out::Histograms(_) | Out::LastCook { .. } | Out::Failed(_) | Out::Script { .. } => None,
         }
     }
 }
@@ -182,8 +182,8 @@ impl PreviewState {
             }
             Msg::Background(picture) => {
                 // a picture with no pixels is no picture: the background draws nothing
-                let bitmap = picture
-                    .and_then(|b| Bitmap::new(b.width, b.height, b.data.clone()).ok());
+                let bitmap =
+                    picture.and_then(|b| Bitmap::new(b.width, b.height, b.data.clone()).ok());
                 self.layers.set_background(bitmap);
                 self.layer_writes += 1;
                 self.wants_composite = true;
@@ -552,8 +552,14 @@ mod tests {
         assert_eq!(header["kind"], "layer");
         assert_eq!(header["id"], "a");
         assert_eq!(header["level"], "working");
-        assert_eq!((header["width"].as_u64(), header["height"].as_u64()), (Some(2), Some(2)));
-        assert_eq!(header["rect"], serde_json::json!({"x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0}));
+        assert_eq!(
+            (header["width"].as_u64(), header["height"].as_u64()),
+            (Some(2), Some(2))
+        );
+        assert_eq!(
+            header["rect"],
+            serde_json::json!({"x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0})
+        );
         assert_eq!(payload, vec![9; 16]);
         // and through a step: nothing to composite for it
         let (reply, answer) = mpsc::channel();
@@ -607,7 +613,10 @@ mod tests {
         s.step(vec![stale(&[("a", &[Level::Working])])], || None);
         let e = s.bitmap_frame("a", Level::Working).unwrap_err();
         assert!(e.contains("out of date") && e.contains("\"a\""), "{e}");
-        assert!(s.bitmap_frame("a", Level::Draft).is_ok(), "the other level is fresh");
+        assert!(
+            s.bitmap_frame("a", Level::Draft).is_ok(),
+            "the other level is fresh"
+        );
         s.step(vec![layer("a", Level::Working)], || None);
         assert!(s.bitmap_frame("a", Level::Working).is_ok());
     }
@@ -615,18 +624,23 @@ mod tests {
     #[test]
     fn a_bake_is_answered_only_while_the_plan_says_the_layer_is_locked() {
         let mut s = settled();
-        s.step(
-            vec![layer("a", Level::Baked), Msg::Scene],
-            || Some(locked_plan(&["a", "b"], &["a"])),
-        );
+        s.step(vec![layer("a", Level::Baked), Msg::Scene], || {
+            Some(locked_plan(&["a", "b"], &["a"]))
+        });
         assert!(s.bitmap_frame("a", Level::Baked).is_ok());
         // not locked: refused, even before the plan is read again
-        assert!(s.bitmap_frame("b", Level::Baked).unwrap_err().contains("isn't locked"));
+        assert!(s
+            .bitmap_frame("b", Level::Baked)
+            .unwrap_err()
+            .contains("isn't locked"));
         // an unlock drops the bake, so a lock after more edits is never answered with it
         s.step(vec![Msg::Scene], || Some(locked_plan(&["a", "b"], &[])));
         assert!(!s.layers().has("a", Level::Baked));
         s.step(vec![Msg::Scene], || Some(locked_plan(&["a", "b"], &["a"])));
-        assert!(s.bitmap_frame("a", Level::Baked).unwrap_err().contains("no BAKED cook"));
+        assert!(s
+            .bitmap_frame("a", Level::Baked)
+            .unwrap_err()
+            .contains("no BAKED cook"));
     }
 
     #[test]
@@ -1015,7 +1029,10 @@ mod tests {
             .background_picture(&mut caches, &scene, None)
             .unwrap()
             .expect("an image background has a picture");
-        assert_eq!(*decoded, picture, "the decode is the picture that was encoded");
+        assert_eq!(
+            *decoded, picture,
+            "the decode is the picture that was encoded"
+        );
 
         let mut plan = plan(&[]);
         plan.background = Some(oblique_render::Background::Image {

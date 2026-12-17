@@ -41,6 +41,10 @@ rhizome-pom-tauri = "0.2.0"
 # The family's app behaviour (Epic 22): Undo/Redo titles, File commands, the close guard, and
 # (feature `models`) the machine-wide models folder with its downloads (Epic 17 story 2c).
 preset-app-kit = { version = "0.1.9", features = ["models"] }
+# The script layer's file watcher (sketchbook story 1): a script saved in an editor recooks its layer.
+notify = "8"
+# The script trust list holds SHA-256 digests of file contents (script_trust.rs).
+sha2 = "0.10"
 
 [dev-dependencies]
 # A mock app, so the host's emitted events can be heard in tests.

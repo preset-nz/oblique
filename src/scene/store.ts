@@ -16,6 +16,7 @@ import {
   isGeneratorNode,
   isPixelMaskRef,
   isPixelNode,
+  isScriptNode,
   isSelectionNode,
   isTextNode,
   isVectorMaskRef,
@@ -24,11 +25,13 @@ import {
   type Modifier,
   type ModifierDriver,
   type NodeOutput,
-  type PixelGenerator,
+  type OpGenerator,
   type PixelMaskRef,
   type PixelNode,
   type Scene,
   type SceneNode,
+  type ScriptGenerator,
+  type ScriptValueKey,
   type TextNode,
   type Transform2D,
   type VectorMaskRef,
@@ -113,7 +116,25 @@ interface SceneState {
    * the op's defaults (the caller reads them from the ops cache; Rust holds the same). Dirtied
    * on creation so the scheduler cooks it. Returns the new node id.
    */
-  addGeneratorLayer: (op: string, params: PixelGenerator['params'], label?: string) => string;
+  addGeneratorLayer: (op: string, params: OpGenerator['params'], label?: string) => string;
+
+  /**
+   * Layer > Add > Script (sketchbook story 1): a page-sized layer whose source is the Python file
+   * `file` (as typed: absolute, or relative to the saved document), on top of the stack. Its
+   * values start as the node's defaults; the params are described by Rust, and only their values
+   * are stored. Returns the new node id.
+   */
+  addScriptLayer: (file: string, label?: string) => string;
+
+  /**
+   * Sets one of a script layer's own values: its `params` (the whole list, so a drag is one undo
+   * step), `seed`, `units`, `colour` or `lineWidth`. No-op on a missing, non-script or locked layer.
+   */
+  setScriptValue: <K extends ScriptValueKey>(
+    nodeId: string,
+    key: K,
+    value: ScriptGenerator[K],
+  ) => void;
 
   /**
    * Sets a generator layer's param. No-op on a missing, non-generator or locked layer. Dirties
@@ -546,7 +567,13 @@ function copyNode(
   } else if (isPixelNode(original)) {
     (node as PixelNode).sourceSize = [...original.sourceSize];
     // a generator layer's copy draws with a generator of its own: a new child id, its own params
-    if (original.generator) {
+    if (isScriptNode(original)) {
+      (node as PixelNode).generator = {
+        ...original.generator,
+        id: crypto.randomUUID(),
+        params: original.generator.params.map((p) => ({ ...p })),
+      };
+    } else if (isGeneratorNode(original)) {
       (node as PixelNode).generator = {
         ...original.generator,
         id: crypto.randomUUID(),
@@ -658,6 +685,59 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       };
       set((s) => ({ scene: { ...s.scene, nodes: [node, ...s.scene.nodes] } }));
       return id;
+    },
+
+    addScriptLayer: (file, label) => {
+      const id = crypto.randomUUID();
+      const node: PixelNode = {
+        id,
+        label: label ?? 'Script',
+        type: 'pixel',
+        state: 'active',
+        output: 'image',
+        cameraId: null,
+        modifiers: [],
+        visible: true,
+        blendMode: 'normal',
+        opacity: 1,
+        sourcePath: '',
+        sourceSize: [...get().scene.documentSize],
+        generator: {
+          kind: 'script',
+          id: crypto.randomUUID(),
+          file,
+          params: [],
+          seed: 0,
+          units: 'mm',
+          colour: [0, 0, 0, 1],
+          lineWidth: 0.3,
+        },
+      };
+      set((s) => ({ scene: { ...s.scene, nodes: [node, ...s.scene.nodes] } }));
+      return id;
+    },
+
+    setScriptValue: (nodeId, key, value) => {
+      set((s) => {
+        if (isLocked(s.scene.nodes, nodeId)) return s; // guarded (lock-state-machine.md)
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (
+          !node ||
+          !isScriptNode(node) ||
+          JSON.stringify(node.generator[key]) === JSON.stringify(value)
+        ) {
+          return s;
+        }
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: { ...(n as PixelNode).generator, [key]: value } as ScriptGenerator,
+            })),
+          },
+        };
+      });
     },
 
     setGeneratorParam: (nodeId, key, value) => {

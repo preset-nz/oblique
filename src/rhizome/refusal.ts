@@ -23,6 +23,8 @@ export const ON_RHIZOME = [
   'addPixelNode',
   'addVectorNode',
   'addGeneratorLayer',
+  'addScriptLayer',
+  'setScriptValue',
   'setGeneratorParam',
   'addTextNode',
   'setTextProps',

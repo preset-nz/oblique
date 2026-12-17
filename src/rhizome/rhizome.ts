@@ -86,6 +86,7 @@ import {
   isGeneratorNode,
   isPixelMaskRef,
   isPixelNode,
+  isScriptNode,
   isTextNode,
   isVectorNode,
   type MaskRef,
@@ -374,6 +375,8 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     addPixelNode: stateNow().addPixelNode,
     addVectorNode: stateNow().addVectorNode,
     addGeneratorLayer: stateNow().addGeneratorLayer,
+    addScriptLayer: stateNow().addScriptLayer,
+    setScriptValue: stateNow().setScriptValue,
     setGeneratorParam: stateNow().setGeneratorParam,
     addTextNode: stateNow().addTextNode,
     setTextProps: stateNow().setTextProps,
@@ -502,6 +505,14 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     addPixelNode: addLocal(original.addPixelNode),
     addVectorNode: addLocal(original.addVectorNode),
     addGeneratorLayer: addLocal(original.addGeneratorLayer),
+    addScriptLayer: addLocal(original.addScriptLayer),
+    setScriptValue: (nodeId, key, value) => {
+      const node = nodeOf(nodeId);
+      if (!node || !isScriptNode(node) || node.state === 'locked') return; // Rust holds it too
+      sendScrub(`script:${nodeId}:${key}`, 'values.set', {
+        changes: [{ at: modifierPath(nodeId, node.generator.id), key, value }],
+      });
+    },
     setGeneratorParam: (nodeId, key, value) => {
       const node = nodeOf(nodeId);
       if (!node || !isGeneratorNode(node) || node.state === 'locked') return; // Rust holds it too
@@ -531,7 +542,7 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
         id: newId,
         modifierIds: copy.modifiers.map((m) => m.id),
         // a generator layer's copy gets a generator child of its own (its id is the original's pick)
-        ...(isGeneratorNode(copy) ? { generatorId: copy.generator.id } : {}),
+        ...(isGeneratorNode(copy) || isScriptNode(copy) ? { generatorId: copy.generator.id } : {}),
         maskIds: copy.modifiers.map((m) => m.maskId ?? null),
       });
       return newId;

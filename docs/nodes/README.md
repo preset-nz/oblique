@@ -55,6 +55,10 @@ title: Oblique nodes
 |---|---|---|
 | ![Solid Colour](img/solid-thumb.webp) | [Solid Colour](op.solid.md) | A page of one colour at one opacity. A layer's source, reached from Layer, Add. |
 
+## Generator
+
+- [Script](script.md): A Python file that places points and lines; Oblique draws them.
+
 ## Layer
 
 - [Pixel layer](pixel.md): A picture, such as a photo you've opened.
