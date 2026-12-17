@@ -240,8 +240,9 @@ export function menuBindings(
         addGeneratorLayer('solid');
       },
     },
-    // Layer > Add > Script, Script from File… (sketchbook story 1): a script lives beside the
-    // saved document, so an Untitled one has neither (the Rust side enables them from here).
+    // Layer > Add > Script (sketchbook story 1) writes the starter beside the saved document, so
+    // an Untitled one has none. Script from File… stores the picked file's absolute path, which
+    // resolves without a document, so it is always on (the Rust side enables both from here).
     'layer.add:script': {
       enabled: state.documentSaved,
       run: () => {
@@ -250,7 +251,7 @@ export function menuBindings(
       },
     },
     'layer.add:script-file': {
-      enabled: state.documentSaved,
+      enabled: true,
       run: () => {
         commitActiveTextEdit();
         void addScriptLayerFromFile();
