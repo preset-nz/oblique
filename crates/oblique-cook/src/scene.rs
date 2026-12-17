@@ -55,7 +55,32 @@ pub struct ScriptSource {
     pub colour: [f64; 4],
     /// In the script's units.
     pub line_width: f64,
+    /// What a point's `value` is read through: stops by position (0 to 1) with straight RGB.
+    /// Never fewer than two: a missing or short stored palette reads as black to white.
+    pub palette: Vec<(f64, [f64; 3])>,
+    /// The layer's own sprites, in set order: a point's `sprite` 4 is the first
+    /// (`oblique_model::BUILTIN_SPRITES` come before).
+    pub sprites: Vec<SpriteSource>,
 }
+
+/// One entry of a script's sprite set: a pixel layer's cooked picture or an image file. `name` is
+/// what the inspector shows, and what a missing file's warning says.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SpriteSource {
+    Layer { id: String, name: String },
+    File { path: String, name: String },
+}
+
+impl SpriteSource {
+    pub fn name(&self) -> &str {
+        match self {
+            SpriteSource::Layer { name, .. } | SpriteSource::File { name, .. } => name,
+        }
+    }
+}
+
+/// Black at 0 to white at 1: what a script has until the palette is edited.
+pub const DEFAULT_PALETTE: [(f64, [f64; 3]); 2] = [(0.0, [0.0; 3]), (1.0, [1.0; 3])];
 
 impl Generator {
     /// The op, when the source is one.
@@ -349,7 +374,8 @@ fn modifier_of(m: &Node<'_>) -> Modifier {
 }
 
 /// The pixel layers an enabled modifier reads as a mask or a driver (`enabled_drivers_in`, in
-/// `oblique-model`), by their tree names, in binding order and without repeats.
+/// `oblique-model`), then the layers a script layer's sprite set names, by their tree names, in
+/// binding order and without repeats.
 fn reads_of(n: &Node<'_>) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for m in n.order("modifiers") {
@@ -367,7 +393,63 @@ fn reads_of(n: &Node<'_>) -> Vec<String> {
             }
         }
     }
+    if let Some(g) = n
+        .resolve("generator")
+        .filter(|g| g.type_name() == oblique_model::SCRIPT)
+    {
+        for sprite in sprites_of(&g) {
+            if let SpriteSource::Layer { id, .. } = sprite {
+                if !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
     out
+}
+
+/// A script's sprite set read from its `sprites` order. An entry that names neither a layer nor a
+/// file (a layer deleted by hand-editing) is left out, as the webview's reader leaves it out, so
+/// both number the rest the same.
+fn sprites_of(g: &Node<'_>) -> Vec<SpriteSource> {
+    let mut out = vec![];
+    for s in g.order("sprites") {
+        let name = text(&s, "name").unwrap_or_default();
+        let layer = s
+            .bindings()
+            .into_iter()
+            .find(|b| *b.on == rhizome_core::On::slot("layer") && b.source.type_name() == "pixel");
+        if let Some(b) = layer {
+            out.push(SpriteSource::Layer {
+                id: b.source.name().to_string(),
+                name,
+            });
+        } else if let Some(path) = s.reference("file").and_then(|r| r.file.clone()) {
+            out.push(SpriteSource::File { path, name });
+        }
+    }
+    out
+}
+
+/// The stored palette: stops by position. Fewer than two stops (an older document, or a
+/// hand-edit) reads as the default.
+fn palette_of(g: &Node<'_>) -> Vec<(f64, [f64; 3])> {
+    let stops: Vec<(f64, [f64; 3])> = shaped(g, "palette")
+        .and_then(|j| j.as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| {
+            let c = s.get("colour")?.as_array()?;
+            let at = s.get("at")?.as_f64()?;
+            let ch = |i: usize| c.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            Some((at, [ch(0), ch(1), ch(2)]))
+        })
+        .collect();
+    if stops.len() < 2 {
+        DEFAULT_PALETTE.to_vec()
+    } else {
+        stops
+    }
 }
 
 fn generator_of(g: &Node<'_>) -> Generator {
@@ -401,6 +483,8 @@ fn generator_of(g: &Node<'_>) -> Generator {
             Some(Value::Float(f)) => f,
             _ => 0.3,
         },
+        palette: palette_of(g),
+        sprites: sprites_of(g),
     })
 }
 

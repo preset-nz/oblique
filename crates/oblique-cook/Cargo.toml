@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # A script layer's page is drawn in Rust from the geometry the script returned; the file's content
 # hash is its trust key and part of its run key.
-preset-geometry = "0.1"
+preset-geometry = "0.2"
 sha2 = "0.10"
 
 [dev-dependencies]

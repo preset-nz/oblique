@@ -340,3 +340,31 @@ def test_frames_reach_stdout_whole_from_two_threads(tmp_path):
     for _ in range(200):
         _header, payload = read_frame(buf)
         assert payload == b"x" * 1000
+
+
+SPRITES = (
+    Path(__file__).resolve().parents[2]
+    / "crates"
+    / "oblique-cook"
+    / "tests"
+    / "fixtures"
+    / "script"
+    / "sprites.py"
+)
+
+
+def test_the_sprites_fixture_describes_and_runs(h, tmp_path):
+    f = tmp_path / "sprites.py"
+    f.write_text(SPRITES.read_text())
+    d, _ = h.ask("script.describe", file=str(f), units="px", timeout_s=30)
+    assert d["ok"] and d["class"] == "Specks" and "error" not in d
+    r, payload = h.run(f)
+    assert r["ok"], r
+    (specks,) = r["sets"]
+    names = [c["name"] for c in specks["columns"]]
+    assert specks["count"] == 600
+    assert {"xy", "size", "sprite", "value", "angle", "opacity"} <= set(names)
+    sprite = next(c for c in specks["columns"] if c["name"] == "sprite")
+    assert sprite["dtype"] == "u32" and sprite["shape"] == [600]
+    _r2, payload2 = h.run(f)
+    assert payload == payload2, "the same request gives identical frames"

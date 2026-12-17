@@ -21,7 +21,12 @@ class Stroke:
 
 
 class Points:
-    """Positions plus attribute columns. A scalar fills a column; a mask or slice selects."""
+    """Positions plus attribute columns. A scalar fills a column; a mask or slice selects.
+
+    The columns Oblique draws: `size` (a diameter), `angle` (degrees), `colour` (N x 3, 0 to 1),
+    `opacity`, `value` (0 to 1, read through the layer's palette when there is no `colour`) and
+    `sprite` (whole numbers: 0 to 3 are Dot, Streak, Ring and Puff, the layer's own sprites follow
+    from 4). Any other column stays with the script."""
 
     def __init__(self, xy, **cols):
         xy = np.array(xy, dtype=float).reshape(-1, 2)

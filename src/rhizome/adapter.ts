@@ -24,15 +24,18 @@ import type {
   Modifier,
   ModifierDriver,
   OpGenerator,
+  PaletteStop,
   PixelGenerator,
   PixelMaskRef,
   Scene,
   SceneBackground,
   SceneNode,
   ScriptGenerator,
+  ScriptSprite,
   Transform2D,
   VectorMaskRef,
 } from '@/scene/types';
+import { DEFAULT_PALETTE } from '@/scene/types';
 import type { Row, Update, View } from './transport';
 
 /** Where an op's params live on a modifier (`param_key` in oblique-model/src/lib.rs). */
@@ -181,6 +184,31 @@ export function maskBindingValues(ref: MaskRef): Record<string, unknown> {
   };
 }
 
+/** A script's stored palette; fewer than two stops reads as black to white, as Rust reads it. */
+function palette(g: Row): PaletteStop[] {
+  const stops = (val(g, 'palette') ?? []) as PaletteStop[];
+  return stops.length >= 2 ? stops : DEFAULT_PALETTE.map((s) => ({ ...s }));
+}
+
+/** A script's sprites in their order. An entry naming neither a layer nor a file is skipped. */
+function spritesFrom(rows: Map<string, Row>, g: Row): ScriptSprite[] {
+  const out: ScriptSprite[] = [];
+  for (const id of g.orders?.sprites ?? []) {
+    const row = rows.get(id);
+    if (!row) continue;
+    const bound = row.bindings?.find((b) => b.on.slot === 'layer');
+    const layer = bound ? rows.get(bound.source)?.name : undefined;
+    const file = row.refs?.file?.file;
+    if (!layer && !file) continue;
+    out.push({
+      id: row.name,
+      name: (val(row, 'name') as string | undefined) ?? '',
+      ...(layer ? { layer } : { file }),
+    });
+  }
+  return out;
+}
+
 /** The generator a pixel layer's `generator` reference points at, as a scene value. */
 function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefined {
   const id = r.refs?.generator?.node;
@@ -196,6 +224,8 @@ function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefin
       units: val(g, 'units') as ScriptGenerator['units'],
       colour: val(g, 'colour') as ScriptGenerator['colour'],
       lineWidth: val(g, 'lineWidth') as number,
+      palette: palette(g),
+      sprites: spritesFrom(rows, g),
     };
   }
   const params: OpGenerator['params'] = {};
@@ -349,7 +379,32 @@ export function layerRows(node: SceneNode, scene: Scene): Row[] {
     ? generatorRow(n.generator as PixelGenerator, layer)
     : undefined;
   if (generator) layer.refs = { ...layer.refs, generator: { node: generator.id } };
-  return [layer, ...(generator ? [generator] : []), ...modifiers];
+  const own = n.generator as PixelGenerator | undefined;
+  const sprites = generator && own?.kind === 'script' ? spriteRows(own, generator) : [];
+  return [layer, ...(generator ? [generator] : []), ...sprites, ...modifiers];
+}
+
+/** A script's sprite rows, as `layer.add_sprite` writes them, and the order on the script row. */
+function spriteRows(g: ScriptGenerator, script: Row): Row[] {
+  if (g.sprites.length === 0) return [];
+  const rows = g.sprites.map((sp): Row => {
+    const row: Row = {
+      id: rowId.modifier(script.name, sp.id),
+      path: `${script.path}/${sp.id}`,
+      name: sp.id,
+      type: 'sprite',
+      role: 'node',
+      parent: script.id,
+    };
+    valued(row, 'name', sp.name);
+    if (sp.file !== undefined) row.refs = { file: { file: sp.file } };
+    if (sp.layer !== undefined) {
+      row.bindings = [{ on: { slot: 'layer' }, source: rowId.layer(sp.layer), values: {} }];
+    }
+    return row;
+  });
+  script.orders = { ...script.orders, sprites: rows.map((r) => r.id) };
+  return rows;
 }
 
 /** A generator's row: a child of its layer, in no order, as `add_generator` writes it. */
@@ -369,6 +424,7 @@ function generatorRow(g: PixelGenerator, layer: Row): Row {
     valued(script, 'units', g.units);
     valued(script, 'colour', g.colour);
     valued(script, 'lineWidth', g.lineWidth);
+    valued(script, 'palette', g.palette);
     return script;
   }
   const row: Row = {

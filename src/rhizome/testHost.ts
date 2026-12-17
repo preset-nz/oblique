@@ -389,6 +389,58 @@ export class FakeHost implements RhizomeBackend {
           if ((p.file as string).trim() === '') throw new Error('a script layer needs a file');
           script.refs = { ...script.refs, file: { file: p.file as string } };
         });
+      case 'layer.add_sprite':
+        return this.commit('Add Sprite', () => {
+          const { layer, script } = this.scriptOf(p.at as string);
+          const sprites = [...(script.orders?.sprites ?? [])];
+          let name: string;
+          let ref: Pick<Row, 'refs' | 'bindings'>;
+          if (typeof p.layer === 'string') {
+            const source = this.at(p.layer);
+            if (source.parent !== 'row:layers' || source.type !== 'pixel') {
+              throw new Error(`${p.layer} isn't a pixel layer`);
+            }
+            if (source.id === layer.id || this.drives(layer.id, source.id)) {
+              throw new Error(`${p.layer} already takes its look from ${layer.path}`);
+            }
+            name = String(val(source, 'label'));
+            ref = { bindings: [{ on: { slot: 'layer' }, source: source.id, values: {} }] };
+          } else {
+            name = String(p.file).slice(String(p.file).lastIndexOf('/') + 1);
+            ref = { refs: { file: { file: p.file as string } } };
+          }
+          const id = `sprite-${sprites.length}-${this.rows.size}`;
+          const row: Row = {
+            id: `row:${script.name}:${id}`,
+            path: `${script.path}/${id}`,
+            name: id,
+            type: 'sprite',
+            role: 'node',
+            parent: script.id,
+            ...ref,
+          };
+          this.setValue(row, 'name', name);
+          this.rows.set(row.id, row);
+          script.orders = { ...script.orders, sprites: [...sprites, row.id] };
+        });
+      case 'layer.remove_sprite':
+        return this.commit('Remove Sprite', () => {
+          const { script } = this.scriptOf(p.at as string);
+          const sprites = [...(script.orders?.sprites ?? [])];
+          const [gone] = sprites.splice(p.index as number, 1);
+          if (!gone) throw new Error(`there is no sprite ${String(p.index)}`);
+          this.rows.delete(gone);
+          script.orders = { ...script.orders, sprites };
+        });
+      case 'layer.move_sprite':
+        return this.commit('Reorder Sprites', () => {
+          const { script } = this.scriptOf(p.at as string);
+          const sprites = [...(script.orders?.sprites ?? [])];
+          const [moved] = sprites.splice(p.index as number, 1);
+          if (!moved) throw new Error(`there is no sprite ${String(p.index)}`);
+          sprites.splice(Math.min(Math.max(p.to as number, 0), sprites.length), 0, moved);
+          script.orders = { ...script.orders, sprites };
+        });
       case 'layer.remove':
         return this.commit('Delete Layer', () => this.removeLayer(p.at as string));
       case 'layer.reorder': {
@@ -629,6 +681,17 @@ export class FakeHost implements RhizomeBackend {
     return row;
   }
 
+  /** A script layer, and its script node: refused for another kind of layer and a locked one. */
+  private scriptOf(path: string): { layer: Row; script: Row } {
+    const layer = this.at(path);
+    const script = this.rows.get(layer.refs?.generator?.node ?? '');
+    if (layer.type !== 'pixel' || script?.type !== 'script') {
+      throw new Error(`${path} isn't a script layer`);
+    }
+    if (val(layer, 'state') === 'locked') throw new Error(`${path} is locked`);
+    return { layer, script };
+  }
+
   private setValue(row: Row, key: string, value: unknown): void {
     row.values = { ...row.values, [key]: value };
     if (!row.set?.includes(key)) row.set = [...(row.set ?? []), key];
@@ -661,6 +724,11 @@ export class FakeHost implements RhizomeBackend {
       this.rows.get(row.parent ?? '')?.parent === 'row:layers'
     ) {
       this.setModifierValue(path, key, value);
+      return;
+    } else if (row.type === 'script' && key === 'palette') {
+      this.unlocked(this.rows.get(row.parent ?? '') as Row);
+      if ((value as unknown[]).length < 2) throw new Error('a palette needs at least two stops');
+      this.setValue(row, key, value);
       return;
     }
     throw new Error(`${path}: \`${key}\` can't be set with values.set`);

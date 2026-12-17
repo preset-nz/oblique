@@ -30,13 +30,13 @@ pub use export::{
     export_document, write_atomically, ExportError, Exported, Output as ExportOutput,
 };
 pub use gpu::Renderer;
-pub use proof::{
-    default_proof_margin, paint_proof, proof_layout, ProofBarEdge, ProofError, ProofLayout,
-    ProofOptions, ProofPaper, ProofSteps,
-};
 pub use layers::{Bitmap, Layers, Rect};
 pub use plan::{
     plan_from, plan_from_file, Background, Blend, NodeKind, Output, Plan, PlanNode, Span, Transform,
+};
+pub use proof::{
+    default_proof_margin, paint_proof, proof_layout, ProofBarEdge, ProofError, ProofLayout,
+    ProofOptions, ProofPaper, ProofSteps,
 };
 
 pub use oblique_model::{buffer_size, Level, Rgba8};

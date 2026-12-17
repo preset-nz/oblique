@@ -45,7 +45,10 @@ impl fmt::Display for ImageError {
                 write!(f, "the file is cut short: its picture data stops early")
             }
             ImageError::Cmyk => {
-                write!(f, "a CMYK JPEG, which isn't supported: save it as RGB and try again")
+                write!(
+                    f,
+                    "a CMYK JPEG, which isn't supported: save it as RGB and try again"
+                )
             }
             ImageError::Corrupt(m) => write!(f, "the file can't be decoded: {m}"),
             ImageError::Size { width, height } => {

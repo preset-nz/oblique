@@ -14,7 +14,9 @@ use oblique_cook::{Cooker, Progress};
 use rhizome_core::Tree;
 
 use crate::proof::{paint_proof, proof_layout, ProofError, ProofOptions};
-use crate::{buffer_size, encode_png, plan_from, render_tree_with, Failure, Level, RenderError, Renderer};
+use crate::{
+    buffer_size, encode_png, plan_from, render_tree_with, Failure, Level, RenderError, Renderer,
+};
 
 /// What to write. (`oblique_render::Output` is the plan's node output, so this is
 /// [`crate::ExportOutput`] at the crate root.)

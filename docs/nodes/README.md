@@ -58,6 +58,7 @@ title: Oblique nodes
 ## Generator
 
 - [Script](script.md): A Python file that places points and lines; Oblique draws them.
+- [Sprite](sprite.md): A picture a script's points are drawn as: a layer's, or an image file's.
 
 ## Layer
 

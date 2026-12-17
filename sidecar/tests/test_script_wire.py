@@ -72,3 +72,38 @@ def test_a_column_of_the_wrong_length_is_refused_naming_it():
     p.cols["size"] = np.array([1.0])
     with pytest.raises(ScriptError, match="'size'"):
         wire.encode(Geometry(points={"p": p}))
+
+
+def test_value_and_sprite_columns_have_their_dtypes_shapes_and_offsets():
+    p = Points([[0, 0], [1, 1], [2, 2]], size=2)
+    p["value"] = [0.0, 0.5, 1.5]  # past 1 goes through: Rust clamps it
+    p["sprite"] = np.array([3.0, 4.0, 7.0])  # whole numbers in a float array are fine
+    sets, payload = wire.encode(Geometry(points={"specks": p}))
+    cv, value = column(sets, payload, 0, "value")
+    cs, sprite = column(sets, payload, 0, "sprite")
+    assert (cv["dtype"], cv["shape"], cv["bytes"]) == ("f32", [3], 12)
+    assert (cs["dtype"], cs["shape"], cs["bytes"]) == ("u32", [3], 12)
+    assert value.tolist() == [0.0, 0.5, 1.5]
+    assert sprite.tolist() == [3, 4, 7]
+    offsets = [c["offset"] for c in sets[0]["columns"]]
+    assert offsets == sorted(offsets)
+    assert len(payload) == sum(c["bytes"] for c in sets[0]["columns"])
+
+
+def test_a_negative_or_fractional_sprite_is_refused_with_the_sentence():
+    for bad in ([0, -1], [0.5, 1.0]):
+        p = Points([[0, 0], [1, 1]])
+        p["sprite"] = bad
+        with pytest.raises(ScriptError) as e:
+            wire.encode(Geometry(points={"specks": p}))
+        assert (
+            str(e.value)
+            == "points 'specks': column 'sprite' must be whole numbers from 0."
+        )
+
+
+def test_a_value_or_sprite_of_the_wrong_length_names_the_column():
+    p = Points([[0, 0], [1, 1]])
+    p.cols["value"] = np.array([0.1, 0.2, 0.3])
+    with pytest.raises(ScriptError, match="column 'value' has shape"):
+        wire.encode(Geometry(points={"specks": p}))

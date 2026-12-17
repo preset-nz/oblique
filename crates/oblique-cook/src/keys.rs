@@ -25,7 +25,9 @@ use oblique_raster::{raster_rect_for, MaskSpace, RectNode};
 use serde_json::{json, Map, Value as Json};
 
 use crate::cook::{resolve_source_path, target_size};
-use crate::scene::{Driver, Generator, Kind, Layer, Mask, Modifier, Scene, ScriptSource};
+use crate::scene::{
+    Driver, Generator, Kind, Layer, Mask, Modifier, Scene, ScriptSource, SpriteSource,
+};
 
 /// Everything a layer's bitmap at a level is made from. Two equal keys give the same bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -63,12 +65,25 @@ pub enum SourceKey {
         units: String,
         colour: String,
         line_width: String,
+        /// The palette as canonical JSON. A palette edit redraws and doesn't run the script, so
+        /// it is here and not in the run key.
+        palette: String,
+        /// What each sprite's pixels come from, in set order. Out of the run key too.
+        sprites: Vec<SpriteKey>,
         trusted: bool,
     },
     /// Paths, fill rule, document size.
     Vector { json: String },
     /// A text layer's fields and the document size.
     Text { json: String },
+}
+
+/// Where one of a script's sprites comes from: a layer's cooked bitmap, by the write it was read
+/// at (so a repainted sprite layer is a different key), or an image file by path and stamp.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SpriteKey {
+    Layer { id: String, generation: u64 },
+    File { path: PathBuf, stamp: (u64, i128) },
 }
 
 /// One step of `stackOf`: the modifier (type, params, enabled, id), its resolved mask and driver
@@ -197,8 +212,58 @@ pub fn script_key(s: &ScriptSource, project: Option<&Path>) -> SourceKey {
         units: s.units.clone(),
         colour: json!(s.colour).to_string(),
         line_width: json!(s.line_width).to_string(),
+        palette: json!(s.palette).to_string(),
+        sprites: s
+            .sprites
+            .iter()
+            .map(|sprite| match sprite {
+                // the generation is the cache's to say: `cook_key` fills it in
+                SpriteSource::Layer { id, .. } => SpriteKey::Layer {
+                    id: id.clone(),
+                    generation: 0,
+                },
+                SpriteSource::File { path, .. } => match resolve_source_path(path, project) {
+                    Ok(resolved) => {
+                        let stamp = stamp_of(&resolved);
+                        SpriteKey::File {
+                            path: resolved,
+                            stamp,
+                        }
+                    }
+                    Err(_) => SpriteKey::File {
+                        path: PathBuf::from(path),
+                        stamp: (0, 0),
+                    },
+                },
+            })
+            .collect(),
         trusted: true,
     }
+}
+
+/// A layer sprite is keyed by the raster this level reads for it, as a driver is: the write's
+/// generation, so a repainted sprite layer is a different key. `0` when nothing is held yet.
+fn read_generations(sprites: &mut [SpriteKey], level: Level, generations: &Generations<'_>) {
+    for sprite in sprites {
+        if let SpriteKey::Layer { id, generation } = sprite {
+            *generation = driver_raster_level(id, level, generations).map_or(0, |(_, g)| g);
+        }
+    }
+}
+
+/// What each of a script's sprites is read from at `level`, in set order: what
+/// [`script_key`] says with the layer sprites' generations filled in.
+pub fn sprite_keys(
+    s: &ScriptSource,
+    project: Option<&Path>,
+    level: Level,
+    generations: &Generations<'_>,
+) -> Vec<SpriteKey> {
+    let SourceKey::Script { mut sprites, .. } = script_key(s, project) else {
+        return vec![];
+    };
+    read_generations(&mut sprites, level, generations);
+    sprites
 }
 
 /// `sourceKeyFor`: the identity of a layer's source pixels, before any modifier. The document
@@ -270,8 +335,12 @@ pub fn cook_key(
         ops,
         generations,
     };
+    let mut source = source_key(scene, layer, project);
+    if let SourceKey::Script { sprites, .. } = &mut source {
+        read_generations(sprites, level, generations);
+    }
     CookKey {
-        source: source_key(scene, layer, project),
+        source,
         size: size_at(scene, layer, level),
         steps: stack_of(layer)
             .iter()

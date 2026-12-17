@@ -12,6 +12,7 @@ import {
 import { driverRefusal, followRefusal } from './maskInputs';
 import {
   type BlendMode,
+  DEFAULT_PALETTE,
   IDENTITY_TRANSFORM_2D,
   isGeneratorNode,
   isPixelMaskRef,
@@ -31,6 +32,7 @@ import {
   type Scene,
   type SceneNode,
   type ScriptGenerator,
+  type ScriptSprite,
   type ScriptValueKey,
   type TextNode,
   type Transform2D,
@@ -142,6 +144,23 @@ interface SceneState {
    * the file it already has. The rest of the layer, and its `params`, stay.
    */
   setScriptFile: (nodeId: string, file: string) => void;
+
+  /**
+   * Adds one of the layer's own sprites (sketchbook story 2): another pixel layer's cooked
+   * pixels, or a picture file as typed. It takes the next sprite number. Refused (no-op) for a
+   * locked or non-script layer, a layer that is the script's own or reads it (a cycle), and one
+   * already in the set. Rust holds the same checks and names the reason.
+   */
+  addScriptSprite: (nodeId: string, source: { layer: string } | { file: string }) => void;
+  /** Removes the sprite at `index` of the script's own sprites (the later ones renumber). */
+  removeScriptSprite: (nodeId: string, index: number) => void;
+  /** Moves the sprite at `index` to `to` (clamped): sprite numbers follow the order. */
+  moveScriptSprite: (nodeId: string, index: number, to: number) => void;
+  /**
+   * The script's sprites as Rust holds them. The update brings them to the store; nothing else
+   * calls it.
+   */
+  setScriptSprites: (nodeId: string, sprites: ScriptSprite[]) => void;
 
   /**
    * Sets a generator layer's param. No-op on a missing, non-generator or locked layer. Dirties
@@ -718,6 +737,8 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           units: 'mm',
           colour: [0, 0, 0, 1],
           lineWidth: 0.3,
+          palette: DEFAULT_PALETTE.map((st) => ({ ...st })),
+          sprites: [],
         },
       };
       set((s) => ({ scene: { ...s.scene, nodes: [node, ...s.scene.nodes] } }));
@@ -758,6 +779,95 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
               ...n,
               generator: { ...(n as PixelNode).generator, file } as ScriptGenerator,
+            })),
+          },
+        };
+      });
+    },
+
+    addScriptSprite: (nodeId, source) => {
+      set((s) => {
+        if (isLocked(s.scene.nodes, nodeId)) return s; // guarded (lock-state-machine.md)
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (!node || !isScriptNode(node)) return s;
+        const layer = 'layer' in source ? s.scene.nodes.find((n) => n.id === source.layer) : null;
+        if ('layer' in source && (!layer || !isPixelNode(layer) || layer.id === nodeId)) return s;
+        const dup = node.generator.sprites.some((sp) =>
+          'layer' in source ? sp.layer === source.layer : sp.file === source.file,
+        );
+        if (dup) return s;
+        const sprite: ScriptSprite =
+          'layer' in source
+            ? { id: crypto.randomUUID(), name: layer?.label ?? '', layer: source.layer }
+            : {
+                id: crypto.randomUUID(),
+                name: source.file.slice(source.file.lastIndexOf('/') + 1),
+                file: source.file,
+              };
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: {
+                ...(n as PixelNode).generator,
+                sprites: [...node.generator.sprites, sprite],
+              } as ScriptGenerator,
+            })),
+          },
+        };
+      });
+    },
+
+    removeScriptSprite: (nodeId, index) => {
+      set((s) => {
+        if (isLocked(s.scene.nodes, nodeId)) return s;
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (!node || !isScriptNode(node) || !node.generator.sprites[index]) return s;
+        const sprites = node.generator.sprites.filter((_, i) => i !== index);
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: { ...(n as PixelNode).generator, sprites } as ScriptGenerator,
+            })),
+          },
+        };
+      });
+    },
+
+    moveScriptSprite: (nodeId, index, to) => {
+      set((s) => {
+        if (isLocked(s.scene.nodes, nodeId)) return s;
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (!node || !isScriptNode(node) || !node.generator.sprites[index]) return s;
+        const sprites = [...node.generator.sprites];
+        const [moved] = sprites.splice(index, 1);
+        sprites.splice(Math.min(Math.max(to, 0), sprites.length), 0, moved);
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: { ...(n as PixelNode).generator, sprites } as ScriptGenerator,
+            })),
+          },
+        };
+      });
+    },
+
+    setScriptSprites: (nodeId, sprites) => {
+      set((s) => {
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (!node || !isScriptNode(node)) return s;
+        if (JSON.stringify(node.generator.sprites) === JSON.stringify(sprites)) return s;
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: { ...(n as PixelNode).generator, sprites } as ScriptGenerator,
             })),
           },
         };

@@ -266,7 +266,9 @@ impl Schedule {
     /// A locked layer with no bake gets one rehydrate, until it finishes.
     fn rehydrate_locked(&mut self, view: &dyn StaleView) {
         for layer in view.layers() {
-            if view.locked(layer) && !view.baked(layer) && self.rehydrating.insert(layer.to_string())
+            if view.locked(layer)
+                && !view.baked(layer)
+                && self.rehydrating.insert(layer.to_string())
             {
                 self.rehydrate.push(layer.to_string());
             }
@@ -555,7 +557,11 @@ mod tests {
         // two more commits while it is in flight: each fires the throttle, none stacks up
         sim.changed(81);
         sim.tick(161);
-        assert_eq!(sim.next(), None, "one job at a time, and it is still in flight");
+        assert_eq!(
+            sim.next(),
+            None,
+            "one job at a time, and it is still in flight"
+        );
         sim.changed(162);
         sim.tick(242);
         assert_eq!(sim.next(), None);
@@ -731,7 +737,11 @@ mod tests {
         sim.tick(80);
         assert_eq!(
             sim.run_all(),
-            [cook("other", Draft), cook("depth", Draft), cook("photo", Draft)]
+            [
+                cook("other", Draft),
+                cook("depth", Draft),
+                cook("photo", Draft)
+            ]
         );
     }
 

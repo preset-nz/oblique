@@ -33,18 +33,20 @@ use oblique_raster::{
     VectorRaster,
 };
 use oblique_text::{effective_font, widen, TextSpec};
-use preset_geometry::{draw, Canvas, Geometry};
+use preset_geometry::{draw, Canvas, Geometry, Palette, Sprite};
 use rhizome_core::{IdSource, Tree};
 use rhizome_pom::{Document, FileStore};
 use serde_json::{json, Map, Value as Json};
 use sha2::{Digest, Sha256};
 
 use crate::keys::{
-    cook_key, driver_raster_level, picture_key, stack_of, stamp_of, CookKey, SourceKey,
+    cook_key, driver_raster_level, picture_key, sprite_keys, stack_of, stamp_of, CookKey,
+    SourceKey, SpriteKey,
 };
 use crate::prefix::{first_diff, is_prefix, Prefix, PrefixEntry};
 use crate::scene::{
-    read_scene, Background, Driver, Generator, Kind, Layer, Mask, Scene, ScriptSource, TextLayer,
+    read_scene, Background, Driver, Generator, Kind, Layer, Mask, Scene, ScriptSource,
+    SpriteSource, TextLayer,
 };
 use crate::script;
 use crate::sidecar::{is_cancelled, Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
@@ -108,6 +110,9 @@ pub struct Cooker {
     /// How many `script.run` requests the sidecar has been sent: a level change, a pan or a zoom
     /// only redraws, so a test shows one sends nothing.
     script_runs: usize,
+    /// How many sprites have been made from pixels (a layer's bitmap copied, a file decoded): a
+    /// palette edit, a repaint of another layer or a level change makes none.
+    sprites_decoded: usize,
     cancel: Option<Cancel>,
     /// Whether a locked layer's bake on disk is read (the default) or the layer is cooked.
     use_bakes: bool,
@@ -130,6 +135,7 @@ impl Cooker {
             tap: None,
             calls: 0,
             script_runs: 0,
+            sprites_decoded: 0,
             cancel: None,
             use_bakes: true,
         })
@@ -175,6 +181,11 @@ impl Cooker {
     /// How many `script.run` requests the sidecar has been sent.
     pub fn script_runs(&self) -> usize {
         self.script_runs
+    }
+
+    /// How many sprites have been made from a layer's bitmap or a decoded file.
+    pub fn sprites_decoded(&self) -> usize {
+        self.sprites_decoded
     }
 
     /// Opens `path` with the live catalogue, applies `overrides` to the copy in memory as one
@@ -434,6 +445,11 @@ pub struct Caches {
     pub scripts: HashMap<String, ScriptEntry>,
     /// The sibling files each script layer's last describe said it imported.
     script_imports: HashMap<String, Vec<PathBuf>>,
+    /// Per script layer, the sprites its last draw held, by where they came from: a slider drag,
+    /// a palette edit or a level change reuses them and copies nothing.
+    sprites: HashMap<String, Vec<(SpriteKey, Arc<Sprite>)>>,
+    /// Per script layer, a warning for each of its sprites the last draw couldn't read.
+    sprite_warnings: HashMap<String, Vec<String>>,
     /// Whether a script with this content hash may run. `None` trusts everything (the CLI).
     trust: Option<TrustCheck>,
     /// Told when a `script.run` goes to the sidecar and when its answer (or failure) comes back.
@@ -623,6 +639,19 @@ impl Caches {
         self.scripts.get(layer)
     }
 
+    /// What a script layer's last cook said: its run's log, then a warning for each sprite that
+    /// couldn't be read, and how many of those were warnings.
+    pub fn script_said(&self, layer: &str) -> Option<(Vec<(String, String)>, u32)> {
+        let run = self.scripts.get(layer)?;
+        let mut log = run.log.clone();
+        let mut warnings = run.warnings;
+        for w in self.sprite_warnings.get(layer).into_iter().flatten() {
+            log.push(("warn".to_string(), w.clone()));
+            warnings += 1;
+        }
+        Some((log, warnings))
+    }
+
     /// What the scene's background picture is read from, as it stands: `None` for a colour (or no)
     /// background. Like [`key_for`](Caches::key_for), a `pending://` file carries its version, so
     /// a picture whose bytes were replaced is a different source.
@@ -719,6 +748,8 @@ impl Caches {
     pub fn forget_layer(&mut self, layer: &str) {
         self.cooked.retain(|(name, _), _| name != layer);
         self.prefix.clear_layer(layer);
+        self.sprites.remove(layer);
+        self.sprite_warnings.remove(layer);
     }
 
     /// Drops everything (a document was opened or made).
@@ -730,6 +761,8 @@ impl Caches {
         self.pending_versions.clear();
         self.scripts.clear();
         self.script_imports.clear();
+        self.sprites.clear();
+        self.sprite_warnings.clear();
     }
 
     /// Lets go of the decoded pictures no layer of `scene` reads any more.
@@ -753,12 +786,39 @@ impl Caches {
             {
                 note(source);
             }
+            if let Kind::Pixel {
+                generator: Some(Generator::Script(s)),
+                ..
+            } = &layer.kind
+            {
+                for sprite in &s.sprites {
+                    if let SpriteSource::File { path, .. } = sprite {
+                        note(path);
+                    }
+                }
+            }
         }
         if let Some(Background::Image { source }) = &scene.background {
             note(source);
         }
         self.sources.retain(&used);
     }
+}
+
+/// How many points of a script's geometry a Draft draw aims for: rough while dragging (sketchbook
+/// story 2). A piece with fewer is drawn whole.
+const DRAFT_POINTS: usize = 20_000;
+
+/// Every nth point, for the level: 1 at Working and Baked, and at Draft just enough to bring the
+/// layer's points under [`DRAFT_POINTS`]. A function of the geometry and the level alone, so a
+/// rough frame is the same every time. A drag cooks at Draft (each commit arms the Draft timer);
+/// the release cooks at Working.
+fn draft_stride(level: Level, geometry: &Geometry) -> u32 {
+    if level != Level::Draft {
+        return 1;
+    }
+    let total: usize = geometry.points.iter().map(|(_, p)| p.len()).sum();
+    total.div_ceil(DRAFT_POINTS).max(1) as u32
 }
 
 /// Whether a layer's bytes are kept: another layer reads it, or it is locked (and so read back
@@ -1093,6 +1153,7 @@ impl Run<'_> {
         width: u32,
         height: u32,
         factor: f64,
+        level: Level,
     ) -> Result<Vec<u8>, CookError> {
         let missing = |reason| CookError::Source {
             label: layer.label.clone(),
@@ -1208,14 +1269,81 @@ impl Run<'_> {
             }
         };
         let (per_unit, _) = script::page_in(&s.units, doc);
-        let canvas = Canvas {
-            width,
-            height,
-            scale: (per_unit * factor) as f32,
-            colour: [s.colour[0] as f32, s.colour[1] as f32, s.colour[2] as f32],
-            line_width: s.line_width as f32,
-        };
+        let mut canvas = Canvas::new(width, height);
+        canvas.scale = (per_unit * factor) as f32;
+        canvas.colour = [s.colour[0] as f32, s.colour[1] as f32, s.colour[2] as f32];
+        canvas.line_width = s.line_width as f32;
+        canvas.palette = Palette::new(
+            s.palette
+                .iter()
+                .map(|(at, c)| (*at as f32, [c[0] as f32, c[1] as f32, c[2] as f32]))
+                .collect(),
+        )
+        .ok();
+        canvas.sprites = self.script_sprites(layer, s, level);
+        canvas.stride = draft_stride(level, &geometry);
         Ok(draw(&geometry, &canvas))
+    }
+
+    /// A script layer's own sprites, in set order. A sprite already made from the same source (a
+    /// layer's write, a file's stamp) is reused, so only a repaint or a swapped file makes one
+    /// again. One that can't be read (a file that's gone, a layer with nothing cooked) is a
+    /// transparent pixel in its place, so the ones after it keep their numbers; a missing file
+    /// also leaves a warning for the layer's status.
+    fn script_sprites(
+        &mut self,
+        layer: &Layer,
+        s: &ScriptSource,
+        level: Level,
+    ) -> Vec<Arc<Sprite>> {
+        let keys = sprite_keys(s, self.project, level, &|n, l| {
+            self.caches.generation_of(n, l)
+        });
+        let mut held = self.caches.sprites.remove(&layer.id).unwrap_or_default();
+        let mut now: Vec<(SpriteKey, Arc<Sprite>)> = vec![];
+        let mut warnings = vec![];
+        for (source, key) in s.sprites.iter().zip(keys) {
+            let reused = held
+                .iter()
+                .position(|(k, _)| *k == key)
+                .map(|i| held.swap_remove(i).1);
+            let sprite = match reused {
+                Some(sprite) => Some(sprite),
+                None => match source {
+                    SpriteSource::Layer { id, .. } => {
+                        self.caches.driver_raster(id, level).and_then(|(_, p)| {
+                            let b = &p.bitmap;
+                            Sprite::new(b.width, b.height, b.data.clone()).ok()
+                        })
+                    }
+                    SpriteSource::File { path, .. } => self
+                        .source_picture(&layer.label, path, None)
+                        .ok()
+                        .and_then(|b| Sprite::new(b.width, b.height, b.data.clone()).ok()),
+                }
+                .map(|sprite| {
+                    self.cooker.sprites_decoded += 1;
+                    Arc::new(sprite)
+                }),
+            };
+            let sprite = sprite.unwrap_or_else(|| {
+                if matches!(source, SpriteSource::File { .. }) {
+                    warnings.push(format!("sprite '{}' is missing", source.name()));
+                }
+                Arc::new(Sprite::new(1, 1, vec![0; 4]).expect("one transparent pixel"))
+            });
+            now.push((key, sprite));
+        }
+        let sprites = now.iter().map(|(_, sprite)| Arc::clone(sprite)).collect();
+        self.caches.sprites.insert(layer.id.clone(), now);
+        if warnings.is_empty() {
+            self.caches.sprite_warnings.remove(&layer.id);
+        } else {
+            self.caches
+                .sprite_warnings
+                .insert(layer.id.clone(), warnings);
+        }
+        sprites
     }
 
     /// The layer's source pixels at `width` x `height`, before any step.
@@ -1228,6 +1356,7 @@ impl Run<'_> {
         width: u32,
         height: u32,
         factor: f64,
+        level: Level,
     ) -> Result<Vec<u8>, CookError> {
         Ok(match &layer.kind {
             // a generator layer: a transparent page for the generator, the stack's first step,
@@ -1236,7 +1365,7 @@ impl Run<'_> {
             Kind::Pixel {
                 generator: Some(Generator::Script(s)),
                 ..
-            } => self.script_page(layer, s, width, height, factor)?,
+            } => self.script_page(layer, s, width, height, factor, level)?,
             Kind::Pixel {
                 generator: Some(_), ..
             } => vec![0u8; width as usize * height as usize * 4],
@@ -1319,7 +1448,8 @@ impl Run<'_> {
         let stack = stack_of(layer);
         let stack_len = stack.len();
         if stack.is_empty() {
-            let data = self.source_bytes(layer, shaped.as_ref(), rect, width, height, factor)?;
+            let data =
+                self.source_bytes(layer, shaped.as_ref(), rect, width, height, factor, level)?;
             return Ok(Fresh {
                 placed: Placed {
                     bitmap: Rgba8 {
@@ -1353,7 +1483,7 @@ impl Run<'_> {
             Some(hit) => hit,
             None => (
                 0,
-                self.source_bytes(layer, shaped.as_ref(), rect, width, height, factor)?,
+                self.source_bytes(layer, shaped.as_ref(), rect, width, height, factor, level)?,
             ),
         };
 
@@ -1804,4 +1934,25 @@ fn histogram_from_wire(entry: &Json) -> Option<Json> {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
+mod stride_tests {
+    use super::*;
+    use preset_geometry::PointSet;
+
+    fn points(n: usize) -> Geometry {
+        let mut g = Geometry::default();
+        g.points
+            .push(("p".into(), PointSet::new(vec![[0.0, 0.0]; n])));
+        g
+    }
+
+    #[test]
+    fn draft_thins_a_big_script_and_working_draws_every_point() {
+        assert_eq!(draft_stride(Level::Draft, &points(50_000)), 3);
+        assert_eq!(draft_stride(Level::Draft, &points(20_000)), 1);
+        assert_eq!(draft_stride(Level::Draft, &points(0)), 1);
+        assert_eq!(draft_stride(Level::Working, &points(50_000)), 1);
+    }
 }

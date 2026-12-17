@@ -831,7 +831,8 @@ fn bytes_put_again_under_a_pending_name_stale_its_layers_and_are_decoded_afresh(
         common::write_png(&r.path("b.png"), &inverted);
         (std::fs::read(r.path("b.png")).unwrap(), inverted)
     };
-    r.caches.set_pending("pending://depth/a.png".into(), other.0);
+    r.caches
+        .set_pending("pending://depth/a.png".into(), other.0);
     assert!(
         r.stale(&s, "p", Level::Draft),
         "the key moved with the bytes"
@@ -857,7 +858,10 @@ fn a_reload_forgets_the_layers_whose_bytes_went_to_the_webview_and_keeps_the_res
     assert!(!r.stale(&s, "c", Level::Draft));
     assert_eq!(r.caches.kept().len(), 1);
     r.caches.drop_unkept();
-    assert!(r.stale(&s, "c", Level::Draft), "no bytes held: cook it again");
+    assert!(
+        r.stale(&s, "c", Level::Draft),
+        "no bytes held: cook it again"
+    );
     assert!(!r.stale(&s, "depth", Level::Draft));
     let kept = r.caches.kept();
     assert_eq!(kept.len(), 1);
@@ -874,16 +878,25 @@ fn a_layer_that_has_gone_or_been_unlocked_leaves_nothing_a_reader_could_pick_up(
     let placed = r.caches.raster("depth", Level::Working).unwrap().clone();
     let key = r.caches.key_of("depth", Level::Working).unwrap().clone();
     r.caches.put("depth", Level::Baked, key, placed);
-    assert_eq!(r.caches.driver_raster("depth", Level::Draft).unwrap().0, Level::Baked);
+    assert_eq!(
+        r.caches.driver_raster("depth", Level::Draft).unwrap().0,
+        Level::Baked
+    );
     r.caches.retain_layers(&s, None);
-    assert_eq!(r.caches.driver_raster("depth", Level::Draft).unwrap().0, Level::Working);
+    assert_eq!(
+        r.caches.driver_raster("depth", Level::Draft).unwrap().0,
+        Level::Working
+    );
     // locked, the bake stays
     s.layers[0].locked = true;
     let placed = r.caches.raster("depth", Level::Working).unwrap().clone();
     let key = r.caches.key_of("depth", Level::Working).unwrap().clone();
     r.caches.put("depth", Level::Baked, key, placed);
     r.caches.retain_layers(&s, None);
-    assert_eq!(r.caches.driver_raster("depth", Level::Draft).unwrap().0, Level::Baked);
+    assert_eq!(
+        r.caches.driver_raster("depth", Level::Draft).unwrap().0,
+        Level::Baked
+    );
     // gone: its keys and prefix go with it
     let gone = scene(vec![s.layers[1].clone()]);
     r.caches.retain_layers(&gone, None);
@@ -934,7 +947,10 @@ fn the_lenient_read_leaves_out_a_layer_of_a_kind_that_needs_the_app() {
     // a document from elsewhere with a layer kind this build doesn't have
     let at = text.find("\"/layers/thing\"").unwrap();
     let (head, tail) = text.split_at(at);
-    let text = format!("{head}{}", tail.replacen("\"type\": \"pixel\"", "\"type\": \"mesh\"", 1));
+    let text = format!(
+        "{head}{}",
+        tail.replacen("\"type\": \"pixel\"", "\"type\": \"mesh\"", 1)
+    );
     let path = dir.join("mesh.oblique");
     std::fs::write(&path, text).unwrap();
     let (doc, _) = Document::<Oblique>::open_in(
@@ -950,7 +966,11 @@ fn the_lenient_read_leaves_out_a_layer_of_a_kind_that_needs_the_app() {
     ));
     let scene = read_scene_lenient(doc.tree()).unwrap();
     assert_eq!(
-        scene.layers.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(),
+        scene
+            .layers
+            .iter()
+            .map(|l| l.id.as_str())
+            .collect::<Vec<_>>(),
         ["keep"]
     );
 }
