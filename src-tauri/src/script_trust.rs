@@ -48,7 +48,13 @@ impl Trusted {
         Arc::new(move |digest: &[u8; 32]| list.contains(&hex(digest)))
     }
 
-    fn contains(&self, digest: &str) -> bool {
+    /// The digest a script with these contents is listed by.
+    pub fn digest_of(contents: &[u8]) -> String {
+        hex(&Sha256::digest(contents))
+    }
+
+    /// Whether a script with this digest may run.
+    pub fn contains(&self, digest: &str) -> bool {
         self.hashes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -57,7 +63,7 @@ impl Trusted {
 
     /// Trusts a script with these contents, and writes the list.
     pub fn add(&self, contents: &[u8]) -> Result<(), String> {
-        let digest = hex(&Sha256::digest(contents));
+        let digest = Trusted::digest_of(contents);
         let mut hashes = self.hashes.lock().unwrap_or_else(|e| e.into_inner());
         if !hashes.insert(digest) {
             return Ok(());

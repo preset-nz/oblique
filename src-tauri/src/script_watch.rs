@@ -33,6 +33,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::cook::CookState;
 use crate::document::DocumentHost;
+use crate::script_trust::Trusted;
 use crate::sidecar::SidecarState;
 
 /// The error `code` of a script whose file can't be found or read: the inspector shows its path
@@ -98,6 +99,8 @@ struct Held {
     /// A `script.run` for the layer is with the sidecar ([`oblique_cook::live::Out::ScriptRunning`]).
     /// The webview shows the layer as cooking once that has lasted 300 ms.
     running: bool,
+    /// The digest of the file as it was at the last describe, so a save can carry its trust.
+    digest: Option<String>,
 }
 
 struct Inner {
@@ -320,6 +323,7 @@ impl ScriptState {
     }
 
     fn describe(&self, l: &ScriptLayer, stamp: Option<(u64, i128)>) {
+        let digest = self.carry_trust(l);
         let mut retry = false;
         let reply = match &l.path {
             Err(why) => json!({"ok": false, "error": {"code": MISSING, "message": why}}),
@@ -356,9 +360,43 @@ impl ScriptState {
             h.describe = Some(reply);
             h.imports = imports;
             h.retry = retry;
+            h.digest = digest;
         }
         self.emit(&l.layer);
     }
+
+    /// An edit saved while Oblique watches a trusted script stays trusted: the new contents are
+    /// added to the list when the same layer read the same file, trusted, at its last describe.
+    /// A file changed while it wasn't watched (another layer, a relink, the app closed) still
+    /// asks (design note, Trust: "an edit made elsewhere asks again"). Returns the file's digest
+    /// now.
+    fn carry_trust(&self, l: &ScriptLayer) -> Option<String> {
+        let path = l.path.as_ref().ok()?;
+        let bytes = std::fs::read(path).ok()?;
+        let now = Trusted::digest_of(&bytes);
+        let before = {
+            let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            held.get(&l.layer)
+                .filter(|h| h.file.as_ref().is_some_and(|(p, _)| p == path))
+                .and_then(|h| h.digest.clone())
+        };
+        if let (Some(before), Some(trusted)) =
+            (before, self.inner.app.try_state::<Arc<Trusted>>())
+        {
+            if carries(&before, &now, |d| trusted.contains(d)) {
+                if let Err(e) = trusted.add(&bytes) {
+                    eprintln!("[script] {e}");
+                }
+            }
+        }
+        Some(now)
+    }
+}
+
+/// Whether a save from `before` to `now` passes trust on: the old contents were trusted and the
+/// new ones aren't yet.
+fn carries(before: &str, now: &str, trusted: impl Fn(&str) -> bool) -> bool {
+    before != now && trusted(before) && !trusted(now)
 }
 
 /// The payload of `script-status`.
@@ -485,6 +523,14 @@ mod tests {
         let s = status_json("a", &h);
         assert_eq!(s["error"]["code"], "missing");
         assert_eq!(s["error"]["message"], "File not found");
+    }
+
+    #[test]
+    fn a_save_carries_trust_only_from_a_trusted_version() {
+        let trusted = |d: &str| d == "old";
+        assert!(carries("old", "new", trusted));
+        assert!(!carries("other", "new", trusted), "an untrusted version passes nothing on");
+        assert!(!carries("old", "old", trusted), "an unchanged file adds nothing");
     }
 
     #[test]
