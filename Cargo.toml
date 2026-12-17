@@ -14,9 +14,3 @@ exclude = ["docs/gen", "sidecar/kernels"]
 [profile.render]
 inherits = "dev"
 opt-level = 3
-
-# preset-geometry's sprites (the version after 0.1.0) aren't published yet (packages#36). The path
-# crate still says 0.1.0, so the requirement stays "0.1" until the release bumps it to 0.2. Remove
-# this with the publish (runbooks/pending-releases.md); CI is red until then.
-[patch.crates-io]
-preset-geometry = { path = "../../packages/main/geometry" }
