@@ -12,7 +12,7 @@ export interface ScriptDescribe {
 }
 
 export interface ScriptError {
-  /** `script`, `timeout` or `untrusted`: an untrusted script asks, the others report. */
+  /** `script`, `timeout`, `untrusted` or `missing`: an untrusted script asks, a missing file is the path field's, the others report. */
   code?: string;
   message: string;
   file?: string | null;

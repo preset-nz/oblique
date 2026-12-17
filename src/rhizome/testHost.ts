@@ -379,6 +379,16 @@ export class FakeHost implements RhizomeBackend {
             this.decided?.(row, this.rows, size);
           }
         });
+      case 'layer.set_script_file':
+        return this.commit('Relink Script', () => {
+          const row = this.at(p.at as string);
+          if (row.type !== 'pixel') throw new Error(`${p.at} isn't a pixel layer`);
+          const script = this.rows.get(row.refs?.generator?.node ?? '');
+          if (script?.type !== 'script') throw new Error(`${p.at} isn't a script layer`);
+          if (val(row, 'state') === 'locked') throw new Error(`${p.at} is locked`);
+          if ((p.file as string).trim() === '') throw new Error('a script layer needs a file');
+          script.refs = { ...script.refs, file: { file: p.file as string } };
+        });
       case 'layer.remove':
         return this.commit('Delete Layer', () => this.removeLayer(p.at as string));
       case 'layer.reorder': {

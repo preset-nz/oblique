@@ -35,6 +35,10 @@ use crate::cook::CookState;
 use crate::document::DocumentHost;
 use crate::sidecar::SidecarState;
 
+/// The error `code` of a script whose file can't be found or read: the inspector shows its path
+/// field as missing, as it does an image's, and the cook has already drawn the layer's placeholder.
+const MISSING: &str = "missing";
+
 /// A save is a burst of events (a write, a rename, a chmod): wait for it to end.
 const DEBOUNCE: Duration = Duration::from_millis(100);
 
@@ -91,6 +95,9 @@ struct Held {
     imports: Vec<PathBuf>,
     /// The describe failed for a reason that isn't the script's (no sidecar yet): ask again.
     retry: bool,
+    /// A `script.run` for the layer is with the sidecar ([`oblique_cook::live::Out::ScriptRunning`]).
+    /// The webview shows the layer as cooking once that has lasted 300 ms.
+    running: bool,
 }
 
 struct Inner {
@@ -157,6 +164,20 @@ impl ScriptState {
         {
             let mut held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
             held.entry(layer.to_string()).or_default().run = Some(status.clone());
+        }
+        self.emit(layer);
+    }
+
+    /// A layer's `script.run` went to the sidecar, or came back: sent as the layer's status.
+    /// A run that ends for a layer nothing is held for (a new document replaced it) says nothing.
+    pub fn running(&self, layer: &str, running: bool) {
+        {
+            let mut held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
+            match held.get_mut(layer) {
+                Some(h) => h.running = running,
+                None if running => held.entry(layer.to_string()).or_default().running = true,
+                None => return,
+            }
         }
         self.emit(layer);
     }
@@ -301,7 +322,11 @@ impl ScriptState {
     fn describe(&self, l: &ScriptLayer, stamp: Option<(u64, i128)>) {
         let mut retry = false;
         let reply = match &l.path {
-            Err(why) => json!({"ok": false, "error": {"code": "script", "message": why}}),
+            Err(why) => json!({"ok": false, "error": {"code": MISSING, "message": why}}),
+            // a file that isn't there (or a folder) is the layer's source missing, as an image's is
+            Ok(path) if !path.is_file() => {
+                json!({"ok": false, "error": {"code": MISSING, "message": "File not found"}})
+            }
             Ok(path) => {
                 let Some(sidecar) = self.inner.app.try_state::<SidecarState>() else {
                     return;
@@ -338,7 +363,7 @@ impl ScriptState {
 
 /// The payload of `script-status`.
 fn status_json(layer: &str, h: &Held) -> Value {
-    let mut out = json!({"layerId": layer, "warnings": 0, "log": [], "running": false});
+    let mut out = json!({"layerId": layer, "warnings": 0, "log": [], "running": h.running});
     if let Some(d) = &h.describe {
         if d.get("ok") == Some(&Value::Bool(false)) {
             out["error"] = d.get("error").cloned().unwrap_or_else(|| {
@@ -351,7 +376,9 @@ fn status_json(layer: &str, h: &Held) -> Value {
             }
         }
     }
-    match &h.run {
+    // a file that isn't there has no run to speak of: the last one was of the file before it went
+    let missing = out["error"]["code"] == MISSING;
+    match h.run.as_ref().filter(|_| !missing) {
         Some(ScriptStatus::Ran { log, warnings }) => {
             out["warnings"] = json!(warnings);
             out["log"] = json!(log);
@@ -420,6 +447,44 @@ mod tests {
         let s = status_json("a", &h);
         assert_eq!(s["error"]["message"], "no Sketch subclass");
         assert!(s["describe"]["params"].is_array());
+    }
+
+    #[test]
+    fn a_run_in_flight_is_running_and_the_last_run_is_kept_beside_it() {
+        let mut h = Held {
+            run: Some(ScriptStatus::Ran {
+                log: vec![],
+                warnings: 2,
+            }),
+            ..Held::default()
+        };
+        assert_eq!(status_json("a", &h)["running"], false);
+        h.running = true;
+        let s = status_json("a", &h);
+        assert_eq!(s["running"], true);
+        assert_eq!(
+            s["warnings"], 2,
+            "the last run's words stay while the next runs"
+        );
+    }
+
+    #[test]
+    fn a_missing_file_says_so_and_the_old_run_says_nothing() {
+        let h = Held {
+            describe: Some(
+                json!({"ok": false, "error": {"code": "missing", "message": "File not found"}}),
+            ),
+            run: Some(ScriptStatus::Failed {
+                code: "script".into(),
+                message: "NameError".into(),
+                file: "/x/old.py".into(),
+                line: Some(4),
+            }),
+            ..Held::default()
+        };
+        let s = status_json("a", &h);
+        assert_eq!(s["error"]["code"], "missing");
+        assert_eq!(s["error"]["message"], "File not found");
     }
 
     #[test]

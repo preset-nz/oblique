@@ -42,6 +42,33 @@ describe('a script layer in the scene', () => {
   });
 });
 
+describe('relinking a script layer (setScriptFile)', () => {
+  beforeEach(() => useSceneStore.getState().resetScene());
+
+  it('sets the file as typed and leaves the rest of the generator alone', () => {
+    const { id } = scripted();
+    useSceneStore.getState().setScriptValue(id, 'seed', 4);
+    useSceneStore.getState().setScriptFile(id, '../other/My Sketch.py');
+    expect(generatorOf(id)).toMatchObject({ file: '../other/My Sketch.py', seed: 4 });
+  });
+
+  it('does nothing for the file it has, a layer that is not a script or one that is locked', () => {
+    const { id } = scripted();
+    const before = useSceneStore.getState().scene;
+    useSceneStore.getState().setScriptFile(id, 'scripts/sketch.py');
+    expect(useSceneStore.getState().scene).toBe(before);
+    useSceneStore.getState().setScriptFile('nobody', 'x.py');
+    expect(useSceneStore.getState().scene).toBe(before);
+    useSceneStore.setState((s) => ({
+      scene: { ...s.scene, nodes: s.scene.nodes.map((n) => ({ ...n, state: 'locked' as const })) },
+    }));
+    const locked = useSceneStore.getState().scene;
+    expect(locked.nodes[0].state).toBe('locked');
+    useSceneStore.getState().setScriptFile(id, 'x.py');
+    expect(useSceneStore.getState().scene).toBe(locked);
+  });
+});
+
 describe('the script scope', () => {
   beforeEach(() => useSceneStore.getState().resetScene());
 

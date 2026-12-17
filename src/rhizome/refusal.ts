@@ -25,6 +25,7 @@ export const ON_RHIZOME = [
   'addGeneratorLayer',
   'addScriptLayer',
   'setScriptValue',
+  'setScriptFile',
   'setGeneratorParam',
   'addTextNode',
   'setTextProps',

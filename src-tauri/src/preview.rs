@@ -93,7 +93,11 @@ impl Msg {
                 missing: *missing,
             }),
             Out::Background(picture) => Some(Msg::Background(picture.clone())),
-            Out::Histograms(_) | Out::LastCook { .. } | Out::Failed(_) | Out::Script { .. } => None,
+            Out::Histograms(_)
+            | Out::LastCook { .. }
+            | Out::Failed(_)
+            | Out::Script { .. }
+            | Out::ScriptRunning { .. } => None,
         }
     }
 }

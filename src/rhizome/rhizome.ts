@@ -377,6 +377,7 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     addGeneratorLayer: stateNow().addGeneratorLayer,
     addScriptLayer: stateNow().addScriptLayer,
     setScriptValue: stateNow().setScriptValue,
+    setScriptFile: stateNow().setScriptFile,
     setGeneratorParam: stateNow().setGeneratorParam,
     addTextNode: stateNow().addTextNode,
     setTextProps: stateNow().setTextProps,
@@ -512,6 +513,13 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
       sendScrub(`script:${nodeId}:${key}`, 'values.set', {
         changes: [{ at: modifierPath(nodeId, node.generator.id), key, value }],
       });
+    },
+    // Relink Script: commands first, one undo step; the update brings the new file to the store
+    setScriptFile: (nodeId, file) => {
+      const node = nodeOf(nodeId);
+      if (!node || !isScriptNode(node) || node.state === 'locked') return; // Rust holds it too
+      if (file.trim() === '' || file === node.generator.file) return;
+      sendCommand('layer.set_script_file', { at: layerPath(nodeId), file });
     },
     setGeneratorParam: (nodeId, key, value) => {
       const node = nodeOf(nodeId);
@@ -815,6 +823,20 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
   }
 
   /**
+   * A script layer whose file differs from the store's (`layer.set_script_file`): the path,
+   * through the original so the store follows what Rust holds.
+   */
+  function applyScriptFileEcho(nodeId: string): void {
+    const node = nodeOf(nodeId);
+    const row = mirror.byPath(layerPath(nodeId));
+    if (!node || !isScriptNode(node) || !row || localLayers.has(nodeId)) return;
+    const built = layerNode(mirror.rows, row, {});
+    const file =
+      isPixelNode(built) && built.generator?.kind === 'script' ? built.generator.file : '';
+    if (file !== '' && file !== node.generator.file) original.setScriptFile(nodeId, file);
+  }
+
+  /**
    * A layer's modifiers as the mirror has them, put in the store through the original actions
    * (so each marks the consumer dirty as the store always did): a modifier removed, a new
    * order, an `enabled` or param value, a mask attached, changed or taken off (feather, expand,
@@ -948,6 +970,7 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
       } else if (!stepped) {
         const owner = r.parent ? mirror.rows.get(r.parent) : undefined;
         if (owner?.parent === layers.id && r.type.startsWith('op.')) modified.add(owner.name);
+        if (owner?.parent === layers.id && r.type === 'script') applyScriptFileEcho(owner.name);
       }
     }
     if (resized) {
