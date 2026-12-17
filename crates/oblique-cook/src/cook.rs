@@ -113,6 +113,9 @@ pub struct Cooker {
     /// How many sprites have been made from pixels (a layer's bitmap copied, a file decoded): a
     /// palette edit, a repaint of another layer or a level change makes none.
     sprites_decoded: usize,
+    /// How many times a script layer's drawn page was reused rather than drawn again: a modifier
+    /// change above the layer draws nothing.
+    script_draws_reused: usize,
     cancel: Option<Cancel>,
     /// Whether a locked layer's bake on disk is read (the default) or the layer is cooked.
     use_bakes: bool,
@@ -136,6 +139,7 @@ impl Cooker {
             calls: 0,
             script_runs: 0,
             sprites_decoded: 0,
+            script_draws_reused: 0,
             cancel: None,
             use_bakes: true,
         })
@@ -186,6 +190,11 @@ impl Cooker {
     /// How many sprites have been made from a layer's bitmap or a decoded file.
     pub fn sprites_decoded(&self) -> usize {
         self.sprites_decoded
+    }
+
+    /// How many times a script layer's drawn page was reused instead of drawn.
+    pub fn script_draws_reused(&self) -> usize {
+        self.script_draws_reused
     }
 
     /// Opens `path` with the live catalogue, applies `overrides` to the copy in memory as one
@@ -450,6 +459,10 @@ pub struct Caches {
     sprites: HashMap<String, Vec<(SpriteKey, Arc<Sprite>)>>,
     /// Per script layer, a warning for each of its sprites the last draw couldn't read.
     sprite_warnings: HashMap<String, Vec<String>>,
+    /// Per script layer and level, the last drawn page and everything it was drawn from, so a
+    /// modifier change above the layer reuses the page, as an image layer reuses its decoded
+    /// picture. Drawing tens of thousands of lines takes seconds.
+    script_pages: HashMap<(String, Level), (String, Arc<Vec<u8>>)>,
     /// Whether a script with this content hash may run. `None` trusts everything (the CLI).
     trust: Option<TrustCheck>,
     /// Told when a `script.run` goes to the sidecar and when its answer (or failure) comes back.
@@ -750,6 +763,7 @@ impl Caches {
         self.prefix.clear_layer(layer);
         self.sprites.remove(layer);
         self.sprite_warnings.remove(layer);
+        self.script_pages.retain(|(name, _), _| name != layer);
     }
 
     /// Drops everything (a document was opened or made).
@@ -763,6 +777,7 @@ impl Caches {
         self.script_imports.clear();
         self.sprites.clear();
         self.sprite_warnings.clear();
+        self.script_pages.clear();
     }
 
     /// Lets go of the decoded pictures no layer of `scene` reads any more.
@@ -1268,6 +1283,23 @@ impl Run<'_> {
                 geometry
             }
         };
+        // everything the drawing reads besides the geometry: the run, the size, the level (which
+        // sets the stride), the layer's look and each sprite's source
+        let run_key = self.caches.run_key(&layer.id, &hash, s, page_px);
+        let sprite_keys = sprite_keys(s, self.project, level, &|n, l| {
+            self.caches.generation_of(n, l)
+        });
+        let draw_key = format!(
+            "{run_key}|{width}x{height}|{factor}|{:?}|{:?}|{}|{:?}|{:?}",
+            level, s.colour, s.line_width, s.palette, sprite_keys
+        );
+        let slot = (layer.id.clone(), level);
+        if let Some((key, page)) = self.caches.script_pages.get(&slot) {
+            if *key == draw_key {
+                self.cooker.script_draws_reused += 1;
+                return Ok(page.as_ref().clone());
+            }
+        }
         let (per_unit, _) = script::page_in(&s.units, doc);
         let mut canvas = Canvas::new(width, height);
         canvas.scale = (per_unit * factor) as f32;
@@ -1282,7 +1314,11 @@ impl Run<'_> {
         .ok();
         canvas.sprites = self.script_sprites(layer, s, level);
         canvas.stride = draft_stride(level, &geometry);
-        Ok(draw(&geometry, &canvas))
+        let page = draw(&geometry, &canvas);
+        self.caches
+            .script_pages
+            .insert(slot, (draw_key, Arc::new(page.clone())));
+        Ok(page)
     }
 
     /// A script layer's own sprites, in set order. A sprite already made from the same source (a
