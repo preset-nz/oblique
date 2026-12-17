@@ -137,6 +137,13 @@ interface SceneState {
   ) => void;
 
   /**
+   * Points a script layer at another Python file, as typed (absolute, or relative to the saved
+   * document; never trimmed or resolved). No-op on a missing, non-script or locked layer, and for
+   * the file it already has. The rest of the layer, and its `params`, stay.
+   */
+  setScriptFile: (nodeId: string, file: string) => void;
+
+  /**
    * Sets a generator layer's param. No-op on a missing, non-generator or locked layer. Dirties
    * the layer at both levels, as a modifier's param does.
    */
@@ -734,6 +741,23 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
             nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
               ...n,
               generator: { ...(n as PixelNode).generator, [key]: value } as ScriptGenerator,
+            })),
+          },
+        };
+      });
+    },
+
+    setScriptFile: (nodeId, file) => {
+      set((s) => {
+        if (isLocked(s.scene.nodes, nodeId)) return s; // guarded (lock-state-machine.md)
+        const node = s.scene.nodes.find((n) => n.id === nodeId);
+        if (!node || !isScriptNode(node) || node.generator.file === file) return s;
+        return {
+          scene: {
+            ...s.scene,
+            nodes: updateNode(s.scene.nodes, nodeId, (n) => ({
+              ...n,
+              generator: { ...(n as PixelNode).generator, file } as ScriptGenerator,
             })),
           },
         };

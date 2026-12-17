@@ -17,7 +17,7 @@ import { usePointerGesture } from '@/scene/gestures';
 import { useSceneStore } from '@/scene/store';
 import type { BlendMode, SceneNode, TextNode } from '@/scene/types';
 import { isScriptNode, isTextNode, isVectorNode } from '@/scene/types';
-import { badgeOf, firstLine, useScriptStatusStore } from '@/scripts/scriptStatus';
+import { badgeOf, firstLine, useScriptCooking, useScriptStatusStore } from '@/scripts/scriptStatus';
 import { layerDrop, layerNodes } from './dragReorder';
 import { padlockAriaLabel, padlockClickIgnored, padlockVisualState } from './lockUi';
 import { useNodeRename } from './nodeRename';
@@ -139,25 +139,44 @@ function FontMissingBadge({ node }: { node: TextNode }) {
  */
 function ScriptBadge({ layerId }: { layerId: string }) {
   const status = useScriptStatusStore((s) => s.byLayer[layerId]);
+  const cooking = useScriptCooking(layerId);
   const kind = badgeOf(status);
-  if (!kind || !status) return null;
+  const spinner = cooking && (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Icons.SpinnerIcon
+            size={14}
+            className="shrink-0 animate-spin text-neutral-400"
+            role="img"
+            aria-label="Running the script"
+          />
+        }
+      />
+      <TooltipContent>Running the script…</TooltipContent>
+    </Tooltip>
+  );
+  if (!kind || !status) return spinner || null;
   const hint = status.error
     ? firstLine(status.error.message)
     : `${status.warnings} ${status.warnings === 1 ? 'warning' : 'warnings'} from the last run`;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Icons.WarningIcon
-            size={14}
-            className={`shrink-0 ${kind === 'error' ? 'text-red-400' : 'text-amber-400'}`}
-            role="img"
-            aria-label={hint}
-          />
-        }
-      />
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
+    <>
+      {spinner}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Icons.WarningIcon
+              size={14}
+              className={`shrink-0 ${kind === 'error' ? 'text-red-400' : 'text-amber-400'}`}
+              role="img"
+              aria-label={hint}
+            />
+          }
+        />
+        <TooltipContent>{hint}</TooltipContent>
+      </Tooltip>
+    </>
   );
 }
 

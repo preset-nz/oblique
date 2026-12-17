@@ -14,6 +14,7 @@ import type {
   PixelNode,
   Scene,
   SceneNode,
+  ScriptGenerator,
   TextNode,
   VectorMaskRef,
   VectorNode,
@@ -2965,5 +2966,53 @@ describe('generator layers (Epic 30 story 1)', () => {
     await settle();
     expect(host.runs).toHaveLength(runs);
     expect(generated(id)?.params.opacity).toBe(1);
+  });
+});
+
+describe('relinking a script layer (layer.set_script_file)', () => {
+  const scriptOf = (id: string) => (node(id) as PixelNode).generator as ScriptGenerator;
+
+  async function withScript() {
+    await setup([pixel('a')], true, { documentSize: [200, 100] });
+    return state().addScriptLayer('scripts/sketch.py', 'Sketch');
+  }
+
+  it('sends the layer and the file, the store follows the update, and undo and redo move it back and forth', async () => {
+    const id = await withScript();
+    await settle();
+    host.runs.length = 0;
+    state().setScriptFile(id, '../other/My Sketch.py');
+    expect(scriptOf(id).file).toBe('scripts/sketch.py'); // nothing local yet
+    await settle();
+    expect(host.runs).toHaveLength(1);
+    expect(host.runs[0]).toMatchObject({
+      id: 'layer.set_script_file',
+      payload: { at: `/layers/${id}`, file: '../other/My Sketch.py' },
+    });
+    expect(scriptOf(id)).toMatchObject({ file: '../other/My Sketch.py', id: scriptOf(id).id });
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+    await undo();
+    expect(scriptOf(id)).toMatchObject({ file: 'scripts/sketch.py', id: scriptOf(id).id });
+    await redo();
+    expect(scriptOf(id).file).toBe('../other/My Sketch.py');
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+  });
+
+  it('sends nothing for the file it has, a blank path, or a locked layer', async () => {
+    const id = await withScript();
+    await settle();
+    host.runs.length = 0;
+    state().setScriptFile(id, 'scripts/sketch.py');
+    state().setScriptFile(id, '   ');
+    await state().lockNode(
+      id,
+      vi.fn(async () => ({ bitmap: {} as ImageBitmap })),
+    );
+    await settle();
+    host.runs.length = 0;
+    state().setScriptFile(id, 'x.py');
+    await settle();
+    expect(host.runs).toHaveLength(0);
+    expect(scriptOf(id).file).toBe('scripts/sketch.py');
   });
 });

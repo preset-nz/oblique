@@ -1,11 +1,13 @@
 import { PropertyPanel } from '@preset.nz/facets';
 import { Icons } from '@preset.nz/ux-kit';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { PathField } from '@/components/ui/path-field';
 import { stackControlsDisabled } from '@/panels/stack/lockUi';
 import { registerScriptScope, scriptScopeKey } from '@/panels/stack/modifierScope';
 import { useProjectMetaStore } from '@/project/projectMeta';
-import { resolveSourcePath } from '@/project/resolvePath';
+import { hasUrlScheme, resolveSourcePath } from '@/project/resolvePath';
+import { useSceneStore } from '@/scene/store';
 import type { PixelNode, ScriptGenerator } from '@/scene/types';
 import { scriptTrust } from '@/scripts/scriptIpc';
 import { type ScriptError, useScriptStatusStore } from '@/scripts/scriptStatus';
@@ -42,6 +44,21 @@ export function ScriptInspector({ node }: { node: PixelNode & { generator: Scrip
   const resolvedPath = resolved.kind === 'file' ? resolved.absPath : null;
   const heading = describe?.class ?? nameOf(generator.file);
   const error = status?.error;
+  // a file Rust can't find is the field's, not a script error: the field's own Missing tag carries it
+  const missing = error?.code === 'missing';
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new file or layer clears what was refused of the last one
+  useEffect(() => setRefusal(null), [node.id, generator.file]);
+
+  function relink(typed: string | null) {
+    if (typed === null) return; // an emptied field puts the old path back
+    if (hasUrlScheme(typed)) {
+      setRefusal('A script has to be a file on this Mac');
+      return;
+    }
+    setRefusal(null);
+    useSceneStore.getState().setScriptFile(node.id, typed);
+  }
 
   return (
     <div className="rounded border border-neutral-800 bg-neutral-900/40">
@@ -59,17 +76,18 @@ export function ScriptInspector({ node }: { node: PixelNode & { generator: Scrip
       {!collapsed && (
         <div className="flex flex-col gap-2 pb-3 text-xs">
           <div className="flex flex-col gap-1 px-3">
-            <span className="text-neutral-400">File</span>
-            <span
-              className="truncate rounded bg-neutral-900 px-2 py-1 font-mono text-xs ring-1 ring-neutral-700"
+            <PathField
+              label="File"
+              value={generator.file}
+              onCommit={locked ? undefined : relink}
+              status={refusal ? 'invalid' : missing ? 'missing' : 'ok'}
+              message={refusal ?? undefined}
               title={resolvedPath ?? undefined}
-            >
-              {generator.file}
-            </span>
+            />
             <div className="flex gap-2">
               <button
                 type="button"
-                disabled={resolvedPath === null}
+                disabled={resolvedPath === null || missing}
                 onClick={() => {
                   if (resolvedPath) void revealItemInDir(resolvedPath);
                 }}
@@ -79,7 +97,9 @@ export function ScriptInspector({ node }: { node: PixelNode & { generator: Scrip
               </button>
             </div>
           </div>
-          {error && <ScriptErrorLine error={error} layerId={node.id} file={generator.file} />}
+          {error && !missing && (
+            <ScriptErrorLine error={error} layerId={node.id} file={generator.file} />
+          )}
           <PropertyPanel
             scopeKey={scopeKey}
             selection={{ nodeId: node.id, modId: generator.id }}

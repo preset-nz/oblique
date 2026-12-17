@@ -199,3 +199,63 @@ fn an_untrusted_script_waits_until_it_is_trusted() {
         "{outs:?}"
     );
 }
+
+/// Every `ScriptRunning` for the layer, with where it fell among the outs.
+fn runnings(outs: &[Out]) -> Vec<(usize, bool)> {
+    outs.iter()
+        .enumerate()
+        .filter_map(|(i, o)| match o {
+            Out::ScriptRunning { layer, running } if layer == "art" => Some((i, *running)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn position_of_status(outs: &[Out]) -> usize {
+    outs.iter()
+        .position(|o| matches!(o, Out::Script { layer, .. } if layer == "art"))
+        .expect("the run said something")
+}
+
+#[test]
+fn a_run_is_running_until_it_answers_and_a_redraw_is_not_a_run() {
+    let r = rig("script-live-running", GOOD, None);
+    let outs = r.settle();
+    let flags: Vec<bool> = runnings(&outs).iter().map(|(_, b)| *b).collect();
+    // draft and working share one run: the level isn't in the run key
+    assert_eq!(flags, [true, false]);
+    let at = runnings(&outs);
+    assert!(
+        at[1].0 < position_of_status(&outs),
+        "it has stopped running by the time its words are sent"
+    );
+    // a changed file runs again, once
+    std::fs::write(r.dir.join("sketch.py"), format!("{GOOD}\n")).unwrap();
+    r.cook.changed();
+    let flags: Vec<bool> = runnings(&r.settle()).iter().map(|(_, b)| *b).collect();
+    assert_eq!(flags, [true, false]);
+    // nothing changed: nothing runs
+    r.cook.changed();
+    assert!(runnings(&r.settle()).is_empty());
+}
+
+#[test]
+fn a_failing_run_stops_running_too() {
+    let r = rig("script-live-running-fail", BAD, None);
+    let outs = r.settle();
+    let flags: Vec<bool> = runnings(&outs).iter().map(|(_, b)| *b).collect();
+    // a failure is blanked per level, so the draft and the working cook each run it
+    assert_eq!(flags, [true, false, true, false]);
+    assert!(runnings(&outs)[1].0 < position_of_status(&outs));
+}
+
+#[test]
+fn a_script_that_may_not_run_is_never_running() {
+    let check: TrustCheck = Arc::new(|_| false);
+    let r = rig("script-live-running-untrusted", GOOD, Some(check));
+    let outs = r.settle();
+    assert!(
+        runnings(&outs).is_empty(),
+        "no script.run was sent: {outs:?}"
+    );
+}

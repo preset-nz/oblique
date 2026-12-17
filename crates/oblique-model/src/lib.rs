@@ -742,6 +742,21 @@ impl ObjectModel for Oblique {
                 Ok(commit.into())
             },
         );
+        // Points a script layer at another Python file: the script node's `file` reference, as
+        // `layer.add` wrote it. The path is kept as typed. One undo step; the same path is none.
+        c.add(
+            "layer.set_script_file",
+            |_| "Relink Script".into(),
+            |_, p| {
+                p.get("at").is_some_and(Json::is_string)
+                    && p.get("file").is_some_and(Json::is_string)
+            },
+            |d, p| {
+                let a: ScriptFileArgs = payload(p)?;
+                let (_, commit) = d.edit("Relink Script", |tx| set_script_file(tx, &a))?;
+                Ok(commit.into())
+            },
+        );
         // Deletes a layer and its modifiers. rhizome drops every binding the layer was the
         // source of (`State::forget`), so no modifier keeps a dangling mask: the rule the
         // store's `pruneMaskState` applies, written once. A locked layer may go, as today.
@@ -1290,6 +1305,12 @@ struct SourceArgs {
 }
 
 #[derive(Deserialize)]
+struct ScriptFileArgs {
+    at: String,
+    file: String,
+}
+
+#[derive(Deserialize)]
 struct AtArgs {
     at: String,
 }
@@ -1793,6 +1814,23 @@ fn set_source(tx: &mut Edit<'_>, a: &SourceArgs) -> rhizome_core::Result<()> {
         tx.bind(r.modifier, On::slot("mask"), r.source, values)?;
     }
     Ok(())
+}
+
+/// `layer.set_script_file`: the script node's `file` reference, on a layer whose generator is a
+/// script and that isn't locked. A blank path is refused: a script layer always names a file.
+fn set_script_file(tx: &mut Edit<'_>, a: &ScriptFileArgs) -> rhizome_core::Result<()> {
+    let at = live(tx, &a.at)?;
+    if tx.at(at).map(|n| n.type_name() != "pixel").unwrap_or(true) {
+        return Err(structural(format!("{} isn't a pixel layer", a.at)));
+    }
+    let script = generator_of(tx, at)
+        .filter(|g| tx.at(*g).is_some_and(|n| n.type_name() == SCRIPT))
+        .ok_or_else(|| structural(format!("{} isn't a script layer", a.at)))?;
+    refuse_locked(tx, at)?;
+    if a.file.trim().is_empty() {
+        return Err(structural("a script layer needs a file"));
+    }
+    tx.set_ref(script, "file", Ref::file(&a.file))
 }
 
 /// What a layer's copy takes from the original besides its own identity.

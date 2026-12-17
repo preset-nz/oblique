@@ -28,7 +28,7 @@ pub mod sources;
 
 pub use cook::{
     js_json, resolve_source_path, Caches, Cooked, CookedLayer, Cooker, LayerCook, Override, Placed,
-    ScriptEntry, Tap, Tapped, TrustCheck, BAKED_TIMEOUT,
+    RunWatch, ScriptEntry, Tap, Tapped, TrustCheck, BAKED_TIMEOUT,
 };
 pub use oblique_model::{Level, Rgba8};
 pub use oblique_raster::RasterRect;

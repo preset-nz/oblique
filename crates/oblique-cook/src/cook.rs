@@ -436,7 +436,13 @@ pub struct Caches {
     script_imports: HashMap<String, Vec<PathBuf>>,
     /// Whether a script with this content hash may run. `None` trusts everything (the CLI).
     trust: Option<TrustCheck>,
+    /// Told when a `script.run` goes to the sidecar and when its answer (or failure) comes back.
+    run_watch: Option<RunWatch>,
 }
+
+/// `(layer, running)`: called with `true` as a `script.run` for the layer is sent and with `false`
+/// when it answers, fails or is superseded. The live loop turns it into [`crate::live::Out::ScriptRunning`].
+pub type RunWatch = Arc<dyn Fn(&str, bool) + Send + Sync>;
 
 /// Whether the script with this SHA-256 has been run on this machine before, or was written by
 /// Oblique. The app's list is `trusted-scripts.json`.
@@ -599,6 +605,11 @@ impl Caches {
     /// Hands the cook the check a script must pass before it runs (`None`: everything runs).
     pub fn set_trust(&mut self, trust: Option<TrustCheck>) {
         self.trust = trust;
+    }
+
+    /// Hands the cook the watcher told when a script run starts and ends (`None`: nobody is).
+    pub fn set_run_watch(&mut self, watch: Option<RunWatch>) {
+        self.run_watch = watch;
     }
 
     /// The sibling files a layer's script imported, from its last describe: part of the layer's
@@ -1133,24 +1144,31 @@ impl Run<'_> {
                 let cancel = self.cooker.cancel.clone();
                 let timeout = Duration::from_secs_f64(script::RUN_TIMEOUT_S + 5.0);
                 self.cooker.script_runs += 1;
-                let (reply, payload) = self
+                let watch = self.caches.run_watch.clone();
+                if let Some(w) = &watch {
+                    w(&layer.id, true);
+                }
+                let answered = self
                     .cooker
                     .link
-                    .request(header, &[], timeout, cancel.as_ref())
-                    .map_err(|e| match e {
-                        CookError::Script {
-                            file,
-                            message,
-                            line,
-                            code,
-                        } if file.is_empty() => CookError::Script {
-                            file: path.display().to_string(),
-                            message,
-                            line,
-                            code,
-                        },
-                        other => other,
-                    })?;
+                    .request(header, &[], timeout, cancel.as_ref());
+                if let Some(w) = &watch {
+                    w(&layer.id, false);
+                }
+                let (reply, payload) = answered.map_err(|e| match e {
+                    CookError::Script {
+                        file,
+                        message,
+                        line,
+                        code,
+                    } if file.is_empty() => CookError::Script {
+                        file: path.display().to_string(),
+                        message,
+                        line,
+                        code,
+                    },
+                    other => other,
+                })?;
                 let geometry = Arc::new(script::decode_geometry(&reply, &payload)?);
                 let imports: Vec<PathBuf> = reply
                     .get("imports")

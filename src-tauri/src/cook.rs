@@ -111,10 +111,11 @@ impl CookState {
             },
             move |out| {
                 // a script's log, warnings and failures are the panel's, not a frame's
-                if let Out::Script { layer, status } = &out {
-                    if let Some(scripts) = reporting.try_state::<crate::script_watch::ScriptState>()
-                    {
-                        scripts.said(layer, status);
+                if let Some(scripts) = reporting.try_state::<crate::script_watch::ScriptState>() {
+                    match &out {
+                        Out::Script { layer, status } => scripts.said(layer, status),
+                        Out::ScriptRunning { layer, running } => scripts.running(layer, *running),
+                        _ => {}
                     }
                 }
                 feeding.feed(&out);
@@ -224,7 +225,7 @@ pub fn encode(out: &Out) -> Option<Vec<u8>> {
             return None;
         }
         // the script panel's, over its own event (`script_watch.rs`)
-        Out::Script { .. } => return None,
+        Out::Script { .. } | Out::ScriptRunning { .. } => return None,
         Out::Histograms(entries) => {
             let entries: Vec<Value> = entries
                 .iter()

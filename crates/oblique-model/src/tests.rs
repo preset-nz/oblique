@@ -5396,6 +5396,104 @@ fn duplicating_a_script_layer_copies_the_file_reference_and_values() {
     assert_eq!(value(&d, "/layers/copy/scr2", "seed"), Some(Value::Int(99)));
 }
 
+fn relink(d: &mut Document<Oblique>, at: &str, file: &str) -> rhizome_pom::Result<Outcome> {
+    d.run("layer.set_script_file", &json!({"at": at, "file": file}))
+}
+
+#[test]
+fn relinking_a_script_is_one_undo_step_and_the_path_is_kept_as_typed() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    set(&mut d, "/layers/art/scr", "seed", json!(5)).unwrap();
+    let before = d.tree().serialise();
+    let steps = d.tree().history_len();
+    relink(&mut d, "/layers/art", "../other/My Sketch.py").unwrap();
+    assert_eq!(d.tree().history_len(), steps + 1);
+    assert_eq!(d.tree().undo_label().as_deref(), Some("Relink Script"));
+    assert_eq!(
+        script_file(&d, "/layers/art/scr"),
+        Some(Ref::file("../other/My Sketch.py"))
+    );
+    // only the file moved: the script node's own values and the layer's source stay
+    assert_eq!(value(&d, "/layers/art/scr", "seed"), Some(Value::Int(5)));
+    assert!(d
+        .tree()
+        .at("/layers/art")
+        .unwrap()
+        .reference("source")
+        .is_none());
+    d.undo().unwrap();
+    assert_eq!(d.tree().serialise(), before);
+    d.redo().unwrap();
+    assert_eq!(
+        script_file(&d, "/layers/art/scr"),
+        Some(Ref::file("../other/My Sketch.py"))
+    );
+}
+
+#[test]
+fn a_relinked_script_survives_save_and_open() {
+    let store = MemoryStore::default();
+    let mut d =
+        Document::<Oblique>::new_in(catalogue(), store.clone(), IdSource::sequential()).unwrap();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    relink(&mut d, "/layers/art", "scripts/sketch-2.py").unwrap();
+    d.save_as("/mem/relink").unwrap();
+    let saved = d.tree().serialise();
+    let (back, report) = Document::<Oblique>::open_in(
+        catalogue(),
+        store,
+        "/mem/relink.oblique",
+        IdSource::sequential(),
+    )
+    .unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(back.tree().serialise(), saved);
+    assert_eq!(
+        script_file(&back, "/layers/art/scr"),
+        Some(Ref::file("scripts/sketch-2.py"))
+    );
+}
+
+#[test]
+fn relinking_a_script_to_the_file_it_has_is_not_a_step() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    let before = d.tree().serialise();
+    let steps = d.tree().history_len();
+    relink(&mut d, "/layers/art", "scripts/sketch.py").unwrap();
+    assert_eq!(d.tree().serialise(), before);
+    assert_eq!(d.tree().history_len(), steps);
+}
+
+#[test]
+fn relinking_is_refused_for_a_locked_layer_a_blank_path_and_a_layer_with_no_script() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "scripts/sketch.py")).unwrap();
+    add(&mut d, scripted("held", "scr2", "scripts/held.py")).unwrap();
+    add(&mut d, generated("fill", "gen")).unwrap();
+    add(&mut d, placed("img")).unwrap();
+    add(&mut d, node("v", "vector")).unwrap();
+    lock(&mut d, "/layers/held");
+    let before = d.tree().serialise();
+    let steps = d.tree().history_len();
+    let e = relink(&mut d, "/layers/held", "x.py").unwrap_err();
+    assert!(e.to_string().contains("is locked"), "{e}");
+    for blank in ["", "   "] {
+        let e = relink(&mut d, "/layers/art", blank).unwrap_err();
+        assert!(e.to_string().contains("needs a file"), "{e}");
+    }
+    for at in ["/layers/fill", "/layers/img"] {
+        let e = relink(&mut d, at, "x.py").unwrap_err();
+        assert!(e.to_string().contains("isn't a script layer"), "{at}: {e}");
+    }
+    let e = relink(&mut d, "/layers/v", "x.py").unwrap_err();
+    assert!(e.to_string().contains("isn't a pixel layer"), "{e}");
+    assert!(relink(&mut d, "/layers/zzz", "x.py").is_err());
+    assert_eq!(d.tree().serialise(), before);
+    assert_eq!(d.tree().history_len(), steps);
+}
+
 #[test]
 fn a_script_layer_survives_save_and_open_with_its_relative_file() {
     let store = MemoryStore::default();

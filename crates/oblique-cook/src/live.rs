@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
@@ -77,6 +77,11 @@ pub enum Out {
     /// run, or the failure that blanked the layer. Sent when a run finishes, not for a cook that
     /// only redrew.
     Script { layer: String, status: ScriptStatus },
+    /// A script layer's `script.run` went to the sidecar (`running: true`) or came back, by an
+    /// answer, a failure or a newer run taking its place (`false`). The panel shows a layer as
+    /// cooking only once a run has lasted 300 ms, so a run is a `true` and a `false` however
+    /// short. A cook that only redrew sends neither.
+    ScriptRunning { layer: String, running: bool },
     /// The page's background picture, decoded at its own size, when it changes: `None` once the
     /// background is a colour (or the picture can't be read). Sent after every reset for an image
     /// background, so a compositor that dropped the old document's has the new one's
@@ -178,10 +183,11 @@ impl CookLoop {
         thread::Builder::new()
             .name("oblique-cook".into())
             .spawn(move || {
+                let out: OutSink = Arc::new(Mutex::new(Box::new(out)));
                 let mut core = Core {
                     shared,
                     read: Box::new(read),
-                    out: Box::new(out),
+                    out: Arc::clone(&out),
                     hook: options.tap,
                     epoch,
                     cancel,
@@ -190,6 +196,13 @@ impl CookLoop {
                     caches: {
                         let mut caches = Caches::default();
                         caches.set_trust(options.trust);
+                        caches.set_run_watch(Some(Arc::new(move |layer: &str, running: bool| {
+                            let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
+                            (*out)(Out::ScriptRunning {
+                                layer: layer.to_string(),
+                                running,
+                            });
+                        })));
                         caches
                     },
                     schedule: Schedule::new(),
@@ -268,13 +281,17 @@ struct World {
     project: Option<PathBuf>,
 }
 
+/// The loop's way out. Shared with the cook's run watch, which says a script run has begun while
+/// a cook is still in the loop's own hands.
+type OutSink = Arc<Mutex<Box<dyn FnMut(Out) + Send>>>;
+
 type Read = Box<dyn Fn() -> Option<(Scene, Option<PathBuf>)> + Send>;
 
 /// What the thread holds.
 struct Core {
     shared: Shared,
     read: Read,
-    out: Box<dyn FnMut(Out) + Send>,
+    out: OutSink,
     hook: Option<TapFn>,
     epoch: Arc<AtomicU64>,
     cancel: Cancel,
@@ -410,7 +427,7 @@ impl Core {
     fn emit(&mut self, epoch: u64, out: Out) {
         // a reset since the job began: nothing it made belongs to the document that's open now
         if self.epoch.load(Ordering::SeqCst) == epoch {
-            (self.out)(out);
+            (self.out.lock().unwrap_or_else(|e| e.into_inner()))(out);
         }
     }
 
