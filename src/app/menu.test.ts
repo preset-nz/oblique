@@ -92,6 +92,13 @@ describe('the menu with AI off (platform-support.md)', () => {
 });
 
 describe('the state the menu shows', () => {
+  it('offers Script from File… on an Untitled document, and the starter only once it is saved', () => {
+    const untitled = menuBindings({ ...state, documentSaved: false });
+    expect(untitled['layer.add:script-file'].enabled).toBe(true);
+    expect(untitled['layer.add:script'].enabled).toBe(false);
+    expect(menuBindings({ ...state, documentSaved: true })['layer.add:script'].enabled).toBe(true);
+  });
+
   it('enables Replace Image… only while an unlocked image layer is selected', () => {
     expect(menuBindings({ ...state, replaceableImage: false })['layer-replace-image'].enabled).toBe(
       false,
