@@ -283,6 +283,11 @@ pub fn decode_geometry(header: &Json, payload: &[u8]) -> Result<Geometry, CookEr
                     .and_then(Json::as_array)
                     .map(|a| a.iter().map(stroke_style).collect())
                     .unwrap_or_default();
+                // Lines start on stroke 0 (script API, Strokes): a set that never names a
+                // `stroke` column is drawn with its first style, so `.strokes` alone takes.
+                if l.stroke.is_none() && !l.strokes.is_empty() {
+                    l.stroke = Some(vec![0; l.len()]);
+                }
                 l.validate().map_err(|e| bad(format!("{name}: {e}")))?;
                 out.lines.push((name, l));
             }
@@ -400,6 +405,24 @@ mod tests {
         assert_eq!(s.width, None);
         assert_eq!(s.dash.as_deref(), Some(&[1.0, 0.5][..]));
         assert_eq!((s.offset, s.cap, s.join), (0.25, Cap::Round, Join::Bevel));
+    }
+
+    #[test]
+    fn lines_without_a_stroke_column_draw_with_their_first_style() {
+        let (columns, payload) = frame(&[(
+            "xy",
+            "f32",
+            f32_bytes(&[0.0, 0.0, 1.0, 0.0, 5.0, 5.0, 6.0, 6.0]),
+        ),
+        (
+            "starts",
+            "u32",
+            [0u32, 2, 4].iter().flat_map(|x| x.to_le_bytes()).collect(),
+        )]);
+        let header = json!({"sets": [{"kind": "lines", "name": "trails", "count": 2, "columns": columns,
+            "strokes": [{"width": null, "dash": [1.0, 1.0], "offset": 0.0, "cap": "round", "join": "miter"}]}]});
+        let g = decode_geometry(&header, &payload).unwrap();
+        assert_eq!(g.lines[0].1.stroke.as_deref(), Some(&[0, 0][..]));
     }
 
     #[test]
