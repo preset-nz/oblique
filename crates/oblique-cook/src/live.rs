@@ -39,10 +39,10 @@ use oblique_model::Level;
 use serde_json::Value as Json;
 
 use crate::keys::{CookKey, SourceKey};
-use crate::schedule::{Job, ReplyId, Schedule, StaleView};
 use crate::scene::Scene;
+use crate::schedule::{Job, ReplyId, Schedule, StaleView};
 use crate::shared::Shared;
-use crate::{Cancel, Caches, CookError, Cooker, Placed, Rgba8, Tapped};
+use crate::{Caches, Cancel, CookError, Cooker, Placed, Rgba8, Tapped};
 
 /// What the loop tells its owner. Called on the loop's thread, in order.
 #[derive(Clone, Debug)]
@@ -338,9 +338,10 @@ impl StaleView for View<'_> {
     }
 
     fn stale(&self, layer: &str, level: Level) -> bool {
-        self.scene
-            .layer(layer)
-            .is_some_and(|l| self.caches.stale(self.scene, l, level, self.project, self.ops))
+        self.scene.layer(layer).is_some_and(|l| {
+            self.caches
+                .stale(self.scene, l, level, self.project, self.ops)
+        })
     }
 
     fn locked(&self, layer: &str) -> bool {
@@ -352,9 +353,7 @@ impl StaleView for View<'_> {
     }
 
     fn reads(&self, layer: &str) -> &[String] {
-        self.scene
-            .layer(layer)
-            .map_or(&[], |l| l.reads.as_slice())
+        self.scene.layer(layer).map_or(&[], |l| l.reads.as_slice())
     }
 
     fn depends_on(&self, a: &str, b: &str) -> bool {
@@ -715,13 +714,8 @@ impl Core {
             let levels: Vec<Level> = [Level::Draft, Level::Working]
                 .into_iter()
                 .filter(|&level| {
-                    self.caches.stale(
-                        &world.scene,
-                        layer,
-                        level,
-                        world.project.as_deref(),
-                        &ops,
-                    )
+                    self.caches
+                        .stale(&world.scene, layer, level, world.project.as_deref(), &ops)
                 })
                 .collect();
             if !levels.is_empty() {
@@ -799,11 +793,8 @@ impl Core {
                     },
                 );
                 self.set_source_missing(epoch, id, false);
-                if let Some(run) = self.caches.script(id) {
-                    let status = ScriptStatus::Ran {
-                        log: run.log.clone(),
-                        warnings: run.warnings,
-                    };
+                if let Some((log, warnings)) = self.caches.script_said(id) {
+                    let status = ScriptStatus::Ran { log, warnings };
                     if self.script_said.get(id) != Some(&status) {
                         self.script_said.insert(id.to_string(), status.clone());
                         self.emit(

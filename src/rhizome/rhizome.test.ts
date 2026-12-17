@@ -3016,3 +3016,93 @@ describe('relinking a script layer (layer.set_script_file)', () => {
     expect(scriptOf(id).file).toBe('scripts/sketch.py');
   });
 });
+
+describe("a script layer's sprites and palette (sketchbook story 2)", () => {
+  const scriptOf = (id: string) => (node(id) as PixelNode).generator as ScriptGenerator;
+
+  async function withScript() {
+    await setup([pixel('a'), pixel('b')], true, { documentSize: [200, 100] });
+    return state().addScriptLayer('scripts/sketch.py', 'Sketch');
+  }
+
+  it('adds a layer and a file sprite, one undo step each, and the store follows the update', async () => {
+    const id = await withScript();
+    await settle();
+    expect(scriptOf(id).sprites).toEqual([]);
+    host.runs.length = 0;
+    state().addScriptSprite(id, { layer: 'a' });
+    expect(scriptOf(id).sprites).toEqual([]); // commands first: nothing local yet
+    await settle();
+    state().addScriptSprite(id, { file: 'marks/dot.png' });
+    await settle();
+    expect(host.runs.map((r) => r.id)).toEqual(['layer.add_sprite', 'layer.add_sprite']);
+    expect(host.runs[0].payload).toEqual({ at: `/layers/${id}`, layer: '/layers/a' });
+    expect(host.runs[1].payload).toEqual({ at: `/layers/${id}`, file: 'marks/dot.png' });
+    expect(scriptOf(id).sprites.map(({ id: _id, ...rest }) => rest)).toEqual([
+      { name: 'Layer', layer: 'a' },
+      { name: 'dot.png', file: 'marks/dot.png' },
+    ]);
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+    await undo();
+    expect(scriptOf(id).sprites).toHaveLength(1);
+    await redo();
+    expect(scriptOf(id).sprites).toHaveLength(2);
+  });
+
+  it('removes and reorders, and the numbers follow the order', async () => {
+    const id = await withScript();
+    state().addScriptSprite(id, { layer: 'a' });
+    await settle();
+    state().addScriptSprite(id, { layer: 'b' });
+    await settle();
+    state().moveScriptSprite(id, 1, 0);
+    await settle();
+    expect(scriptOf(id).sprites.map((s) => s.layer)).toEqual(['b', 'a']);
+    state().removeScriptSprite(id, 0);
+    await settle();
+    expect(scriptOf(id).sprites.map((s) => s.layer)).toEqual(['a']);
+    await undo();
+    expect(scriptOf(id).sprites.map((s) => s.layer)).toEqual(['b', 'a']);
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+  });
+
+  it('sends nothing for a locked layer or a move to the same place', async () => {
+    const id = await withScript();
+    state().addScriptSprite(id, { layer: 'a' });
+    await settle();
+    host.runs.length = 0;
+    state().moveScriptSprite(id, 0, 0);
+    await state().lockNode(
+      id,
+      vi.fn(async () => ({ bitmap: {} as ImageBitmap })),
+    );
+    await settle();
+    host.runs.length = 0;
+    state().addScriptSprite(id, { layer: 'b' });
+    state().removeScriptSprite(id, 0);
+    await settle();
+    expect(host.runs).toHaveLength(0);
+  });
+
+  it('writes the whole palette in one values.set, and Undo brings it back', async () => {
+    const id = await withScript();
+    await settle();
+    expect(scriptOf(id).palette).toEqual([
+      { at: 0, colour: [0, 0, 0, 1] },
+      { at: 1, colour: [1, 1, 1, 1] },
+    ]);
+    host.runs.length = 0;
+    const warm = [
+      { at: 0, colour: [1, 0, 0, 1] as [number, number, number, number] },
+      { at: 0.5, colour: [1, 1, 0, 1] as [number, number, number, number] },
+      { at: 1, colour: [0, 0, 1, 1] as [number, number, number, number] },
+    ];
+    state().setScriptValue(id, 'palette', warm);
+    await settle();
+    expect(host.runs).toHaveLength(1);
+    expect(host.runs[0]).toMatchObject({ id: 'values.set' });
+    expect(scriptOf(id).palette).toEqual(warm);
+    await undo();
+    expect(scriptOf(id).palette).toHaveLength(2);
+  });
+});

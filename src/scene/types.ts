@@ -202,10 +202,41 @@ export interface ScriptGenerator {
   units: 'mm' | 'px' | 'unit';
   colour: [number, number, number, number];
   lineWidth: number;
+  /** The gradient a point's `value` is read through when it has no colour (stops by position). */
+  palette: PaletteStop[];
+  /** The layer's own sprites, in set order: sprite numbers 4 and up (0 to 3 are built in). */
+  sprites: ScriptSprite[];
 }
 
+/** One stop of a script layer's palette: `at` is 0 to 1, `colour` is r, g, b, a (alpha unused). */
+export interface PaletteStop {
+  at: number;
+  colour: [number, number, number, number];
+}
+
+/** One of a script layer's own sprites: another layer's cooked pixels, or a picture file. */
+export interface ScriptSprite {
+  /** The sprite node's own name: stable for the entry, whatever it points at. */
+  id: string;
+  /** What the row shows: the layer's label, or the file's name, as stored when it was added. */
+  name: string;
+  /** The pixel layer it draws, by node id. */
+  layer?: string;
+  /** The picture file, as typed. */
+  file?: string;
+}
+
+/** The sprites a script draws before its own: Dot, Streak, Ring, Puff (sprite numbers 0 to 3). */
+export const BUILTIN_SPRITES = ['Dot', 'Streak', 'Ring', 'Puff'] as const;
+
 /** The script node's own values, the ones `values.set` writes. */
-export type ScriptValueKey = 'params' | 'seed' | 'units' | 'colour' | 'lineWidth';
+export type ScriptValueKey = 'params' | 'seed' | 'units' | 'colour' | 'lineWidth' | 'palette';
+
+/** Black at 0 to white at 1: what a script has until its palette is edited. */
+export const DEFAULT_PALETTE: PaletteStop[] = [
+  { at: 0, colour: [0, 0, 0, 1] },
+  { at: 1, colour: [1, 1, 1, 1] },
+];
 
 export type PixelGenerator = OpGenerator | ScriptGenerator;
 

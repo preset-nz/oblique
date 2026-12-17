@@ -48,6 +48,19 @@ def _check(who, name, arr, n, width=None):
         )
 
 
+def _whole_numbers(who, arr):
+    """A `sprite` column: whole numbers from 0, as the sprite set is numbered."""
+    a = np.asarray(arr)
+    if a.dtype.kind not in "iub":
+        f = a.astype(float)
+        if not np.all(np.isfinite(f)) or not np.all(f == np.floor(f)):
+            raise ScriptError(f"{who}: column 'sprite' must be whole numbers from 0.")
+        a = f
+    if np.any(a < 0):
+        raise ScriptError(f"{who}: column 'sprite' must be whole numbers from 0.")
+    return a
+
+
 def _stroke(s) -> dict:
     return {
         "width": None if s.width is None else float(s.width),
@@ -78,6 +91,12 @@ def encode(geometry) -> tuple[list[dict], bytes]:
         if "colour" in p.cols:
             _check(who, "colour", p.cols["colour"], n, 3)
             pk.add("colour", "f32", p.cols["colour"], (n, 3), who)
+        if "value" in p.cols:  # 0 to 1; Rust clamps what is past it
+            _check(who, "value", p.cols["value"], n)
+            pk.add("value", "f32", p.cols["value"], (n,), who)
+        if "sprite" in p.cols:
+            _check(who, "sprite", p.cols["sprite"], n)
+            pk.add("sprite", "u32", _whole_numbers(who, p.cols["sprite"]), (n,), who)
         sets.append(
             {
                 "kind": "points",

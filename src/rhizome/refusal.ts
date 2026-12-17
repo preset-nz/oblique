@@ -26,6 +26,9 @@ export const ON_RHIZOME = [
   'addScriptLayer',
   'setScriptValue',
   'setScriptFile',
+  'addScriptSprite',
+  'removeScriptSprite',
+  'moveScriptSprite',
   'setGeneratorParam',
   'addTextNode',
   'setTextProps',
@@ -57,11 +60,16 @@ export const ON_RHIZOME = [
 ] as const;
 
 /**
- * Bookkeeping, not edits: cook state, and the store following rhizome — whole-scene swaps from
+ * Bookkeeping, not edits: cook state, and the store following rhizome (a script layer's sprite set from an update) — whole-scene swaps from
  * its own restore/open, and a resize's placement of locked layers, which only the echo of
  * `document.set_size` calls (`keepLockedInPlace`, layer-overflow.md).
  */
-export const INTERNAL = ['loadScene', 'resetScene', 'keepLockedInPlace'] as const;
+export const INTERNAL = [
+  'loadScene',
+  'resetScene',
+  'keepLockedInPlace',
+  'setScriptSprites',
+] as const;
 
 /** Every function on the store: its actions. */
 export function actionNames(state: State): string[] {

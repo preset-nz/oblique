@@ -870,8 +870,8 @@ h. Save, close and reopen the file: the layers and their values are as they were
 i. File > Export PNG, then `oblique render` the saved file: the two agree.";
 
 fn solid_colour_catalogue() -> Catalogue {
-    let param = |name: &str, label: &str, kind: &str, default: Json, range: Option<(f64, f64)>| {
-        OpParam {
+    let param =
+        |name: &str, label: &str, kind: &str, default: Json, range: Option<(f64, f64)>| OpParam {
             name: name.into(),
             label: Some(label.into()),
             description: None,
@@ -883,8 +883,7 @@ fn solid_colour_catalogue() -> Catalogue {
             choice_labels: Default::default(),
             scale: Some("none".into()),
             hard_max: false,
-        }
-    };
+        };
     Catalogue(vec![
         Op {
             name: "solid".into(),

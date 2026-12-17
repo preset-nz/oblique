@@ -253,6 +253,10 @@ pub fn decode_geometry(header: &Json, payload: &[u8]) -> Result<Geometry, CookEr
                 p.angle = opt_f32(set, payload, "angle")?;
                 p.colour = opt_rgb(set, payload)?;
                 p.opacity = opt_f32(set, payload, "opacity")?;
+                p.value = opt_f32(set, payload, "value")?;
+                p.sprite = column(set, payload, "sprite")?
+                    .map(|c| u32s(&c, "sprite"))
+                    .transpose()?;
                 p.validate().map_err(|e| bad(format!("{name}: {e}")))?;
                 out.points.push((name, p));
             }
@@ -305,6 +309,40 @@ mod tests {
             payload.extend_from_slice(bytes);
         }
         (entries, payload)
+    }
+
+    #[test]
+    fn value_and_sprite_columns_decode_beside_the_others() {
+        let (columns, payload) = frame(&[
+            ("xy", "f32", f32_bytes(&[1.0, 2.0, 3.0, 4.0])),
+            ("value", "f32", f32_bytes(&[0.25, 1.5])),
+            (
+                "sprite",
+                "u32",
+                [3u32, 5].iter().flat_map(|x| x.to_le_bytes()).collect(),
+            ),
+        ]);
+        let header =
+            json!({"sets": [{"kind": "points", "name": "s", "count": 2, "columns": columns}]});
+        let g = decode_geometry(&header, &payload).unwrap();
+        let p = &g.points[0].1;
+        assert_eq!(
+            p.value.as_deref(),
+            Some(&[0.25, 1.5][..]),
+            "not clamped here"
+        );
+        assert_eq!(p.sprite.as_deref(), Some(&[3, 5][..]));
+    }
+
+    #[test]
+    fn a_sprite_column_of_the_wrong_length_is_refused() {
+        let (columns, payload) = frame(&[
+            ("xy", "f32", f32_bytes(&[1.0, 2.0, 3.0, 4.0])),
+            ("sprite", "u32", 3u32.to_le_bytes().to_vec()),
+        ]);
+        let header =
+            json!({"sets": [{"kind": "points", "name": "s", "count": 2, "columns": columns}]});
+        assert!(decode_geometry(&header, &payload).is_err());
     }
 
     #[test]

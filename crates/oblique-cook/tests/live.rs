@@ -447,30 +447,28 @@ fn editing_the_top_modifier_sends_only_that_modifier_after_the_first_split() {
     // the first cook of each level is one request, with the whole stack
     let sent = rig.sent();
     assert_eq!(
-        sent.iter().map(|(_, h)| modifier_count(h)).collect::<Vec<_>>(),
+        sent.iter()
+            .map(|(_, h)| modifier_count(h))
+            .collect::<Vec<_>>(),
         [3, 3]
     );
 
     // the first edit of the top modifier splits the stack at it: the prefix, then the top
     rig.edit(|s| set_radius(s, "p", "b3", 4.0));
     rig.settle();
-    let counts: Vec<usize> = rig
-        .sent()
-        .iter()
-        .map(|(_, h)| modifier_count(h))
-        .collect();
+    let counts: Vec<usize> = rig.sent().iter().map(|(_, h)| modifier_count(h)).collect();
     assert_eq!(counts, [2, 1, 2, 1], "DRAFT split, then WORKING split");
 
     // from the second on, the prefix is held: one request, with the top modifier alone
     for radius in [5.0, 6.0] {
         rig.edit(|s| set_radius(s, "p", "b3", radius));
         let outs = rig.settle();
-        let counts: Vec<usize> = rig
-            .sent()
-            .iter()
-            .map(|(_, h)| modifier_count(h))
-            .collect();
-        assert_eq!(counts, [1, 1], "one request per level, the top modifier only");
+        let counts: Vec<usize> = rig.sent().iter().map(|(_, h)| modifier_count(h)).collect();
+        assert_eq!(
+            counts,
+            [1, 1],
+            "one request per level, the top modifier only"
+        );
         assert_eq!(layers_at(&outs, "p", Level::Draft).len(), 1);
     }
 }
@@ -499,7 +497,9 @@ fn a_result_an_edit_overtook_arrives_stale_and_is_cooked_again() {
         }
     }));
     rig.edit(|s| set_radius(s, "p", "b1", 3.0));
-    landed.recv_timeout(SOON).expect("the edit landed in a cook");
+    landed
+        .recv_timeout(SOON)
+        .expect("the edit landed in a cook");
     rig.cook.changed();
     let outs = rig.settle();
 
@@ -528,7 +528,10 @@ fn a_result_an_edit_overtook_arrives_stale_and_is_cooked_again() {
     assert!(layers_at(&outs, "p", Level::Draft).len() >= 2, "{seen:?}");
     assert_eq!(seen.last().unwrap(), "stale ", "nothing is left stale");
     let made = last_layer(&outs, "p", Level::Working).unwrap();
-    assert_eq!(made.bitmap.data, rig.one_shot(Level::Working)[0].2.bitmap.data);
+    assert_eq!(
+        made.bitmap.data,
+        rig.one_shot(Level::Working)[0].2.bitmap.data
+    );
 }
 
 /// Test 5: the sidecar dies mid-cook.
@@ -556,7 +559,12 @@ fn a_sidecar_that_dies_mid_cook_is_one_failure_and_the_layer_cooks_when_it_is_ba
     }));
     rig.cook.subscribe(true);
     let outs = rig.settle();
-    assert_eq!(failures(&outs).len(), 1, "one failure for the burst: {:?}", failures(&outs));
+    assert_eq!(
+        failures(&outs).len(),
+        1,
+        "one failure for the burst: {:?}",
+        failures(&outs)
+    );
     assert_eq!(layers_at(&outs, "a", Level::Draft).len(), 1);
     assert!(last_layer(&outs, "b", Level::Draft).is_none());
     assert!(last_layer(&outs, "b", Level::Working).is_none());
@@ -609,7 +617,11 @@ fn a_pending_file_gives_no_failure_before_its_bytes_and_cooks_once_they_arrive()
     let outs = rig.settle();
     assert!(failures(&outs).is_empty());
     assert_eq!(layers_at(&outs, "p", Level::Draft).len(), 1);
-    assert_eq!(source_missing(&outs, "p"), vec![false], "the picture is there now");
+    assert_eq!(
+        source_missing(&outs, "p"),
+        vec![false],
+        "the picture is there now"
+    );
     let made = last_layer(&outs, "p", Level::Working).expect("cooked at WORKING");
     // the one-shot cook reads files: the same layer over the file the bytes came from
     let scene_handle = Arc::clone(&rig.scene);
@@ -621,7 +633,10 @@ fn a_pending_file_gives_no_failure_before_its_bytes_and_cooks_once_they_arrive()
         s
     };
     let a = as_file("a.png");
-    assert_eq!(made.bitmap.data, rig.one_shot_of(&a, Level::Working)[0].2.bitmap.data);
+    assert_eq!(
+        made.bitmap.data,
+        rig.one_shot_of(&a, Level::Working)[0].2.bitmap.data
+    );
 
     // the same name with other bytes is another picture
     let mut inverted = common::picture(64, 32);
@@ -629,13 +644,18 @@ fn a_pending_file_gives_no_failure_before_its_bytes_and_cooks_once_they_arrive()
         b[0] = 255 - b[0];
     }
     common::write_png(&dir.join("b.png"), &inverted);
-    rig.cook
-        .put_pending("pending://depth/x.png".into(), std::fs::read(dir.join("b.png")).unwrap());
+    rig.cook.put_pending(
+        "pending://depth/x.png".into(),
+        std::fs::read(dir.join("b.png")).unwrap(),
+    );
     let outs = rig.settle();
     let again = last_layer(&outs, "p", Level::Working).expect("cooked again");
     assert_ne!(again.bitmap.data, made.bitmap.data);
     let b = as_file("b.png");
-    assert_eq!(again.bitmap.data, rig.one_shot_of(&b, Level::Working)[0].2.bitmap.data);
+    assert_eq!(
+        again.bitmap.data,
+        rig.one_shot_of(&b, Level::Working)[0].2.bitmap.data
+    );
 }
 
 /// Test 7: a generator is one run.
@@ -648,7 +668,11 @@ fn a_generator_layer_cooks_in_one_request_per_level_and_equals_the_one_shot_cook
     let doc = opener.open(&path, &[]).unwrap();
     let mut s = read_scene_lenient(doc.tree()).unwrap();
     // Blue wash is hidden in the fixture: show it
-    s.layers.iter_mut().find(|l| l.id == "blue-wash").unwrap().visible = true;
+    s.layers
+        .iter_mut()
+        .find(|l| l.id == "blue-wash")
+        .unwrap()
+        .visible = true;
     let mut rig = Rig::start(s, Some(path));
     let outs = rig.settle();
     assert!(failures(&outs).is_empty(), "{:?}", failures(&outs));
@@ -841,5 +865,8 @@ fn an_image_background_is_sent_as_the_one_shot_cook_decodes_it() {
     });
     let outs = rig.settle();
     assert_eq!(backgrounds(&outs), vec![None]);
-    assert!(failures(&outs).is_empty(), "no failure for a missing picture");
+    assert!(
+        failures(&outs).is_empty(),
+        "no failure for a missing picture"
+    );
 }

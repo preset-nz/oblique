@@ -378,6 +378,7 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     addScriptLayer: stateNow().addScriptLayer,
     setScriptValue: stateNow().setScriptValue,
     setScriptFile: stateNow().setScriptFile,
+    setScriptSprites: stateNow().setScriptSprites,
     setGeneratorParam: stateNow().setGeneratorParam,
     addTextNode: stateNow().addTextNode,
     setTextProps: stateNow().setTextProps,
@@ -520,6 +521,26 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
       if (!node || !isScriptNode(node) || node.state === 'locked') return; // Rust holds it too
       if (file.trim() === '' || file === node.generator.file) return;
       sendCommand('layer.set_script_file', { at: layerPath(nodeId), file });
+    },
+    // The sprite set (sketchbook story 2): commands first, each one undo step; the update brings
+    // the new set to the store (applyScriptEcho)
+    addScriptSprite: (nodeId, source) => {
+      const node = nodeOf(nodeId);
+      if (!node || !isScriptNode(node) || node.state === 'locked') return; // Rust holds it too
+      sendCommand('layer.add_sprite', {
+        at: layerPath(nodeId),
+        ...('layer' in source ? { layer: layerPath(source.layer) } : { file: source.file }),
+      });
+    },
+    removeScriptSprite: (nodeId, index) => {
+      const node = nodeOf(nodeId);
+      if (!node || !isScriptNode(node) || node.state === 'locked') return;
+      sendCommand('layer.remove_sprite', { at: layerPath(nodeId), index });
+    },
+    moveScriptSprite: (nodeId, index, to) => {
+      const node = nodeOf(nodeId);
+      if (!node || !isScriptNode(node) || node.state === 'locked' || index === to) return;
+      sendCommand('layer.move_sprite', { at: layerPath(nodeId), index, to });
     },
     setGeneratorParam: (nodeId, key, value) => {
       const node = nodeOf(nodeId);
@@ -834,6 +855,14 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     const file =
       isPixelNode(built) && built.generator?.kind === 'script' ? built.generator.file : '';
     if (file !== '' && file !== node.generator.file) original.setScriptFile(nodeId, file);
+    // the sprite set and the palette: as Rust holds them (an Undo of Add Sprite lands here too)
+    const generator = isPixelNode(built) ? built.generator : undefined;
+    if (generator?.kind === 'script') {
+      original.setScriptSprites(nodeId, generator.sprites);
+      if (firstDifference(node.generator.palette, generator.palette) !== null) {
+        original.setScriptValue(nodeId, 'palette', generator.palette);
+      }
+    }
   }
 
   /**
@@ -971,6 +1000,11 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
         const owner = r.parent ? mirror.rows.get(r.parent) : undefined;
         if (owner?.parent === layers.id && r.type.startsWith('op.')) modified.add(owner.name);
         if (owner?.parent === layers.id && r.type === 'script') applyScriptFileEcho(owner.name);
+        // a sprite row: its script's parent is the layer
+        const grand = owner?.parent ? mirror.rows.get(owner.parent) : undefined;
+        if (owner?.type === 'script' && grand?.parent === layers.id && r.type === 'sprite') {
+          applyScriptFileEcho(grand.name);
+        }
       }
     }
     if (resized) {

@@ -212,6 +212,15 @@ const GENERATE: &str = "generate";
 /// The node kind of a script generator (sketchbook story 1): a Python file as a pixel layer's source.
 pub const SCRIPT: &str = "script";
 
+/// The node kind of one entry in a script's sprite set (sketchbook story 2): a child of the
+/// `script` node, in its `sprites` order. It names a pixel layer (a binding on its `layer` slot) or
+/// a file (its `file` reference).
+pub const SPRITE: &str = "sprite";
+
+/// How many sprites the script draws before a layer's own: `Dot`, `Streak`, `Ring` and `Puff`. The
+/// first of a layer's own is this index.
+pub const BUILTIN_SPRITES: usize = 4;
+
 /// A modifier's node type: `op.<name>`.
 pub fn op_type(name: &str) -> String {
     format!("op.{name}")
@@ -638,7 +647,32 @@ impl ObjectModel for Oblique {
                 .colour("colour", [0.0, 0.0, 0.0, 1.0])
                 .described("Colour", "What a point or line without a colour of its own is drawn in.")
                 .float("lineWidth", 0.0..=1000.0, 0.3)
-                .described("Line width", "How wide a line without a width of its own is, in the script's units."),
+                .described("Line width", "How wide a line without a width of its own is, in the script's units.")
+                .shaped(
+                    "palette",
+                    Shape::list(Shape::record([("at", Shape::Float), ("colour", Shape::Colour)])),
+                )
+                .described(
+                    "Palette",
+                    "The colours a point's value picks from: stops from 0 to 1, with the colour at each. A point with a colour of its own ignores it.",
+                ),
+        );
+        // One entry of a script's sprite set: a layer's picture or an image file, stamped at each
+        // point that names it. The sprite's index is its place in the script's `sprites` order,
+        // after the four built-ins.
+        k.kind(
+            NodeType::new(SPRITE)
+                .label("Sprite")
+                .summary("A picture a script's points are drawn as: a layer's, or an image file's.")
+                .in_categories(&["layers"])
+                .group("generator")
+                .text("name", "")
+                .described(
+                    "Name",
+                    "What the sprite is called in the script's sprite list.",
+                )
+                .reference("file")
+                .slot("layer"),
         );
     }
 
@@ -757,9 +791,65 @@ impl ObjectModel for Oblique {
                 Ok(commit.into())
             },
         );
+        // A script layer's sprite set (sketchbook story 2): a pixel layer's picture or an image
+        // file, added last, removed or moved by index. The sprite's number in the script is its
+        // index here plus the four built-ins.
+        c.add(
+            "layer.add_sprite",
+            |_| "Add Sprite".into(),
+            |_, p| {
+                p.get("at").is_some_and(Json::is_string)
+                    && (p.get("layer").is_some_and(Json::is_string)
+                        != p.get("file").is_some_and(Json::is_string))
+            },
+            |d, p| {
+                let a: SpriteAddArgs = payload(p)?;
+                let (_, commit) = d.edit("Add Sprite", |tx| add_sprite(tx, &a))?;
+                Ok(commit.into())
+            },
+        );
+        c.add(
+            "layer.remove_sprite",
+            |_| "Remove Sprite".into(),
+            |_, p| {
+                p.get("at").is_some_and(Json::is_string) && p.get("index").is_some_and(Json::is_u64)
+            },
+            |d, p| {
+                let a: SpriteIndexArgs = payload(p)?;
+                let (_, commit) = d.edit("Remove Sprite", |tx| {
+                    let (_, sprite, _) = sprite_at(tx, &a.at, a.index)?;
+                    tx.remove(sprite)
+                })?;
+                Ok(commit.into())
+            },
+        );
+        // Moves a sprite to index `to` of the set, clamped to the ends, as a modifier moves. A
+        // script that names its sprites by number draws something else after a move; the set is
+        // the layer's, in the inspector's order.
+        c.add(
+            "layer.move_sprite",
+            |_| "Reorder Sprites".into(),
+            |_, p| {
+                p.get("at").is_some_and(Json::is_string)
+                    && p.get("index").is_some_and(Json::is_u64)
+                    && p.get("to").is_some_and(Json::is_i64)
+            },
+            |d, p| {
+                let a: SpriteMoveArgs = payload(p)?;
+                let (_, commit) = d.edit("Reorder Sprites", |tx| {
+                    let (script, sprite, mut order) = sprite_at(tx, &a.at, a.index)?;
+                    order.retain(|id| *id != sprite);
+                    let to = a.to.clamp(0, order.len() as i64) as usize;
+                    order.insert(to, sprite);
+                    tx.set_order(script, "sprites", order)
+                })?;
+                Ok(commit.into())
+            },
+        );
         // Deletes a layer and its modifiers. rhizome drops every binding the layer was the
         // source of (`State::forget`), so no modifier keeps a dangling mask: the rule the
-        // store's `pruneMaskState` applies, written once. A locked layer may go, as today.
+        // store's `pruneMaskState` applies, written once. A locked layer may go, as today. A
+        // sprite entry that named the layer goes too, so a script's set has no empty row.
         c.add(
             "layer.remove",
             |_| "Delete Layer".into(),
@@ -768,6 +858,9 @@ impl ObjectModel for Oblique {
                 let a: AtArgs = payload(p)?;
                 let (_, commit) = d.edit("Delete Layer", |tx| {
                     let at = layer_at(tx, &a.at)?;
+                    for sprite in sprites_naming(tx, at) {
+                        tx.remove(sprite)?;
+                    }
                     tx.remove(at)
                 })?;
                 Ok(commit.into())
@@ -1311,6 +1404,28 @@ struct ScriptFileArgs {
 }
 
 #[derive(Deserialize)]
+struct SpriteAddArgs {
+    at: String,
+    #[serde(default)]
+    layer: Option<String>,
+    #[serde(default)]
+    file: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SpriteIndexArgs {
+    at: String,
+    index: usize,
+}
+
+#[derive(Deserialize)]
+struct SpriteMoveArgs {
+    at: String,
+    index: usize,
+    to: i64,
+}
+
+#[derive(Deserialize)]
 struct AtArgs {
     at: String,
 }
@@ -1833,6 +1948,170 @@ fn set_script_file(tx: &mut Edit<'_>, a: &ScriptFileArgs) -> rhizome_core::Resul
     tx.set_ref(script, "file", Ref::file(&a.file))
 }
 
+/// A new script's palette: black at 0 to white at 1.
+fn default_palette() -> Json {
+    json!([
+        {"at": 0.0, "colour": [0.0, 0.0, 0.0, 1.0]},
+        {"at": 1.0, "colour": [1.0, 1.0, 1.0, 1.0]},
+    ])
+}
+
+/// A palette a script's values can be read through: two stops or more, each at 0 to 1, in order.
+/// The shape (a list of `at` and `colour` records) is checked by the value itself.
+fn check_palette(j: &Json) -> rhizome_core::Result<()> {
+    let stops = j.as_array().map(Vec::as_slice).unwrap_or_default();
+    if stops.len() < 2 {
+        return Err(structural("A palette needs at least two stops."));
+    }
+    let mut last = 0.0;
+    for stop in stops {
+        let at = stop.get("at").and_then(Json::as_f64).unwrap_or(f64::NAN);
+        if !(0.0..=1.0).contains(&at) {
+            return Err(structural("A palette stop has to sit between 0 and 1."));
+        }
+        if at < last {
+            return Err(structural(
+                "Palette stops have to run in order, from 0 at the start to 1 at the end.",
+            ));
+        }
+        last = at;
+    }
+    Ok(())
+}
+
+fn layer_label(tx: &Edit<'_>, id: NodeId) -> String {
+    match tx.at(id).and_then(|n| n.value("label")) {
+        Some(Value::Text(l)) if !l.is_empty() => l,
+        _ => tx.at(id).map(|n| n.name().to_string()).unwrap_or_default(),
+    }
+}
+
+/// The `script` node of a script layer at `at` that isn't locked, with its layer.
+fn script_to_edit(tx: &Edit<'_>, at: &str) -> rhizome_core::Result<(NodeId, NodeId)> {
+    let layer = live(tx, at)?;
+    if tx
+        .at(layer)
+        .map(|n| n.type_name() != "pixel")
+        .unwrap_or(true)
+    {
+        return Err(structural(format!("{at} isn't a pixel layer")));
+    }
+    let script = generator_of(tx, layer)
+        .filter(|g| tx.at(*g).is_some_and(|n| n.type_name() == SCRIPT))
+        .ok_or_else(|| structural(format!("{at} isn't a script layer")))?;
+    refuse_locked(tx, layer)?;
+    Ok((layer, script))
+}
+
+/// `layer.add_sprite`: one `sprite` child of the script node, last in its `sprites` order.
+fn add_sprite(tx: &mut Edit<'_>, a: &SpriteAddArgs) -> rhizome_core::Result<()> {
+    let (layer, script) = script_to_edit(tx, &a.at)?;
+    match (&a.layer, &a.file) {
+        (Some(source), None) => {
+            let source = live(tx, source)?;
+            let label = layer_label(tx, source);
+            let n = tx.at(source).expect("live");
+            let under_layers = n
+                .parent()
+                .is_some_and(|p| p.path().to_string() == "/layers");
+            if !under_layers || n.type_name() != "pixel" {
+                return Err(structural(format!(
+                    "“{label}” isn't a pixel layer, so it can't be a sprite."
+                )));
+            }
+            if let Some(why) = sprite_refusal(tx, layer, source) {
+                return Err(structural(why));
+            }
+            let sprite = tx.add_unique(script, SPRITE, "sprite")?;
+            tx.set_value(sprite, "name", Value::Text(label))?;
+            tx.bind(
+                sprite,
+                On::slot("layer"),
+                source,
+                Vec::<(&str, Value)>::new(),
+            )?;
+            append_sprite(tx, script, sprite)
+        }
+        (None, Some(file)) => {
+            if file.trim().is_empty() {
+                return Err(structural("A sprite file needs a path."));
+            }
+            let sprite = tx.add_unique(script, SPRITE, "sprite")?;
+            let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
+            tx.set_value(sprite, "name", Value::Text(base.to_string()))?;
+            tx.set_ref(sprite, "file", Ref::file(file))?;
+            append_sprite(tx, script, sprite)
+        }
+        _ => Err(structural("A sprite is one layer or one file, not both.")),
+    }
+}
+
+fn append_sprite(tx: &mut Edit<'_>, script: NodeId, sprite: NodeId) -> rhizome_core::Result<()> {
+    let mut order = sprites_in_order(tx, script);
+    order.push(sprite);
+    tx.set_order(script, "sprites", order)
+}
+
+/// A script node's sprites, in set order.
+fn sprites_in_order(tx: &Edit<'_>, script: NodeId) -> Vec<NodeId> {
+    tx.at(script)
+        .map(|n| n.order("sprites").iter().map(|s| s.id()).collect())
+        .unwrap_or_default()
+}
+
+/// The sprite at `index` of the script layer at `at`, with its script node and the whole order.
+fn sprite_at(
+    tx: &Edit<'_>,
+    at: &str,
+    index: usize,
+) -> rhizome_core::Result<(NodeId, NodeId, Vec<NodeId>)> {
+    let (_, script) = script_to_edit(tx, at)?;
+    let order = sprites_in_order(tx, script);
+    let sprite = *order.get(index).ok_or_else(|| {
+        structural(format!(
+            "{at} has {} sprites of its own, so there is no number {index}",
+            order.len()
+        ))
+    })?;
+    Ok((script, sprite, order))
+}
+
+/// Why `sprite` can't be in `script_layer`'s sprite set, if it can't: it is the script layer, or
+/// it already reads it, directly or through the layers it reads. The same walk as a mask's driver
+/// (`cycle_between`), which counts sprite edges through `drivers_of`, so story 3's geometry inputs
+/// extend one function.
+fn sprite_refusal(tx: &Edit<'_>, script_layer: NodeId, sprite: NodeId) -> Option<String> {
+    let name = |id| layer_label(tx, id);
+    cycle_between(tx, script_layer, sprite, |sprite, script| {
+        format!("“{sprite}” already reads “{script}”, so it can't be one of its sprites.")
+    })
+    .map(|why| match why {
+        Cycle::Itself => format!("“{}” can't use itself as a sprite.", name(script_layer)),
+        Cycle::Through(text) => text,
+    })
+}
+
+/// The sprite entries, on any script layer, that name `layer` as their picture.
+fn sprites_naming(tx: &Edit<'_>, layer: NodeId) -> Vec<NodeId> {
+    let mut out = vec![];
+    for consumer in stack_of(tx) {
+        let Some(n) = tx.at(consumer) else { continue };
+        let Some(script) = n.resolve("generator").filter(|g| g.type_name() == SCRIPT) else {
+            continue;
+        };
+        for sprite in script.order("sprites") {
+            if sprite
+                .bindings()
+                .iter()
+                .any(|b| *b.on == On::slot("layer") && b.source.id() == layer)
+            {
+                out.push(sprite.id());
+            }
+        }
+    }
+    out
+}
+
 /// What a layer's copy takes from the original besides its own identity.
 const NOT_COPIED: [&str; 5] = [
     "label",
@@ -1851,6 +2130,14 @@ struct ModifierCopy {
     mask: Option<(NodeId, Vec<(&'static str, Value)>)>,
     /// The driver binding: its source and values, copied as they are (it has no ref to renew).
     driver: Option<(NodeId, Vec<(&'static str, Value)>)>,
+}
+
+/// A sprite entry read for a duplicate: written again under the copy's own script node.
+struct SpriteCopy {
+    name: String,
+    values: Vec<(String, Value)>,
+    file: Option<Ref>,
+    layer: Option<NodeId>,
 }
 
 /// `layer.duplicate`: `copyNode` (src/scene/store.ts) in the tree. Label `"<label> copy"`,
@@ -1914,6 +2201,23 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
                     .unwrap_or_default()
                     .into_iter()
                     .filter_map(|k| Some((k.clone(), g.reference(&k)?.clone())))
+                    .collect::<Vec<_>>(),
+                // a script's sprite set (sketchbook story 2): each entry as it is, in order
+                g.order("sprites")
+                    .iter()
+                    .map(|sp| SpriteCopy {
+                        name: sp.name().to_string(),
+                        values: sp
+                            .stored_values()
+                            .map(|(k, v)| (k.to_string(), v.clone()))
+                            .collect(),
+                        file: sp.reference("file").cloned(),
+                        layer: sp
+                            .bindings()
+                            .into_iter()
+                            .find(|b| *b.on == On::slot("layer"))
+                            .map(|b| b.source.id()),
+                    })
                     .collect::<Vec<_>>(),
             ))
         }
@@ -1987,13 +2291,30 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
     for (k, r) in refs {
         tx.set_ref(copy, k.as_str(), r)?;
     }
-    if let Some((type_name, id, values, child_refs)) = generator {
+    if let Some((type_name, id, values, child_refs, sprites)) = generator {
         let child = tx.add(copy, &type_name, &id)?;
         for (k, v) in values {
             tx.set_value(child, &k, v)?;
         }
         for (k, r) in child_refs {
             tx.set_ref(child, k.as_str(), r)?;
+        }
+        let mut set_order = vec![];
+        for sp in sprites {
+            let node = tx.add(child, SPRITE, &sp.name)?;
+            for (k, v) in sp.values {
+                tx.set_value(node, &k, v)?;
+            }
+            if let Some(r) = sp.file {
+                tx.set_ref(node, "file", r)?;
+            }
+            if let Some(source) = sp.layer {
+                tx.bind(node, On::slot("layer"), source, Vec::<(&str, Value)>::new())?;
+            }
+            set_order.push(node);
+        }
+        if !set_order.is_empty() {
+            tx.set_order(child, "sprites", set_order)?;
         }
         tx.set_ref(copy, "generator", Ref::here(child))?;
     }
@@ -2105,7 +2426,7 @@ fn set_modifier_value(tx: &mut Edit<'_>, a: &SetArgs) -> rhizome_core::Result<()
 }
 
 /// The values a script node takes through `values.set`.
-const SCRIPT_KEYS: [&str; 5] = ["params", "seed", "units", "colour", "lineWidth"];
+const SCRIPT_KEYS: [&str; 6] = ["params", "seed", "units", "colour", "lineWidth", "palette"];
 
 /// The layer a script node is the generator of, when `at` is a script node.
 fn script_layer(tx: &Edit<'_>, at: NodeId) -> Option<NodeId> {
@@ -2144,6 +2465,9 @@ fn set_by_node(tx: &mut Edit<'_>, ch: &SetArgs) -> rhizome_core::Result<()> {
             return Err(structural(format!("`{}` isn't a script value", ch.key)));
         }
         refuse_locked(tx, layer)?;
+        if ch.key == "palette" {
+            check_palette(&ch.value)?;
+        }
         return set(tx, at, &ch.key, &ch.value);
     }
     Err(structural(format!(
@@ -2207,6 +2531,7 @@ fn add_generator(tx: &mut Edit<'_>, layer: NodeId, g: &Json) -> rhizome_core::Re
         if let Some(seed) = g.get("seed").filter(|s| !s.is_null()) {
             set(tx, child, "seed", seed)?;
         }
+        set(tx, child, "palette", &default_palette())?;
         tx.set_ref(child, "file", Ref::file(g["file"].as_str().unwrap_or("")))?;
         return tx.set_ref(layer, "generator", Ref::here(child));
     }
@@ -2379,6 +2704,33 @@ fn drivers_in_node(n: &Node<'_>, enabled_only: bool) -> Vec<NodeId> {
             let id = b.source.id();
             let reads = *b.on == On::slot("mask") || *b.on == On::slot("driver");
             if reads && b.source.type_name() == "pixel" && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    // a script layer reads the layers in its sprite set (sketchbook story 2). This is the one
+    // place a layer's inputs are listed for a cycle check: story 3 adds geometry inputs here.
+    for id in sprite_layers_of(n) {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// The pixel layers a script layer's sprite set names, in set order, without repeats.
+fn sprite_layers_of(layer: &Node<'_>) -> Vec<NodeId> {
+    let mut out = vec![];
+    let Some(script) = layer
+        .resolve("generator")
+        .filter(|g| g.type_name() == SCRIPT)
+    else {
+        return out;
+    };
+    for sprite in script.order("sprites") {
+        for b in sprite.bindings() {
+            let id = b.source.id();
+            if *b.on == On::slot("layer") && b.source.type_name() == "pixel" && !out.contains(&id) {
                 out.push(id);
             }
         }

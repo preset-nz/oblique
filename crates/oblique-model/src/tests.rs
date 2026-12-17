@@ -5524,3 +5524,376 @@ fn a_script_layer_survives_save_and_open_with_its_relative_file() {
     );
     assert_eq!(generator_id(&back, "/layers/art").as_deref(), Some("scr"));
 }
+
+// ---- the sprite set and the palette (sketchbook story 2) ----
+
+/// A pixel layer with a label of its own, for the sentences that name layers.
+fn named_pixel(id: &str, label: &str) -> Json {
+    let mut n = node(id, "pixel");
+    n["label"] = json!(label);
+    n
+}
+
+fn named_script(id: &str, label: &str) -> Json {
+    let mut n = scripted(id, "scr", "s.py");
+    n["label"] = json!(label);
+    n
+}
+
+/// A script layer `art` ("Swirl") and two pixel layers, `mark` ("Feather") and `dust` ("Dust").
+fn sprite_scene() -> Document<Oblique> {
+    let mut d = doc();
+    add(&mut d, named_pixel("mark", "Feather")).unwrap();
+    add(&mut d, named_pixel("dust", "Dust")).unwrap();
+    add(&mut d, named_script("art", "Swirl")).unwrap();
+    d
+}
+
+fn add_sprite_layer(
+    d: &mut Document<Oblique>,
+    at: &str,
+    layer: &str,
+) -> rhizome_pom::Result<Outcome> {
+    run(d, "layer.add_sprite", json!({"at": at, "layer": layer}))
+}
+
+fn add_sprite_file(
+    d: &mut Document<Oblique>,
+    at: &str,
+    file: &str,
+) -> rhizome_pom::Result<Outcome> {
+    run(d, "layer.add_sprite", json!({"at": at, "file": file}))
+}
+
+/// The set of a script layer: `(tree name, name value, layer it names, file)`.
+fn sprite_set(
+    d: &Document<Oblique>,
+    script: &str,
+) -> Vec<(String, String, Option<String>, Option<String>)> {
+    d.tree()
+        .at(script)
+        .unwrap()
+        .order("sprites")
+        .iter()
+        .map(|s| {
+            let name = match s.value("name") {
+                Some(Value::Text(t)) => t,
+                _ => String::new(),
+            };
+            let layer = s
+                .bindings()
+                .into_iter()
+                .find(|b| *b.on == On::slot("layer"))
+                .map(|b| b.source.name().to_string());
+            let file = s.reference("file").and_then(|r| r.file.clone());
+            (s.name().to_string(), name, layer, file)
+        })
+        .collect()
+}
+
+#[test]
+fn adding_a_sprite_from_a_layer_or_a_file_is_one_undo_step_each() {
+    let mut d = sprite_scene();
+    is_one_undo_step(&mut d, "Add Sprite", |d| {
+        add_sprite_layer(d, "/layers/art", "/layers/mark").unwrap();
+        assert_eq!(
+            sprite_set(d, "/layers/art/scr"),
+            [("sprite".into(), "Feather".into(), Some("mark".into()), None)]
+        );
+    });
+    is_one_undo_step(&mut d, "Add Sprite", |d| {
+        add_sprite_file(d, "/layers/art", "marks/feather one.png").unwrap();
+        assert_eq!(sprite_set(d, "/layers/art/scr").len(), 2);
+    });
+    // the set keeps the order sprites were added in; a file keeps its path as typed, and is
+    // named by its file name
+    let set = sprite_set(&d, "/layers/art/scr");
+    assert_eq!(set[1].1, "feather one.png");
+    assert_eq!(set[1].3.as_deref(), Some("marks/feather one.png"));
+    // the same layer again is another entry: a script can tell two apart by index
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    assert_eq!(sprite_set(&d, "/layers/art/scr").len(), 3);
+}
+
+#[test]
+fn a_sprite_is_one_layer_or_one_file_and_names_both_layers_when_it_is_refused() {
+    let mut d = sprite_scene();
+    add(&mut d, node("shape", "vector")).unwrap();
+    add(&mut d, named_pixel("fan", "Fan")).unwrap();
+    let steps = d.tree().history_len();
+    let both = run(
+        &mut d,
+        "layer.add_sprite",
+        json!({"at": "/layers/art", "layer": "/layers/mark", "file": "a.png"}),
+    );
+    assert!(both.is_err());
+    assert!(run(&mut d, "layer.add_sprite", json!({"at": "/layers/art"})).is_err());
+    // a layer that isn't pixels
+    let e = add_sprite_layer(&mut d, "/layers/art", "/layers/shape").unwrap_err();
+    assert!(e.to_string().contains("isn't a pixel layer"), "{e}");
+    // the script layer itself
+    let e = add_sprite_layer(&mut d, "/layers/art", "/layers/art").unwrap_err();
+    assert!(e.to_string().contains("“Swirl” can't use itself"), "{e}");
+    // a layer that isn't a script layer takes no sprites
+    let e = add_sprite_layer(&mut d, "/layers/mark", "/layers/dust").unwrap_err();
+    assert!(e.to_string().contains("isn't a script layer"), "{e}");
+    // a blank path
+    assert!(add_sprite_file(&mut d, "/layers/art", "  ").is_err());
+    // a locked script layer
+    lock(&mut d, "/layers/art");
+    assert!(add_sprite_layer(&mut d, "/layers/art", "/layers/mark").is_err());
+    assert_eq!(d.tree().history_len(), steps + 1, "only the lock");
+}
+
+#[test]
+fn a_layer_that_reads_the_script_layer_can_not_be_its_sprite() {
+    let mut d = sprite_scene();
+    // `dust` blurs by a mask driven by the script layer: it reads `art`
+    add(&mut d, with_blur(named_pixel("fan", "Fan"), &["fm"])).unwrap();
+    drive(&mut d, "/layers/fan/fm", "/layers/art", 0.0, 1.0).unwrap();
+    let e = add_sprite_layer(&mut d, "/layers/art", "/layers/fan").unwrap_err();
+    let said = e.to_string();
+    assert!(said.contains("“Fan”") && said.contains("“Swirl”"), "{said}");
+    // through another layer: `fan` is a sprite of `fan2`, so a `fan2` sprite on `art` closes the loop
+    add(&mut d, named_script("art2", "Second")).unwrap();
+    add_sprite_layer(&mut d, "/layers/art2", "/layers/art").unwrap();
+    let e = add_sprite_layer(&mut d, "/layers/art", "/layers/art2").unwrap_err();
+    let said = e.to_string();
+    assert!(
+        said.contains("“Second”") && said.contains("“Swirl”"),
+        "{said}"
+    );
+    // and the other way: a script layer that uses a layer as a sprite can't then be masked by it
+    // through a modifier on that layer
+    add(&mut d, with_blur(named_pixel("ring", "Ring"), &["rm"])).unwrap();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/ring").unwrap();
+    assert!(drive(&mut d, "/layers/ring/rm", "/layers/art", 0.0, 1.0).is_err());
+}
+
+#[test]
+fn removing_and_moving_sprites_are_one_undo_step_each_and_clamp() {
+    let mut d = sprite_scene();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/dust").unwrap();
+    add_sprite_file(&mut d, "/layers/art", "a.png").unwrap();
+    let names = |d: &Document<Oblique>| -> Vec<String> {
+        sprite_set(d, "/layers/art/scr")
+            .into_iter()
+            .map(|s| s.1)
+            .collect()
+    };
+    assert_eq!(names(&d), ["Feather", "Dust", "a.png"]);
+    is_one_undo_step(&mut d, "Reorder Sprites", |d| {
+        run(
+            d,
+            "layer.move_sprite",
+            json!({"at": "/layers/art", "index": 2, "to": 0}),
+        )
+        .unwrap();
+        assert_eq!(names(d), ["a.png", "Feather", "Dust"]);
+    });
+    // past the end clamps to the end
+    run(
+        &mut d,
+        "layer.move_sprite",
+        json!({"at": "/layers/art", "index": 0, "to": 99}),
+    )
+    .unwrap();
+    assert_eq!(names(&d), ["Feather", "Dust", "a.png"]);
+    is_one_undo_step(&mut d, "Remove Sprite", |d| {
+        run(
+            d,
+            "layer.remove_sprite",
+            json!({"at": "/layers/art", "index": 1}),
+        )
+        .unwrap();
+        assert_eq!(names(d), ["Feather", "a.png"]);
+    });
+    assert!(run(
+        &mut d,
+        "layer.remove_sprite",
+        json!({"at": "/layers/art", "index": 5})
+    )
+    .is_err());
+    assert!(run(
+        &mut d,
+        "layer.move_sprite",
+        json!({"at": "/layers/art", "index": 5, "to": 0})
+    )
+    .is_err());
+    lock(&mut d, "/layers/art");
+    assert!(run(
+        &mut d,
+        "layer.remove_sprite",
+        json!({"at": "/layers/art", "index": 0})
+    )
+    .is_err());
+    assert!(run(
+        &mut d,
+        "layer.move_sprite",
+        json!({"at": "/layers/art", "index": 0, "to": 1})
+    )
+    .is_err());
+}
+
+#[test]
+fn the_palette_defaults_to_black_to_white_and_a_drag_is_one_step() {
+    let mut d = sprite_scene();
+    let stops = |d: &Document<Oblique>| match value(d, "/layers/art/scr", "palette") {
+        Some(Value::Shaped(j)) => j,
+        other => panic!("no palette: {other:?}"),
+    };
+    assert_eq!(
+        stops(&d),
+        json!([{"at": 0.0, "colour": [0.0, 0.0, 0.0, 1.0]},
+               {"at": 1.0, "colour": [1.0, 1.0, 1.0, 1.0]}])
+    );
+    is_one_undo_step(&mut d, "Set palette", |d| {
+        set(
+            d,
+            "/layers/art/scr",
+            "palette",
+            json!([{"at": 0.0, "colour": [0.1, 0.2, 0.9, 1.0]},
+                   {"at": 0.4, "colour": [1.0, 0.5, 0.0, 1.0]},
+                   {"at": 1.0, "colour": [1.0, 1.0, 1.0, 1.0]}]),
+        )
+        .unwrap();
+        assert_eq!(stops(d).as_array().unwrap().len(), 3);
+    });
+}
+
+#[test]
+fn a_palette_with_too_few_stops_or_out_of_range_or_out_of_order_is_refused() {
+    let mut d = sprite_scene();
+    let before = d.tree().serialise();
+    let black = json!([0.0, 0.0, 0.0, 1.0]);
+    let bad = [
+        json!([{"at": 0.0, "colour": black}]),
+        json!([]),
+        json!([{"at": -0.1, "colour": black}, {"at": 1.0, "colour": black}]),
+        json!([{"at": 0.0, "colour": black}, {"at": 1.5, "colour": black}]),
+        json!([{"at": 0.8, "colour": black}, {"at": 0.2, "colour": black}]),
+        json!([{"at": 0.0, "colour": "red"}, {"at": 1.0, "colour": black}]),
+    ];
+    for palette in bad {
+        let e = set(&mut d, "/layers/art/scr", "palette", palette.clone());
+        assert!(e.is_err(), "{palette}");
+    }
+    let e = set(
+        &mut d,
+        "/layers/art/scr",
+        "palette",
+        json!([{"at": 0.8, "colour": black}, {"at": 0.2, "colour": black}]),
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("in order"), "{e}");
+    assert_eq!(d.tree().serialise(), before);
+}
+
+#[test]
+fn duplicating_a_script_layer_copies_its_sprites_and_their_bindings() {
+    let mut d = sprite_scene();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    add_sprite_file(&mut d, "/layers/art", "marks/a.png").unwrap();
+    set(
+        &mut d,
+        "/layers/art/scr",
+        "palette",
+        json!([{"at": 0.0, "colour": [1.0, 0.0, 0.0, 1.0]}, {"at": 1.0, "colour": [0.0, 0.0, 1.0, 1.0]}]),
+    )
+    .unwrap();
+    run(
+        &mut d,
+        "layer.duplicate",
+        json!({"at": "/layers/art", "id": "copy", "modifierIds": [], "maskIds": [],
+               "generatorId": "scr2"}),
+    )
+    .unwrap();
+    assert_eq!(
+        sprite_set(&d, "/layers/copy/scr2"),
+        sprite_set(&d, "/layers/art/scr")
+    );
+    assert_eq!(
+        value(&d, "/layers/copy/scr2", "palette"),
+        value(&d, "/layers/art/scr", "palette")
+    );
+    // the copy is its own: removing its sprite leaves the original's
+    run(
+        &mut d,
+        "layer.remove_sprite",
+        json!({"at": "/layers/copy", "index": 0}),
+    )
+    .unwrap();
+    assert_eq!(sprite_set(&d, "/layers/art/scr").len(), 2);
+    assert_eq!(sprite_set(&d, "/layers/copy/scr2").len(), 1);
+}
+
+#[test]
+fn deleting_a_sprite_layer_takes_its_entry_out_of_the_set() {
+    let mut d = sprite_scene();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    add_sprite_file(&mut d, "/layers/art", "a.png").unwrap();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/dust").unwrap();
+    run(&mut d, "layer.remove", json!({"at": "/layers/mark"})).unwrap();
+    // no empty row: the file and the dust are numbered 4 and 5 in a script, as before less one
+    let set = sprite_set(&d, "/layers/art/scr");
+    assert_eq!(
+        set.iter().map(|s| s.1.as_str()).collect::<Vec<_>>(),
+        ["a.png", "Dust"]
+    );
+    assert!(set.iter().all(|s| s.2.is_some() || s.3.is_some()));
+    d.undo().unwrap();
+    assert_eq!(sprite_set(&d, "/layers/art/scr").len(), 3);
+}
+
+#[test]
+fn the_palette_and_sprites_survive_save_and_open_with_a_files_relative_path() {
+    let store = MemoryStore::default();
+    let mut d =
+        Document::<Oblique>::new_in(catalogue(), store.clone(), IdSource::sequential()).unwrap();
+    add(&mut d, named_pixel("mark", "Feather")).unwrap();
+    add(&mut d, named_script("art", "Swirl")).unwrap();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    add_sprite_file(&mut d, "/layers/art", "marks/a.png").unwrap();
+    set(
+        &mut d,
+        "/layers/art/scr",
+        "palette",
+        json!([{"at": 0.0, "colour": [1.0, 0.0, 0.0, 1.0]},
+               {"at": 0.5, "colour": [0.0, 1.0, 0.0, 1.0]},
+               {"at": 1.0, "colour": [0.0, 0.0, 1.0, 1.0]}]),
+    )
+    .unwrap();
+    d.save_as("/mem/sprites").unwrap();
+    let saved = d.tree().serialise();
+    let (back, report) = Document::<Oblique>::open_in(
+        catalogue(),
+        store,
+        "/mem/sprites.oblique",
+        IdSource::sequential(),
+    )
+    .unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert_eq!(back.tree().serialise(), saved);
+    assert_eq!(
+        sprite_set(&back, "/layers/art/scr"),
+        sprite_set(&d, "/layers/art/scr")
+    );
+    assert_eq!(
+        value(&back, "/layers/art/scr", "palette"),
+        value(&d, "/layers/art/scr", "palette")
+    );
+}
+
+#[test]
+fn drivers_of_a_script_layer_are_its_sprite_layers() {
+    let mut d = sprite_scene();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/mark").unwrap();
+    add_sprite_layer(&mut d, "/layers/art", "/layers/dust").unwrap();
+    let id = |p: &str| d.tree().at(p).unwrap().id();
+    assert_eq!(
+        super::drivers_in(d.tree(), id("/layers/art")),
+        [id("/layers/mark"), id("/layers/dust")]
+    );
+}
