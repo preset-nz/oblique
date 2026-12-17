@@ -172,10 +172,45 @@ export interface SceneNode {
  * child of the layer in the tree, but not one of its `modifiers`: the cook runs it first, on a
  * transparent page, and the modifiers act on what it drew. Params as a modifier's are.
  */
-export interface PixelGenerator {
+export interface OpGenerator {
+  kind?: 'op';
   id: string;
   op: string; // op name from sidecar list_ops, category `generate`
   params: Record<string, number | string | boolean>;
+}
+
+/** One stored script param: its name and exactly one of the value fields. Only values are stored; the schema comes from describing the file. */
+export interface ScriptParam {
+  name: string;
+  number?: number;
+  flag?: boolean;
+  choice?: string;
+  colour?: [number, number, number, number];
+}
+
+/**
+ * A script generator (sketchbook story 1): a Python file that places points and lines, which Rust
+ * draws. `file` is as typed, relative to the saved document like `sourcePath`. The webview never
+ * runs or describes a script: Rust owns both.
+ */
+export interface ScriptGenerator {
+  kind: 'script';
+  id: string;
+  file: string;
+  params: ScriptParam[];
+  seed: number;
+  units: 'mm' | 'px' | 'unit';
+  colour: [number, number, number, number];
+  lineWidth: number;
+}
+
+/** The script node's own values, the ones `values.set` writes. */
+export type ScriptValueKey = 'params' | 'seed' | 'units' | 'colour' | 'lineWidth';
+
+export type PixelGenerator = OpGenerator | ScriptGenerator;
+
+export function isScriptGenerator(g: PixelGenerator): g is ScriptGenerator {
+  return g.kind === 'script';
 }
 
 export interface PixelNode extends SceneNode {
@@ -191,10 +226,13 @@ export function isPixelNode(node: SceneNode): node is PixelNode {
 }
 
 /** A pixel layer whose source is an op, not a file (nothing to decode, nothing to go missing). */
-export function isGeneratorNode(
-  node: SceneNode,
-): node is PixelNode & { generator: PixelGenerator } {
-  return isPixelNode(node) && node.generator !== undefined;
+export function isGeneratorNode(node: SceneNode): node is PixelNode & { generator: OpGenerator } {
+  return isPixelNode(node) && node.generator !== undefined && !isScriptGenerator(node.generator);
+}
+
+/** A pixel layer whose source is a Python file (sketchbook story 1). */
+export function isScriptNode(node: SceneNode): node is PixelNode & { generator: ScriptGenerator } {
+  return isPixelNode(node) && node.generator !== undefined && isScriptGenerator(node.generator);
 }
 
 /**

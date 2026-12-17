@@ -7,6 +7,8 @@ mod fonts;
 mod menu;
 mod models;
 mod preview;
+mod script_trust;
+mod script_watch;
 mod sidecar;
 mod text_cmd;
 
@@ -39,6 +41,9 @@ pub fn run() {
             cook::cook_pending_put,
             cook::cook_layer_full,
             cook::cook_layer_bitmap,
+            script_trust::script_trust,
+            script_trust::script_new,
+            script_watch::script_status_all,
             export::export_run,
             export::export_cancel,
             document::document_init,
@@ -81,8 +86,15 @@ pub fn run() {
             // The cook loop (Epic 29 story 5b): it reads the document through the host and
             // cooks nothing until the webview subscribes. Managed here, before the sidecar
             // starts, because `supervise` tells it each time a sidecar is up.
-            let cook = cook::CookState::start(app.handle());
+            // The list of scripts that may run, and the script layers' describe/watch/status
+            // (sketchbook story 1): both before the loop, which asks the first and tells the second.
+            let trusted = script_trust::load(app.handle());
+            let scripts = script_watch::ScriptState::start(app.handle());
+            scripts.listen_to(&document);
+            let cook = cook::CookState::start(app.handle(), trusted.check());
             cook.listen_to(&document);
+            app.manage(trusted);
+            app.manage(scripts);
             app.manage(document);
             app.manage(cook);
             // The menu bar, File, the close guard, relaunch restore and Finder opens are

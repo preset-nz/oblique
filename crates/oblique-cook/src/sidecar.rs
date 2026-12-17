@@ -191,6 +191,13 @@ pub trait SidecarLink {
 /// when it answered `ok: false`. Both links call it, so neither words an error differently.
 pub(crate) fn check_reply(frame: Frame) -> Result<(Value, Vec<u8>), CookError> {
     if frame.header.get("ok") == Some(&Value::Bool(false)) {
+        // a script's failure keeps its file and line (the `Cooker` fills in a missing file)
+        if matches!(
+            frame.header.get("code").and_then(Value::as_str),
+            Some("script" | "timeout" | "superseded" | "untrusted")
+        ) {
+            return Err(crate::script::error_of(&frame.header, ""));
+        }
         return Err(CookError::Sidecar {
             error: frame
                 .header

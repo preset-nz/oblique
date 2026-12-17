@@ -20,10 +20,12 @@ import { openExportProofDialog } from '@/panels/export/ExportProofDialog';
 import { openReplaceFontDialog } from '@/panels/fonts/ReplaceFontDialog';
 import { openSettingsDialog } from '@/panels/settings/SettingsDialog';
 import { addGeneratorLayer, generatorOps } from '@/panels/stack/addGeneratorLayer';
+import { addScriptLayerFromFile, addStarterScriptLayer } from '@/panels/stack/addScriptLayer';
 import { type LayerMove, layerMoveRealIndex } from '@/panels/stack/dragReorder';
 import { exportPng } from '@/project/export';
 import { tauriImportDeps } from '@/project/import';
 import { importImagesDialog, replaceImageDialog } from '@/project/io';
+import { useProjectMetaStore } from '@/project/projectMeta';
 import { useActiveSelectionStore } from '@/scene/activeSelection';
 import { duplicateNode } from '@/scene/duplicateNode';
 import { isMaskableMarquee, useMarqueeStateStore } from '@/scene/marquee';
@@ -156,6 +158,8 @@ export interface MenuState {
   replaceableImage: boolean;
   /** The generator ops the sidecar has reported (`generate` category): Layer > Add's items are enabled for these. */
   generators: readonly string[];
+  /** The document has been saved, so it has a folder: Layer > Add > Script writes beside it. */
+  documentSaved: boolean;
   /** A finished marquee is up: Select > Save Selection is enabled. */
   savableSelection: boolean;
   /** A marquee or an active selection is up: Select > Deselect is enabled. */
@@ -236,6 +240,22 @@ export function menuBindings(
         addGeneratorLayer('solid');
       },
     },
+    // Layer > Add > Script, Script from File… (sketchbook story 1): a script lives beside the
+    // saved document, so an Untitled one has neither (the Rust side enables them from here).
+    'layer.add:script': {
+      enabled: state.documentSaved,
+      run: () => {
+        commitActiveTextEdit();
+        void addStarterScriptLayer();
+      },
+    },
+    'layer.add:script-file': {
+      enabled: state.documentSaved,
+      run: () => {
+        commitActiveTextEdit();
+        void addScriptLayerFromFile();
+      },
+    },
     // Layer menu (drag-reorder.md)
     'layer-forward': run(() => moveSelectedLayer('forward')),
     'layer-backward': run(() => moveSelectedLayer('backward')),
@@ -310,6 +330,7 @@ export function useMenuCommands(panels: Panels): void {
     [generatorNames],
   );
   const sidecarUp = useSidecarStatusStore((s) => s.status === 'up');
+  const documentSaved = useProjectMetaStore((s) => s.path !== null);
   const aiAvailable = useAiAvailable();
   const depthSource = useSceneStore(
     (s) => sidecarUp && canCreateDepthMap(s.scene.nodes.find((n) => n.id === selectedId)),
@@ -332,6 +353,7 @@ export function useMenuCommands(panels: Panels): void {
           depthSource,
           replaceableImage,
           generators,
+          documentSaved,
           savableSelection,
           deselectable: deselectable || hasActiveSelection,
           snapToLayers,
@@ -347,6 +369,7 @@ export function useMenuCommands(panels: Panels): void {
       ensure,
       replaceableImage,
       generators,
+      documentSaved,
       savableSelection,
       deselectable,
       hasActiveSelection,

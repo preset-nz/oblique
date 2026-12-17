@@ -13,9 +13,14 @@ from __future__ import annotations
 import json
 import struct
 import sys
+import threading
 from typing import BinaryIO
 
 _HEADER_LEN_STRUCT = struct.Struct("<I")
+
+# The relay answers script requests from its own thread, so two threads write the sidecar's stdout:
+# one frame at a time.
+_write_lock = threading.Lock()
 
 
 def read_exact(stream: BinaryIO, n: int) -> bytes:
@@ -51,11 +56,12 @@ def write_frame(stdout: BinaryIO, header: dict, payload: bytes = b"") -> None:
     """Write one frame to `stdout`. Sets payload_bytes on `header` and flushes."""
     header = {**header, "payload_bytes": len(payload)}
     header_bytes = json.dumps(header).encode("utf-8")
-    stdout.write(_HEADER_LEN_STRUCT.pack(len(header_bytes)))
-    stdout.write(header_bytes)
-    if payload:
-        stdout.write(payload)
-    stdout.flush()
+    with _write_lock:
+        stdout.write(_HEADER_LEN_STRUCT.pack(len(header_bytes)))
+        stdout.write(header_bytes)
+        if payload:
+            stdout.write(payload)
+        stdout.flush()
 
 
 def stdin_buffer() -> BinaryIO:

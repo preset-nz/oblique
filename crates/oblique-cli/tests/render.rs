@@ -565,3 +565,82 @@ fn just_render_passes_each_argument_as_given_from_another_folder() {
     // written beside where it was run, and the document untouched
     assert!(dir.join("an output.png").is_file());
 }
+
+// ---------------------------------------------------------------- script layers (sketchbook story 1)
+
+/// A document of one script layer, "Swirl", reading `scripts/sketch.py` beside it.
+fn script_document(dir: &Path) -> PathBuf {
+    use std::sync::Arc;
+    let mut d = rhizome_pom::Document::<oblique_model::Oblique>::new_in(
+        Arc::new(oblique_model::Catalogue(vec![])),
+        rhizome_pom::MemoryStore::default(),
+        rhizome_core::IdSource::sequential(),
+    )
+    .unwrap();
+    d.run("document.set_size", &json!({"size": [200.0, 100.0]}))
+        .unwrap();
+    let node = json!({
+        "id": "swirl", "type": "pixel", "label": "Swirl", "state": "active", "output": "image",
+        "visible": true, "blendMode": "normal", "opacity": 1.0, "modifiers": [],
+        "sourcePath": "", "sourceSize": [200.0, 100.0],
+        "generator": {"id": "scr", "kind": "script", "file": "scripts/sketch.py"},
+    });
+    d.run("layer.add", &json!({"node": node})).unwrap();
+    // the node's own values are set on the saved file: a page unit is a pixel, the line 4 wide
+    let saved = d
+        .tree()
+        .serialise()
+        .replace("\"lineWidth\": 0.3", "\"lineWidth\": 4.0")
+        .replace("\"units\": \"mm\"", "\"units\": \"px\"");
+    assert!(saved.contains("\"units\": \"px\""));
+    let doc = dir.join("swirl.oblique");
+    std::fs::write(&doc, saved).unwrap();
+    doc
+}
+
+fn write_script(dir: &Path, body: &str) {
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    std::fs::write(dir.join("scripts/sketch.py"), body).unwrap();
+}
+
+#[test]
+fn a_script_layer_renders_without_asking_and_a_broken_one_exits_1_naming_layer_file_and_line() {
+    if handoff::renderer().is_none() {
+        return;
+    }
+    let dir = scratch("script");
+    let doc = script_document(&dir);
+    write_script(
+        &dir,
+        "from oblique_sketch import Sketch, Points, Lines\nclass S(Sketch):\n    def generate(self):\n        return Lines.polylines([[[10, 10], [190, 90]]])\n",
+    );
+    let out = dir.join("out.png");
+    // `oblique render` has no trust list: the person named the document on the command line
+    let r = render(&doc, &out, &[]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&out).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    assert_eq!((info.width, info.height), (200, 100));
+    let dark = buf[..info.buffer_size()]
+        .chunks(4)
+        .filter(|p| p[0] < 128 && p[1] < 128 && p[2] < 128 && p[3] > 0)
+        .count();
+    assert!(dark > 100, "the line was drawn ({dark} dark pixels)");
+
+    // a broken script
+    write_script(
+        &dir,
+        "from oblique_sketch import Sketch, Points\nclass S(Sketch):\n    def generate(self):\n        return Points([[cnt, 0]])\n",
+    );
+    let out = dir.join("broken.png");
+    let r = refused(
+        &["render", doc.to_str().unwrap(), "-o", out.to_str().unwrap()],
+        &doc,
+        &out,
+        1,
+        &["\"Swirl\": sketch.py, line 4: NameError: name 'cnt' is not defined"],
+    );
+    assert!(!r.stderr.contains("panicked"));
+}

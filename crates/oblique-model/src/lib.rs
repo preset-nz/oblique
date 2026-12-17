@@ -209,6 +209,9 @@ pub struct Oblique;
 /// The sidecar category of an op that is a layer's source rather than a modifier.
 const GENERATE: &str = "generate";
 
+/// The node kind of a script generator (sketchbook story 1): a Python file as a pixel layer's source.
+pub const SCRIPT: &str = "script";
+
 /// A modifier's node type: `op.<name>`.
 pub fn op_type(name: &str) -> String {
     format!("op.{name}")
@@ -604,6 +607,39 @@ impl ObjectModel for Oblique {
             }
             k.kind(t);
         }
+        // A script generator (sketchbook story 1): one fixed kind, registered here and not from the
+        // catalogue, because a script's params aren't known when the model loads. Only values are
+        // stored; the schema comes from describing the file each time.
+        k.kind(
+            NodeType::new(SCRIPT)
+                .label("Script")
+                .summary("A Python file that places points and lines; Oblique draws them.")
+                .in_categories(&["layers"])
+                .group("generator")
+                .reference("file")
+                .shaped(
+                    "params",
+                    Shape::list(Shape::record([
+                        ("name", Shape::Text),
+                        ("number", Shape::optional(Shape::Float)),
+                        ("flag", Shape::optional(Shape::Bool)),
+                        ("choice", Shape::optional(Shape::Text)),
+                        ("colour", Shape::optional(Shape::Colour)),
+                    ])),
+                )
+                .described("Params", "The script's own settings, by name.")
+                .int("seed", 0..=i64::from(u32::MAX), 0)
+                .described("Seed", "The script's random seed: the same seed draws the same picture.")
+                .choice("units", &["mm", "px", "unit"], "mm")
+                .described(
+                    "Units",
+                    "What the script's coordinates mean: millimetres at 300 dpi, document pixels, or 0 to 1 across the page.",
+                )
+                .colour("colour", [0.0, 0.0, 0.0, 1.0])
+                .described("Colour", "What a point or line without a colour of its own is drawn in.")
+                .float("lineWidth", 0.0..=1000.0, 0.3)
+                .described("Line width", "How wide a line without a width of its own is, in the script's units."),
+        );
     }
 
     /// Oblique's empty document: size 0×0 until the first import or the document setup sets
@@ -1834,6 +1870,13 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
                 g.stored_values()
                     .map(|(k, v)| (k.to_string(), v.clone()))
                     .collect::<Vec<_>>(),
+                // a script's `file`: only values were copied, which is right for an op child alone
+                g.node_type()
+                    .map(|t| t.refs().to_vec())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|k| Some((k.clone(), g.reference(&k)?.clone())))
+                    .collect::<Vec<_>>(),
             ))
         }
     };
@@ -1906,10 +1949,13 @@ fn duplicate_layer(tx: &mut Edit<'_>, a: &DuplicateArgs) -> rhizome_core::Result
     for (k, r) in refs {
         tx.set_ref(copy, k.as_str(), r)?;
     }
-    if let Some((type_name, id, values)) = generator {
+    if let Some((type_name, id, values, child_refs)) = generator {
         let child = tx.add(copy, &type_name, &id)?;
         for (k, v) in values {
             tx.set_value(child, &k, v)?;
+        }
+        for (k, r) in child_refs {
+            tx.set_ref(child, k.as_str(), r)?;
         }
         tx.set_ref(copy, "generator", Ref::here(child))?;
     }
@@ -2020,6 +2066,19 @@ fn set_modifier_value(tx: &mut Edit<'_>, a: &SetArgs) -> rhizome_core::Result<()
     set(tx, m, &a.key, &a.value)
 }
 
+/// The values a script node takes through `values.set`.
+const SCRIPT_KEYS: [&str; 5] = ["params", "seed", "units", "colour", "lineWidth"];
+
+/// The layer a script node is the generator of, when `at` is a script node.
+fn script_layer(tx: &Edit<'_>, at: NodeId) -> Option<NodeId> {
+    let n = tx.at(at)?;
+    if n.type_name() != SCRIPT {
+        return None;
+    }
+    let p = n.parent()?;
+    (p.type_name() == "pixel" && p.parent()?.path().to_string() == "/layers").then(|| p.id())
+}
+
 /// One change of `values.set`, routed by the node it names.
 fn set_by_node(tx: &mut Edit<'_>, ch: &SetArgs) -> rhizome_core::Result<()> {
     let at = live(tx, &ch.at)?;
@@ -2040,6 +2099,14 @@ fn set_by_node(tx: &mut Edit<'_>, ch: &SetArgs) -> rhizome_core::Result<()> {
         }
     } else if modifier_at(tx, &ch.at).is_ok() {
         return set_modifier_value(tx, ch);
+    } else if let Some(layer) = script_layer(tx, at) {
+        // a script's own values: `params` as the whole list in one change, so a slider drag is
+        // one undo step, and the node's seed, units, colour and line width
+        if !SCRIPT_KEYS.contains(&ch.key.as_str()) {
+            return Err(structural(format!("`{}` isn't a script value", ch.key)));
+        }
+        refuse_locked(tx, layer)?;
+        return set(tx, at, &ch.key, &ch.value);
     }
     Err(structural(format!(
         "{}: `{}` can't be set with values.set",
@@ -2086,6 +2153,25 @@ fn add_generator(tx: &mut Edit<'_>, layer: NodeId, g: &Json) -> rhizome_core::Re
     let id = g["id"]
         .as_str()
         .ok_or_else(|| structural("a generator without an id"))?;
+    if g["kind"] == SCRIPT {
+        // `{"id", "kind": "script", "file", "seed"}`: the defaults, the file as a reference
+        let child = tx.add(layer, SCRIPT, id)?;
+        let defaults: Vec<(String, Value)> = tx
+            .at(child)
+            .and_then(|n| n.node_type().map(|t| t.values().to_vec()))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| (s.key, s.default))
+            .collect();
+        for (key, default) in defaults {
+            tx.set_value(child, &key, default)?;
+        }
+        if let Some(seed) = g.get("seed").filter(|s| !s.is_null()) {
+            set(tx, child, "seed", seed)?;
+        }
+        tx.set_ref(child, "file", Ref::file(g["file"].as_str().unwrap_or("")))?;
+        return tx.set_ref(layer, "generator", Ref::here(child));
+    }
     let kind = g["op"].as_str().unwrap_or("");
     let child = tx.add(layer, &op_type(kind), id)?;
     let defaults: Vec<(String, Value)> = tx

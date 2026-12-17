@@ -285,8 +285,10 @@ build:
     # --hidden-import: `ops/_kernels.py` (Epic 19) imports `oblique_kernels`
     # at module load, but nothing in main.py's import graph reaches
     # `_kernels` yet (story 2 wires a real kernel-backed op) — PyInstaller's
-    # static analyser can't see it, so it's named explicitly.
-    (cd sidecar && uv run --group build pyinstaller --name oblique-sidecar --onedir --distpath dist --workpath build --specpath build --hidden-import oblique_kernels --noconfirm main.py)
+    # static analyser can't see it, so it's named explicitly. The script layer (sketchbook story 1)
+    # imports a person's own file in the frozen worker: `oblique_sketch` and `script` are collected whole,
+    # and the standard modules a sketch is likely to reach for are named so they are in the bundle.
+    (cd sidecar && uv run --group build pyinstaller --name oblique-sidecar --onedir --distpath dist --workpath build --specpath build --hidden-import oblique_kernels --collect-submodules oblique_sketch --collect-submodules script --hidden-import math --hidden-import random --hidden-import itertools --hidden-import functools --hidden-import dataclasses --hidden-import colorsys --hidden-import collections --hidden-import time --noconfirm main.py)
     pnpm tauri build
     # tauri-bundler's ad-hoc signing doesn't reseal correctly once
     # bundle.resources adds a nested executable + dylib tree (sidecar-dist/)
@@ -309,7 +311,7 @@ build:
 [group('build')]
 build:
     Remove-Item -Recurse -Force sidecar/dist, sidecar/build -ErrorAction SilentlyContinue
-    cd sidecar; uv run --group build pyinstaller --name oblique-sidecar --onedir --distpath dist --workpath build --specpath build --hidden-import oblique_kernels --exclude-module onnxruntime --noconfirm main.py; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    cd sidecar; uv run --group build pyinstaller --name oblique-sidecar --onedir --distpath dist --workpath build --specpath build --hidden-import oblique_kernels --collect-submodules oblique_sketch --collect-submodules script --hidden-import math --hidden-import random --hidden-import itertools --hidden-import functools --hidden-import dataclasses --hidden-import colorsys --hidden-import collections --hidden-import time --exclude-module onnxruntime --noconfirm main.py; if ($LASTEXITCODE) { exit $LASTEXITCODE }
     pnpm tauri build --bundles nsis
 
 # Friends build (Epic 14): zipped .app + README + LICENSE + THIRD-PARTY-NOTICES.txt. Unsigned — see epic doc.

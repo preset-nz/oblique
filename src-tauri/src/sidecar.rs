@@ -106,6 +106,9 @@ fn supervise(app: AppHandle) {
         // The cook loop builds its `Cooker` on this sidecar, and cooks what is stale (it has
         // nothing to cook until the webview subscribes).
         app.state::<crate::cook::CookState>().cook.sidecar_up();
+        // the script layers are described over this sidecar
+        app.state::<crate::script_watch::ScriptState>()
+            .refresh_soon();
 
         // Blocks until the child exits (killed externally, crashed, or quit).
         let exit_status = child.wait();

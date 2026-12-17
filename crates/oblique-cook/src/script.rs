@@ -1,0 +1,415 @@
+//! A script layer's side of the wire (sketchbook story 1): the `script.describe` and `script.run`
+//! requests, the geometry frame decoded into `preset_geometry`'s types, and the sentence a
+//! failure reads as. The sidecar's relay and worker are `sidecar/script/`; the frame's format is
+//! `sidecar/script/wire.py`.
+
+use preset_geometry::{Cap, Geometry, Join, LineSet, PointSet, StrokeStyle};
+use serde_json::{json, Map, Value as Json};
+
+use crate::CookError;
+
+/// The default time a run is given, and a describe.
+pub const RUN_TIMEOUT_S: f64 = 30.0;
+pub const DESCRIBE_TIMEOUT_S: f64 = 5.0;
+
+/// `mm` is the document's px at 300 dpi, the same as the paper sizes.
+const PX_PER_MM: f64 = 300.0 / 25.4;
+
+/// `script.describe`.
+pub fn describe_request(file: &str, units: &str) -> Json {
+    json!({"op": "script.describe", "file": file, "units": units, "timeout_s": DESCRIBE_TIMEOUT_S})
+}
+
+/// Pixels per page unit, and the page's size in those units, for a document `size` in px.
+/// `unit` is 0 to 1 across the page's width, so circles stay round.
+pub fn page_in(units: &str, size: [f64; 2]) -> (f64, [f64; 2]) {
+    let per = match units {
+        "px" => 1.0,
+        "unit" => size[0].max(1.0),
+        _ => PX_PER_MM,
+    };
+    (per, [size[0] / per, size[1] / per])
+}
+
+/// The stored `params` list as `{name: value}`: each record's one set field, colours as
+/// `#rrggbb`. Later records of one name win.
+pub fn flatten_params(list: &Json) -> Json {
+    let mut out = Map::new();
+    for rec in list.as_array().into_iter().flatten() {
+        let Some(name) = rec.get("name").and_then(Json::as_str) else {
+            continue;
+        };
+        for key in ["number", "flag", "choice"] {
+            if let Some(v) = rec.get(key).filter(|v| !v.is_null()) {
+                out.insert(name.to_string(), v.clone());
+            }
+        }
+        if let Some(c) = rec.get("colour").and_then(Json::as_array) {
+            let byte = |i: usize| {
+                (c.get(i)
+                    .and_then(Json::as_f64)
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0)
+                    * 255.0)
+                    .round() as u8
+            };
+            out.insert(
+                name.to_string(),
+                json!(format!("#{:02x}{:02x}{:02x}", byte(0), byte(1), byte(2))),
+            );
+        }
+    }
+    Json::Object(out)
+}
+
+/// `script.run`. `size` is the document's size in px.
+#[allow(clippy::too_many_arguments)]
+pub fn run_request(
+    layer: &str,
+    file: &str,
+    params: &Json,
+    seed: i64,
+    units: &str,
+    size: [f64; 2],
+) -> Json {
+    let (per, page) = page_in(units, size);
+    json!({
+        "op": "script.run", "layer": layer, "file": file, "params": flatten_params(params),
+        "seed": seed, "units": units, "page": page, "px_per_unit": per, "timeout_s": RUN_TIMEOUT_S,
+    })
+}
+
+/// The failure a `script.run` reply (`ok: false`) carries, as a layer's error.
+pub fn error_of(header: &Json, fallback_file: &str) -> CookError {
+    CookError::Script {
+        file: header
+            .get("file")
+            .and_then(Json::as_str)
+            .unwrap_or(fallback_file)
+            .to_string(),
+        message: header
+            .get("error")
+            .and_then(Json::as_str)
+            .unwrap_or("the script failed")
+            .to_string(),
+        line: header.get("line").and_then(Json::as_u64).map(|l| l as u32),
+        code: header
+            .get("code")
+            .and_then(Json::as_str)
+            .unwrap_or("script")
+            .to_string(),
+    }
+}
+
+fn bad(why: impl Into<String>) -> CookError {
+    CookError::Protocol(format!("the script's geometry frame: {}", why.into()))
+}
+
+/// One column of a set, as its header entry names it.
+struct Column<'a> {
+    dtype: &'a str,
+    bytes: &'a [u8],
+}
+
+fn column<'a>(
+    set: &'a Json,
+    payload: &'a [u8],
+    name: &str,
+) -> Result<Option<Column<'a>>, CookError> {
+    let Some(c) = set.get("columns").and_then(Json::as_array).and_then(|cs| {
+        cs.iter()
+            .find(|c| c.get("name").and_then(Json::as_str) == Some(name))
+    }) else {
+        return Ok(None);
+    };
+    let offset = c
+        .get("offset")
+        .and_then(Json::as_u64)
+        .ok_or_else(|| bad(format!("column {name} has no offset")))? as usize;
+    let len = c
+        .get("bytes")
+        .and_then(Json::as_u64)
+        .ok_or_else(|| bad(format!("column {name} has no length")))? as usize;
+    let bytes = payload
+        .get(
+            offset
+                ..offset
+                    .checked_add(len)
+                    .ok_or_else(|| bad("a column runs past the payload"))?,
+        )
+        .ok_or_else(|| bad(format!("column {name} runs past the payload")))?;
+    Ok(Some(Column {
+        dtype: c.get("dtype").and_then(Json::as_str).unwrap_or(""),
+        bytes,
+    }))
+}
+
+fn f32s(c: &Column<'_>, name: &str) -> Result<Vec<f32>, CookError> {
+    if c.dtype != "f32" || c.bytes.len() % 4 != 0 {
+        return Err(bad(format!("column {name} isn't f32")));
+    }
+    Ok(c.bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
+}
+
+fn u32s(c: &Column<'_>, name: &str) -> Result<Vec<u32>, CookError> {
+    if c.dtype != "u32" || c.bytes.len() % 4 != 0 {
+        return Err(bad(format!("column {name} isn't u32")));
+    }
+    Ok(c.bytes
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
+}
+
+fn i32s(c: &Column<'_>, name: &str) -> Result<Vec<i32>, CookError> {
+    if c.dtype != "i32" || c.bytes.len() % 4 != 0 {
+        return Err(bad(format!("column {name} isn't i32")));
+    }
+    Ok(c.bytes
+        .chunks_exact(4)
+        .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
+}
+
+fn pairs(v: Vec<f32>, name: &str) -> Result<Vec<[f32; 2]>, CookError> {
+    if v.len() % 2 != 0 {
+        return Err(bad(format!("column {name} isn't N x 2")));
+    }
+    Ok(v.chunks_exact(2).map(|p| [p[0], p[1]]).collect())
+}
+
+fn triples(v: Vec<f32>, name: &str) -> Result<Vec<[f32; 3]>, CookError> {
+    if v.len() % 3 != 0 {
+        return Err(bad(format!("column {name} isn't N x 3")));
+    }
+    Ok(v.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect())
+}
+
+fn opt_f32(set: &Json, payload: &[u8], name: &str) -> Result<Option<Vec<f32>>, CookError> {
+    column(set, payload, name)?
+        .map(|c| f32s(&c, name))
+        .transpose()
+}
+
+fn opt_rgb(set: &Json, payload: &[u8]) -> Result<Option<Vec<[f32; 3]>>, CookError> {
+    column(set, payload, "colour")?
+        .map(|c| f32s(&c, "colour").and_then(|v| triples(v, "colour")))
+        .transpose()
+}
+
+fn stroke_style(j: &Json) -> StrokeStyle {
+    StrokeStyle {
+        width: j.get("width").and_then(Json::as_f64).map(|w| w as f32),
+        dash: j.get("dash").and_then(Json::as_array).map(|d| {
+            d.iter()
+                .filter_map(Json::as_f64)
+                .map(|x| x as f32)
+                .collect()
+        }),
+        offset: j.get("offset").and_then(Json::as_f64).unwrap_or(0.0) as f32,
+        cap: match j.get("cap").and_then(Json::as_str) {
+            Some("round") => Cap::Round,
+            Some("square") => Cap::Square,
+            _ => Cap::Butt,
+        },
+        join: match j.get("join").and_then(Json::as_str) {
+            Some("round") => Join::Round,
+            Some("bevel") => Join::Bevel,
+            _ => Join::Miter,
+        },
+    }
+}
+
+/// A `script.run` reply's sets as geometry. A column that is the wrong type or length is a
+/// protocol error: the frame is the sidecar's, so a bad one is a bug, not a script's mistake.
+/// The wire's `starts` has one more entry than there are lines (the end of the last); the
+/// geometry's has one per line.
+pub fn decode_geometry(header: &Json, payload: &[u8]) -> Result<Geometry, CookError> {
+    let mut out = Geometry::default();
+    for set in header
+        .get("sets")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = set
+            .get("name")
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_string();
+        match set.get("kind").and_then(Json::as_str) {
+            Some("points") => {
+                let xy =
+                    column(set, payload, "xy")?.ok_or_else(|| bad("a points set without xy"))?;
+                let xy = pairs(f32s(&xy, "xy")?, "xy")?;
+                let mut p = PointSet::new(xy);
+                if let Some(c) = column(set, payload, "id")? {
+                    p.id = u32s(&c, "id")?;
+                }
+                p.size = opt_f32(set, payload, "size")?;
+                p.angle = opt_f32(set, payload, "angle")?;
+                p.colour = opt_rgb(set, payload)?;
+                p.opacity = opt_f32(set, payload, "opacity")?;
+                p.validate().map_err(|e| bad(format!("{name}: {e}")))?;
+                out.points.push((name, p));
+            }
+            Some("lines") => {
+                let xy =
+                    column(set, payload, "xy")?.ok_or_else(|| bad("a lines set without xy"))?;
+                let mut l = LineSet {
+                    xy: pairs(f32s(&xy, "xy")?, "xy")?,
+                    ..LineSet::default()
+                };
+                if let Some(c) = column(set, payload, "starts")? {
+                    let mut starts = u32s(&c, "starts")?;
+                    starts.pop(); // the end of the last line is the end of `xy`
+                    l.starts = starts;
+                }
+                l.width = opt_f32(set, payload, "width")?;
+                l.colour = opt_rgb(set, payload)?;
+                l.opacity = opt_f32(set, payload, "opacity")?;
+                l.stroke = column(set, payload, "stroke")?
+                    .map(|c| i32s(&c, "stroke"))
+                    .transpose()?;
+                l.strokes = set
+                    .get("strokes")
+                    .and_then(Json::as_array)
+                    .map(|a| a.iter().map(stroke_style).collect())
+                    .unwrap_or_default();
+                l.validate().map_err(|e| bad(format!("{name}: {e}")))?;
+                out.lines.push((name, l));
+            }
+            other => return Err(bad(format!("a set of kind {other:?}"))),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f32_bytes(v: &[f32]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    /// Back-to-back columns, as `wire.py` lays them out: (name, dtype, bytes).
+    fn frame(cols: &[(&str, &str, Vec<u8>)]) -> (Vec<Json>, Vec<u8>) {
+        let mut payload = vec![];
+        let mut entries = vec![];
+        for (name, dtype, bytes) in cols {
+            entries.push(json!({"name": name, "dtype": dtype, "offset": payload.len(), "bytes": bytes.len()}));
+            payload.extend_from_slice(bytes);
+        }
+        (entries, payload)
+    }
+
+    #[test]
+    fn points_decode_with_their_columns_and_ids() {
+        let (columns, payload) = frame(&[
+            ("xy", "f32", f32_bytes(&[1.0, 2.0, 3.0, 4.0])),
+            (
+                "id",
+                "u32",
+                [0u32, 1].iter().flat_map(|x| x.to_le_bytes()).collect(),
+            ),
+            ("size", "f32", f32_bytes(&[0.5, 1.5])),
+            ("opacity", "f32", f32_bytes(&[0.8, 0.8])),
+        ]);
+        let header =
+            json!({"sets": [{"kind": "points", "name": "specks", "count": 2, "columns": columns}]});
+        let g = decode_geometry(&header, &payload).unwrap();
+        let (name, p) = &g.points[0];
+        assert_eq!(name, "specks");
+        assert_eq!(p.xy, [[1.0, 2.0], [3.0, 4.0]]);
+        assert_eq!(p.id, [0, 1]);
+        assert_eq!(p.size.as_deref(), Some(&[0.5, 1.5][..]));
+        assert!(p.angle.is_none() && p.colour.is_none());
+    }
+
+    #[test]
+    fn lines_decode_with_starts_one_per_line_and_their_strokes() {
+        let (columns, payload) = frame(&[
+            (
+                "xy",
+                "f32",
+                f32_bytes(&[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 5.0, 5.0, 6.0, 6.0]),
+            ),
+            (
+                "starts",
+                "u32",
+                [0u32, 3, 5].iter().flat_map(|x| x.to_le_bytes()).collect(),
+            ),
+            (
+                "stroke",
+                "i32",
+                [0i32, -1].iter().flat_map(|x| x.to_le_bytes()).collect(),
+            ),
+            ("width", "f32", f32_bytes(&[0.2, 0.4])),
+        ]);
+        let header = json!({"sets": [{"kind": "lines", "name": "trails", "count": 2, "columns": columns,
+            "strokes": [{"width": null, "dash": [1.0, 0.5], "offset": 0.25, "cap": "round", "join": "bevel"}]}]});
+        let g = decode_geometry(&header, &payload).unwrap();
+        let l = &g.lines[0].1;
+        assert_eq!(l.starts, [0, 3]);
+        assert_eq!(l.line(0).len(), 3);
+        assert_eq!(l.line(1).len(), 2);
+        assert_eq!(l.stroke.as_deref(), Some(&[0, -1][..]));
+        let s = &l.strokes[0];
+        assert_eq!(s.width, None);
+        assert_eq!(s.dash.as_deref(), Some(&[1.0, 0.5][..]));
+        assert_eq!((s.offset, s.cap, s.join), (0.25, Cap::Round, Join::Bevel));
+    }
+
+    #[test]
+    fn a_short_or_mistyped_column_is_a_protocol_error_naming_it() {
+        let (columns, payload) = frame(&[("xy", "u32", vec![0; 8])]);
+        let header = json!({"sets": [{"kind": "points", "name": "p", "columns": columns}]});
+        assert!(decode_geometry(&header, &payload)
+            .unwrap_err()
+            .to_string()
+            .contains("xy"));
+        let header = json!({"sets": [{"kind": "points", "name": "p",
+            "columns": [{"name": "xy", "dtype": "f32", "offset": 0, "bytes": 64}]}]});
+        assert!(decode_geometry(&header, &[0; 8]).is_err());
+    }
+
+    #[test]
+    fn a_failure_reads_as_file_line_and_message() {
+        let e = error_of(
+            &json!({"ok": false, "code": "script", "error": "NameError: name 'cnt' is not defined",
+                    "file": "/doc/scripts/sketch.py", "line": 12}),
+            "x.py",
+        );
+        assert_eq!(
+            e.to_string(),
+            "sketch.py, line 12: NameError: name 'cnt' is not defined"
+        );
+        let e = error_of(
+            &json!({"code": "timeout", "error": "the script ran longer than 30 s"}),
+            "scripts/sketch.py",
+        );
+        assert_eq!(e.to_string(), "sketch.py: the script ran longer than 30 s");
+    }
+
+    #[test]
+    fn params_flatten_to_names_and_colours_to_hex() {
+        let list = json!([{"name": "count", "number": 500.0}, {"name": "trails", "flag": false},
+            {"name": "ink", "colour": [1.0, 0.0, 0.5, 1.0]}, {"name": "kind", "choice": "a"}]);
+        assert_eq!(
+            flatten_params(&list),
+            json!({"count": 500.0, "trails": false, "ink": "#ff0080", "kind": "a"})
+        );
+    }
+
+    #[test]
+    fn units_say_how_many_px_a_page_unit_is() {
+        let (per, page) = page_in("unit", [2000.0, 1000.0]);
+        assert_eq!((per, page), (2000.0, [1.0, 0.5]));
+        assert_eq!(page_in("px", [10.0, 20.0]), (1.0, [10.0, 20.0]));
+        assert!((page_in("mm", [2480.0, 3508.0]).0 - 11.811).abs() < 1e-3);
+    }
+}

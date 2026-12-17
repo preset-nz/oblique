@@ -24,6 +24,8 @@
 //! - `jpeg-corrupt`: an infection that only grows as Progress rises, with its damage or its map on a layer of its own (Epic 28, jpeg-corrupt, jpeg-corrupt-show).
 //! - `solid-colour`: Layer > Add > Solid Colour, a layer whose source is an op and not a file (Epic 30,
 //!   solid-colour).
+//! - `script-layer`: a script layer, the starter swirl on an A4 page (sketchbook story 1,
+//!   script-layer).
 
 use std::fs::File;
 use std::io::BufWriter;
@@ -1214,4 +1216,64 @@ fn the_depth_picture_is_near_white_and_the_cut_out_is_cut_out() {
     assert_eq!(&cut[..4], &[0, 0, 0, 0]);
     let inside = ((SIZE.1 as f32 * 0.7) as u32 * SIZE.0 + (SIZE.0 as f32 * 0.25) as u32) * 4;
     assert_eq!(cut[inside as usize + 3], 255);
+}
+
+// ---- script layer ----
+
+const SCRIPT_LAYER_NOTES: &str = "\
+Script layer window check (sketchbook story 1, script-layer). `just fixtures script-layer` writes this file again.
+
+0. Open a fresh copy (`just window-check script-layer`). An A4 page (2480 x 3508) with one layer, Swirl: a script layer reading script-layer.assets/swirl.py, the starter swirl. The layer shows the Run this script? line in Properties, and nothing is drawn: a script from a file you opened has not run on this Mac yet.
+a. Click Run in that line. Black specks and trails blow round the middle of the page. The layer's row has no badge.
+b. Properties: Specks, Steps per speck, Eddy size, Wind, Spin, Reach, Speck size, Trails, Dashed trails, then Seed, Units, Colour and Line width. Drag Wind: the page redraws on release, not on every move. Change Seed: a different swirl. Set Seed back: the first one again, the same specks. Undo takes each change back whole.
+c. Tick off Trails: Dashed trails greys out. Change Colour: the specks and trails change colour with no re-run (the log is unchanged).
+d. Give Swirl a Blur modifier: it blurs the drawing. It is an ordinary layer: Opacity, Blend mode and a mask work.
+e. Open script-layer.assets/swirl.py in any editor and change the 3_000 on count to 6_000, save: within a second the page redraws with more specks and the Specks control reads 6000. Break the file (add a line `oops` inside generate) and save: the layer goes blank, its row shows a red badge and Properties shows the error with the file name and line. Mend it and save: the swirl comes back, the badge goes.
+f. Layer > Add > Script: a new layer, Sketch, appears with the same starter written to scripts/sketch.py beside the saved file; it is already trusted and draws at once. Layer > Add > Script from File… picks any .py file.
+g. Duplicate Swirl, change the copy's Seed: both keep their own values and both point at the same file. Save, close and reopen: all as left, and the script asks nothing again (it ran on this Mac).
+h. File > Export PNG, then `oblique render` the saved file: the two agree.";
+
+fn script_layer_project() -> String {
+    let mut d = Document::<Oblique>::new_in(
+        Arc::new(Catalogue(vec![])),
+        MemoryStore::default(),
+        IdSource::sequential(),
+    )
+    .unwrap();
+    d.run("document.set_size", &json!({"size": [2480.0, 3508.0]}))
+        .unwrap();
+    d.run("document.set_note", &json!({"note": SCRIPT_LAYER_NOTES}))
+        .unwrap();
+    d.run(
+        "document.set_background",
+        &json!({"background": {"type": "color", "color": "#ffffff"}}),
+    )
+    .unwrap();
+    let node = json!({
+        "id": "swirl", "type": "pixel", "label": "Swirl", "state": "active", "output": "image",
+        "visible": true, "blendMode": "normal", "opacity": 1.0, "modifiers": [],
+        "sourcePath": "", "sourceSize": [2480.0, 3508.0],
+        "generator": {"id": "swirl-script", "kind": "script",
+                      "file": "script-layer.assets/swirl.py"},
+    });
+    d.run("layer.add", &json!({ "node": node })).unwrap();
+    d.tree().serialise()
+}
+
+/// The starter, as the sidecar holds it: the one file the app writes for Layer > Add > Script.
+const STARTER: &str = include_str!("../../../sidecar/script/starter.py");
+
+#[test]
+fn script_layer_fixture() {
+    check_or_write("script-layer", &script_layer_project());
+    let swirl = fixtures_dir().join("script-layer.assets/swirl.py");
+    if wanted("script-layer") {
+        std::fs::create_dir_all(swirl.parent().unwrap()).unwrap();
+        std::fs::write(&swirl, STARTER).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(&swirl).unwrap_or_default(),
+        STARTER,
+        "tests/window/fixtures/script-layer.assets/swirl.py is stale: write it with `just fixtures script-layer`"
+    );
 }

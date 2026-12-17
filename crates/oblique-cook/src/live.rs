@@ -73,11 +73,32 @@ pub enum Out {
     /// A layer's picture can't be read (`missing`), or can again: the "no raster" the loop
     /// otherwise says nothing of. Sent when it changes, so a compositor can draw the placeholder.
     SourceMissing { id: String, missing: bool },
+    /// What a script layer's last run said (sketchbook story 1): its log and warnings after a
+    /// run, or the failure that blanked the layer. Sent when a run finishes, not for a cook that
+    /// only redrew.
+    Script { layer: String, status: ScriptStatus },
     /// The page's background picture, decoded at its own size, when it changes: `None` once the
     /// background is a colour (or the picture can't be read). Sent after every reset for an image
     /// background, so a compositor that dropped the old document's has the new one's
     /// ([`Layers::set_background`] in `oblique-render`).
     Background(Option<Arc<Rgba8>>),
+}
+
+/// How a script layer's last run ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScriptStatus {
+    /// It ran: what it said (`[level, text]`) and how many of those were warnings.
+    Ran {
+        log: Vec<(String, String)>,
+        warnings: u32,
+    },
+    /// It didn't. `code` is `script`, `timeout` or `untrusted`; the layer is blank.
+    Failed {
+        code: String,
+        message: String,
+        file: String,
+        line: Option<u32>,
+    },
 }
 
 /// The answer to [`CookLoop::cook_full`].
@@ -90,9 +111,12 @@ pub struct Full {
 /// Sees every sidecar `cook` request, from the loop's thread: what a test counts.
 pub type TapFn = Arc<dyn Fn(&Tapped<'_>) + Send + Sync>;
 
-/// What a test can set that the app doesn't.
+/// What the loop is started with beyond the document: the script trust check, and the test seams.
 #[derive(Default)]
 pub struct Options {
+    /// Whether a script may run on this machine (`Cooker`'s `Caches::set_trust`). `None` runs
+    /// everything, as `oblique render` does.
+    pub trust: Option<crate::TrustCheck>,
     /// Called after every sidecar `cook` request the loop's cooker sends.
     pub tap: Option<TapFn>,
 }
@@ -123,8 +147,17 @@ impl CookLoop {
         shared: Shared,
         read: impl Fn() -> Option<(Scene, Option<PathBuf>)> + Send + 'static,
         out: impl FnMut(Out) + Send + 'static,
+        trust: Option<crate::TrustCheck>,
     ) -> CookLoop {
-        CookLoop::start_with(shared, read, out, Options::default())
+        CookLoop::start_with(
+            shared,
+            read,
+            out,
+            Options {
+                trust,
+                ..Options::default()
+            },
+        )
     }
 
     /// [`start`](CookLoop::start) with the test seams of [`Options`].
@@ -154,13 +187,18 @@ impl CookLoop {
                     cancel,
                     cooker: None,
                     sidecar_ms: Rc::new(Cell::new(0.0)),
-                    caches: Caches::default(),
+                    caches: {
+                        let mut caches = Caches::default();
+                        caches.set_trust(options.trust);
+                        caches
+                    },
                     schedule: Schedule::new(),
                     subscribed: false,
                     world: None,
                     histograms: HashMap::new(),
                     burst: false,
                     missing: HashSet::new(),
+                    script_said: HashMap::new(),
                     background: None,
                     replies: HashMap::new(),
                     next_reply: 0,
@@ -256,6 +294,8 @@ struct Core {
     burst: bool,
     /// The layers whose picture couldn't be read at their last cook ([`Out::SourceMissing`]).
     missing: HashSet<String>,
+    /// What each script layer's last [`Out::Script`] said, so the same status is sent once.
+    script_said: HashMap<String, ScriptStatus>,
     /// What the background picture was last read from and sent for ([`Out::Background`]); `None`
     /// is a colour background, or nothing sent since a reset.
     background: Option<SourceKey>,
@@ -315,6 +355,15 @@ impl StaleView for View<'_> {
             }
         }
         false
+    }
+}
+
+/// The script failure under a layer's name, if that is what this is.
+fn script_failure(e: &CookError) -> Option<&CookError> {
+    match e {
+        CookError::Script { .. } => Some(e),
+        CookError::Layer { cause, .. } => script_failure(cause),
+        _ => None,
     }
 }
 
@@ -459,6 +508,7 @@ impl Core {
         // the new document's first failure is its own
         self.burst = false;
         self.missing.clear();
+        self.script_said.clear();
         self.background = None;
         self.fail_replies("the document was replaced");
         // the new document cooks from its first tick, with or without a commit to say so
@@ -732,6 +782,22 @@ impl Core {
                     },
                 );
                 self.set_source_missing(epoch, id, false);
+                if let Some(run) = self.caches.script(id) {
+                    let status = ScriptStatus::Ran {
+                        log: run.log.clone(),
+                        warnings: run.warnings,
+                    };
+                    if self.script_said.get(id) != Some(&status) {
+                        self.script_said.insert(id.to_string(), status.clone());
+                        self.emit(
+                            epoch,
+                            Out::Script {
+                                layer: id.to_string(),
+                                status,
+                            },
+                        );
+                    }
+                }
                 if !entries.is_empty() {
                     after.push(Out::Histograms(entries));
                 }
@@ -745,11 +811,78 @@ impl Core {
                 });
             }
             Err(e) => {
+                if let Some(CookError::Script {
+                    file,
+                    message,
+                    line,
+                    code,
+                }) = script_failure(&e)
+                {
+                    // a newer run took this one's place: the newer one reports
+                    if code != "superseded" {
+                        let status = ScriptStatus::Failed {
+                            code: code.clone(),
+                            message: message.clone(),
+                            file: file.clone(),
+                            line: *line,
+                        };
+                        self.blank_script_layer(epoch, id, level, status);
+                    }
+                    return;
+                }
                 if is_source(&e) && !e.is_cancelled() {
                     self.set_source_missing(epoch, id, true);
                 }
                 self.fail(epoch, e);
             }
+        }
+    }
+
+    /// A script layer that failed: a transparent bitmap under the key the cook was run from, so
+    /// the layer isn't tried again until the file, a param, the seed or the trust changes, sent
+    /// as the layer and as the failure. Neither goes to the toast.
+    fn blank_script_layer(&mut self, epoch: u64, id: &str, level: Level, status: ScriptStatus) {
+        let (Some(world), Some(cooker)) = (self.world.clone(), self.cooker.as_ref()) else {
+            return;
+        };
+        let Some(layer) = world.scene.layer(id) else {
+            return;
+        };
+        let key = self.caches.key_for(
+            &world.scene,
+            layer,
+            level,
+            world.project.as_deref(),
+            &cooker.catalogue(),
+        );
+        let (width, height) = key.size;
+        let placed = Arc::new(Placed {
+            bitmap: Rgba8 {
+                width,
+                height,
+                data: vec![0; width as usize * height as usize * 4],
+            },
+            rect: None,
+        });
+        self.caches.put(id, level, key, Arc::clone(&placed));
+        self.emit(
+            epoch,
+            Out::Layer {
+                id: id.to_string(),
+                level,
+                placed,
+            },
+        );
+        // the same failure at the next level is not news
+        if self.script_said.get(id) != Some(&status) {
+            self.script_said.insert(id.to_string(), status.clone());
+            self.emit(
+                epoch,
+                Out::Script {
+                    layer: id.to_string(),
+                    status,
+                },
+            );
         }
     }
 
@@ -788,8 +921,7 @@ impl Core {
                 }
             }
         };
-        self.caches
-            .put(id, Level::Baked, key, Arc::clone(&placed));
+        self.caches.put(id, Level::Baked, key, Arc::clone(&placed));
         self.emit(
             epoch,
             Out::Layer {
@@ -820,7 +952,12 @@ impl Core {
                 .as_mut()
                 .ok_or_else(|| "the sidecar isn't running".to_string())?;
             let (placed, key) = cooker
-                .cook_full(&mut self.caches, &world.scene, layer, world.project.as_deref())
+                .cook_full(
+                    &mut self.caches,
+                    &world.scene,
+                    layer,
+                    world.project.as_deref(),
+                )
                 .map_err(|e| e.to_string())?;
             self.last_full = Some((id.to_string(), key, Arc::clone(&placed)));
             Ok(Full {

@@ -25,7 +25,7 @@ use oblique_raster::{raster_rect_for, MaskSpace, RectNode};
 use serde_json::{json, Map, Value as Json};
 
 use crate::cook::{resolve_source_path, target_size};
-use crate::scene::{Driver, Kind, Layer, Mask, Modifier, Scene};
+use crate::scene::{Driver, Generator, Kind, Layer, Mask, Modifier, Scene, ScriptSource};
 
 /// Everything a layer's bitmap at a level is made from. Two equal keys give the same bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -51,6 +51,20 @@ pub enum SourceKey {
     Pending { path: String, version: u64 },
     /// The generator is step 0.
     Generator,
+    /// A script is a source, like a picture: its page is drawn in Rust, and the steps are only the
+    /// modifiers. `stamp` is the file's length and modified time and `imports` the sibling files
+    /// from the last describe; `colour` and `line_width` are canonical JSON.
+    Script {
+        path: PathBuf,
+        stamp: (u64, i128),
+        imports: Vec<(PathBuf, (u64, i128))>,
+        params: String,
+        seed: i64,
+        units: String,
+        colour: String,
+        line_width: String,
+        trusted: bool,
+    },
     /// Paths, fill rule, document size.
     Vector { json: String },
     /// A text layer's fields and the document size.
@@ -74,8 +88,10 @@ pub(crate) struct Step<'a> {
 /// step: transparent page in, drawn page out.
 pub(crate) fn stack_of(layer: &Layer) -> Vec<Step<'_>> {
     let mut out = vec![];
+    // a script isn't a step: its page is the source, and the steps are only the modifiers
     if let Kind::Pixel {
-        generator: Some(g), ..
+        generator: Some(Generator::Op(g)),
+        ..
     } = &layer.kind
     {
         out.push(Step {
@@ -160,6 +176,31 @@ pub fn picture_key(stored: &str, project: Option<&Path>) -> SourceKey {
     }
 }
 
+/// A script layer's source key: the file's path and stamp, and the values a run depends on. A file
+/// that can't be resolved or read is its stored string with a zero stamp, as a picture's is. The
+/// sibling `imports` and `trusted` are filled in by the cache (`Caches::key_for`), which holds the
+/// last describe and the trust check.
+pub fn script_key(s: &ScriptSource, project: Option<&Path>) -> SourceKey {
+    let (path, stamp) = match resolve_source_path(&s.file, project) {
+        Ok(path) => {
+            let stamp = stamp_of(&path);
+            (path, stamp)
+        }
+        Err(_) => (PathBuf::from(&s.file), (0, 0)),
+    };
+    SourceKey::Script {
+        path,
+        stamp,
+        imports: vec![],
+        params: s.params.to_string(),
+        seed: s.seed,
+        units: s.units.clone(),
+        colour: json!(s.colour).to_string(),
+        line_width: json!(s.line_width).to_string(),
+        trusted: true,
+    }
+}
+
 /// `sourceKeyFor`: the identity of a layer's source pixels, before any modifier. The document
 /// size is in a vector's or text's key because its raster rect starts from the page
 /// (layer-overflow.md). A pixel layer's rect doesn't, and a generator layer's page follows the
@@ -167,6 +208,10 @@ pub fn picture_key(stored: &str, project: Option<&Path>) -> SourceKey {
 pub fn source_key(scene: &Scene, layer: &Layer, project: Option<&Path>) -> SourceKey {
     let document = scene.document_size;
     match &layer.kind {
+        Kind::Pixel {
+            generator: Some(Generator::Script(s)),
+            ..
+        } => script_key(s, project),
         Kind::Pixel {
             generator: Some(_), ..
         } => SourceKey::Generator,
@@ -407,7 +452,11 @@ impl Cx<'_> {
         json!({
             "source": debug(&source_key(self.scene, driver, self.project)),
             "sourceSize": source_size,
-            "generator": generator.as_ref().map_or(Json::Null, |g| modifier_json(g, true)),
+            "generator": match generator {
+                Some(Generator::Op(g)) => modifier_json(g, true),
+                // a script's own source key (above) carries it; nothing more is in the driver's key
+                _ => Json::Null,
+            },
             "transform2d": driver.transform.and_then(|t| serde_json::to_value(t).ok()),
             "locked": driver.locked,
             "modifiers": driver.modifiers.iter().map(|m| modifier_json(m, m.enabled)).collect::<Vec<_>>(),
@@ -891,7 +940,7 @@ mod tests {
         g.kind = Kind::Pixel {
             source: String::new(),
             source_size: [800.0, 400.0],
-            generator: Some(blur("gen", 1.0)),
+            generator: Some(Generator::Op(blur("gen", 1.0))),
         };
         let s = scene(vec![g]);
         let k = key_of(&s, "g", Level::Draft, &no_generations, &ops());
@@ -1082,7 +1131,7 @@ mod tests {
         generator.kind = Kind::Pixel {
             source: String::new(),
             source_size: [800.0, 400.0],
-            generator: Some(blur("gen", 1.0)),
+            generator: Some(Generator::Op(blur("gen", 1.0))),
         };
         let layers = |generator_page: [f64; 2]| {
             let mut g = generator.clone();

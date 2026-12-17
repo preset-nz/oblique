@@ -10,7 +10,12 @@ import {
   type SliderFieldDef,
 } from '@preset.nz/facets';
 import { useSceneStore } from '@/scene/store';
-import { isGeneratorNode } from '@/scene/types';
+import {
+  isGeneratorNode,
+  isScriptNode,
+  type ScriptGenerator,
+  type ScriptParam,
+} from '@/scene/types';
 import type { OpDescriptor, OpParamSpec } from '@/sidecar/opsCache';
 
 /**
@@ -338,4 +343,154 @@ export function registerModifierScopes(ops: OpDescriptor[]): void {
     registerScope(modifierScopeKey(descriptor.name), buildModifierScope(descriptor));
     registerScope(generatorScopeKey(descriptor.name), buildGeneratorScope(descriptor));
   }
+}
+
+/** Registry key for one script layer's scope: its declared params, then the node's own values. */
+export function scriptScopeKey(layerId: string): string {
+  return `script:${layerId}`;
+}
+
+const HEX = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
+
+/** `#rrggbb` to the stored colour `[r, g, b, a]` in 0..1, keeping `alpha`. */
+export function hexToColour(hex: string, alpha = 1): [number, number, number, number] {
+  const m = HEX.exec(hex);
+  if (!m) return [0, 0, 0, alpha];
+  return [
+    Number.parseInt(m[1], 16) / 255,
+    Number.parseInt(m[2], 16) / 255,
+    Number.parseInt(m[3], 16) / 255,
+    alpha,
+  ];
+}
+
+/** The stored colour as `#rrggbb` (the alpha stays in the store). */
+export function colourToHex(colour: readonly number[]): string {
+  const part = (v: number | undefined) =>
+    Math.round(Math.min(1, Math.max(0, v ?? 0)) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${part(colour[0])}${part(colour[1])}${part(colour[2])}`;
+}
+
+/** The value one stored param holds, in the form the field takes. */
+function storedValue(spec: OpParamSpec, stored: ScriptParam | undefined): unknown {
+  if (!stored) return spec.default;
+  switch (spec.type) {
+    case 'bool':
+      return stored.flag ?? spec.default;
+    case 'enum':
+      return stored.choice ?? spec.default;
+    case 'color':
+      return stored.colour ? colourToHex(stored.colour) : spec.default;
+    default:
+      return stored.number ?? spec.default;
+  }
+}
+
+/** A field's value as the stored param of that name. */
+function storedParam(spec: OpParamSpec, value: unknown): ScriptParam {
+  switch (spec.type) {
+    case 'bool':
+      return { name: spec.name, flag: Boolean(value) };
+    case 'enum':
+      return { name: spec.name, choice: String(value) };
+    case 'color':
+      return { name: spec.name, colour: hexToColour(String(value)) };
+    default:
+      return { name: spec.name, number: Number(value) };
+  }
+}
+
+/** The node's own values, as fields: they follow the declared params in the panel. */
+const SCRIPT_NODE_ROWS: FieldDef[] = [
+  { id: 'node.seed', path: 'node.seed', label: 'Seed', kind: 'number', min: 0, step: 1 },
+  {
+    id: 'node.units',
+    path: 'node.units',
+    label: 'Units',
+    kind: 'select',
+    options: [
+      { value: 'mm', label: 'mm' },
+      { value: 'px', label: 'px' },
+      { value: 'unit', label: 'Page width' },
+    ],
+  },
+  { id: 'node.colour', path: 'node.colour', label: 'Colour', kind: 'color' },
+  {
+    id: 'node.lineWidth',
+    path: 'node.lineWidth',
+    label: 'Line width',
+    kind: 'number',
+    min: 0,
+    step: 0.1,
+  },
+];
+
+/**
+ * The scope for one script layer (sketchbook story 1): the declared params, built by the same
+ * `paramToField` as an op's (the schema is the file's, from `script.describe`, never written in
+ * TypeScript), then Seed, Units, Colour and Line width. A write of a param stores the whole
+ * `params` list, so a drag is one undo step.
+ */
+export function buildScriptScope(
+  specs: readonly OpParamSpec[],
+): Scope<ModifierSelection, Record<string, unknown>> {
+  const params = [...specs];
+  const schema: PropertySchema = {
+    version: 1,
+    groups: [
+      { id: 'params', rows: params.map((spec) => paramToField(spec, params)) },
+      { id: 'node', rows: SCRIPT_NODE_ROWS },
+    ],
+  };
+  const generator = (selection: ModifierSelection) => {
+    const node = useSceneStore.getState().scene.nodes.find((n) => n.id === selection.nodeId);
+    return node && isScriptNode(node) && node.generator.id === selection.modId
+      ? node.generator
+      : undefined;
+  };
+  return {
+    schema,
+    read: (selection) => {
+      const g = generator(selection);
+      const values: Record<string, unknown> = {};
+      for (const spec of params) {
+        values[spec.name] = storedValue(
+          spec,
+          g?.params.find((p) => p.name === spec.name),
+        );
+      }
+      values['node.seed'] = g?.seed ?? 0;
+      values['node.units'] = g?.units ?? 'mm';
+      values['node.colour'] = colourToHex(g?.colour ?? [0, 0, 0, 1]);
+      values['node.lineWidth'] = g?.lineWidth ?? 0.3;
+      return values;
+    },
+    write: (path, value, selection) => {
+      const g = generator(selection);
+      if (!g) return;
+      const set = useSceneStore.getState().setScriptValue;
+      if (path === 'node.seed') return set(selection.nodeId, 'seed', Math.round(Number(value)));
+      if (path === 'node.units')
+        return set(selection.nodeId, 'units', value as ScriptGenerator['units']);
+      if (path === 'node.colour') {
+        return set(selection.nodeId, 'colour', hexToColour(String(value), g.colour[3]));
+      }
+      if (path === 'node.lineWidth') return set(selection.nodeId, 'lineWidth', Number(value));
+      const spec = params.find((p) => p.name === path);
+      if (!spec) return;
+      const next = storedParam(spec, value);
+      const rest = g.params.filter((p) => p.name !== path);
+      // keep the order the file declares them in
+      const order = params.map((p) => p.name);
+      const list = [...rest, next].sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+      set(selection.nodeId, 'params', list);
+    },
+  };
+}
+
+/** Registers a script layer's scope from what `script.describe` reported, so the panel finds it. */
+export function registerScriptScope(layerId: string, specs: readonly OpParamSpec[]): void {
+  registerScope(scriptScopeKey(layerId), buildScriptScope(specs));
 }

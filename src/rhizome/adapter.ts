@@ -23,11 +23,13 @@ import type {
   MaskRef,
   Modifier,
   ModifierDriver,
+  OpGenerator,
   PixelGenerator,
   PixelMaskRef,
   Scene,
   SceneBackground,
   SceneNode,
+  ScriptGenerator,
   Transform2D,
   VectorMaskRef,
 } from '@/scene/types';
@@ -184,7 +186,19 @@ function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefin
   const id = r.refs?.generator?.node;
   const g = id ? rows.get(id) : undefined;
   if (!g) return undefined;
-  const params: PixelGenerator['params'] = {};
+  if (g.type === 'script') {
+    return {
+      kind: 'script',
+      id: g.name,
+      file: g.refs?.file?.file ?? '',
+      params: (val(g, 'params') ?? []) as ScriptGenerator['params'],
+      seed: val(g, 'seed') as number,
+      units: val(g, 'units') as ScriptGenerator['units'],
+      colour: val(g, 'colour') as ScriptGenerator['colour'],
+      lineWidth: val(g, 'lineWidth') as number,
+    };
+  }
+  const params: OpGenerator['params'] = {};
   for (const k of g.set ?? [])
     if (k.startsWith(PARAM_PREFIX)) params[k.slice(PARAM_PREFIX.length)] = val(g, k) as never;
   return { id: g.name, op: g.type.replace(/^op\./, ''), params };
@@ -340,6 +354,23 @@ export function layerRows(node: SceneNode, scene: Scene): Row[] {
 
 /** A generator's row: a child of its layer, in no order, as `add_generator` writes it. */
 function generatorRow(g: PixelGenerator, layer: Row): Row {
+  if (g.kind === 'script') {
+    const script: Row = {
+      id: rowId.modifier(layer.name, g.id),
+      path: `${layer.path}/${g.id}`,
+      name: g.id,
+      type: 'script',
+      role: 'node',
+      parent: layer.id,
+      refs: { file: { file: g.file } },
+    };
+    valued(script, 'params', g.params);
+    valued(script, 'seed', g.seed);
+    valued(script, 'units', g.units);
+    valued(script, 'colour', g.colour);
+    valued(script, 'lineWidth', g.lineWidth);
+    return script;
+  }
   const row: Row = {
     id: rowId.modifier(layer.name, g.id),
     path: `${layer.path}/${g.id}`,

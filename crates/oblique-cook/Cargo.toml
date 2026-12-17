@@ -19,6 +19,10 @@ rhizome-core = "0.2.0"
 rhizome-pom = "0.2.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# A script layer's page is drawn in Rust from the geometry the script returned; the file's content
+# hash is its trust key and part of its run key.
+preset-geometry = "0.1"
+sha2 = "0.10"
 
 [dev-dependencies]
 # The end-to-end parity test composites the cooked layers with the render crate's wgpu compositor.
@@ -26,4 +30,3 @@ oblique-render = { path = "../oblique-render" }
 # The parity dumps and renders are PNG files; the generated document is built through the object
 # model; the sidecar's payloads are held by their SHA-256. Nothing ships.
 png = "0.17"
-sha2 = "0.10"
