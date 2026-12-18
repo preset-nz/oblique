@@ -177,6 +177,69 @@ class Lines:
             out.attrs["stroke"] = np.concatenate(cols)
         return out
 
+    def _locate(self, line, t):
+        """Where fraction `t` of the way along each line in `line` (an index array) lands: xy."""
+        if np.any(np.diff(self.starts) < 1):
+            raise ScriptError("a line with no vertices has no points on it.")
+        xy, st = self.xy, self.starts
+        seg = np.zeros(len(xy))
+        seg[1:] = np.hypot(*np.diff(xy, axis=0).T)
+        seg[st[:-1]] = 0.0  # a step between two lines isn't length
+        cum = np.cumsum(seg)
+        a, b = st[:-1][line], st[1:][line] - 1
+        base = cum[a]
+        s = base + np.clip(t, 0.0, 1.0) * (cum[b] - base)
+        j = np.clip(np.searchsorted(cum, s, side="right") - 1, a, np.maximum(b - 1, a))
+        j2 = np.minimum(j + 1, b)
+        run = cum[j2] - cum[j]
+        f = np.divide(s - cum[j], run, out=np.zeros_like(s), where=run > 0)
+        return xy[j] + f[:, None] * (xy[j2] - xy[j])
+
+    def _points_on(self, line, t):
+        p = Points(self._locate(line, t))
+        p["line"] = line
+        p["t"] = t
+        for k, v in self.attrs.items():
+            if k != "stroke":
+                p[k] = v[line]
+        return p
+
+    def at(self, t):
+        """One point per line, at fraction `t` of its length (a number, or one per line).
+        Columns `line` and `t`, and the line's own."""
+        t = np.broadcast_to(np.asarray(t, dtype=float), (len(self),)).copy()
+        return self._points_on(np.arange(len(self)), t)
+
+    def along(self, t):
+        """The same fractions on every line: `k` values of `t` give `k` points per line."""
+        t = np.atleast_1d(np.asarray(t, dtype=float))
+        return self._points_on(
+            np.repeat(np.arange(len(self)), len(t)), np.tile(t, len(self))
+        )
+
+    def scatter(self, n, rng):
+        """`n` points at random along the whole set, spread by length."""
+        n = int(n)
+        if len(self) == 0 or n <= 0:
+            return self._points_on(np.zeros(0, int), np.zeros(0))
+        xy, st = self.xy, self.starts
+        step = np.hypot(*np.diff(xy, axis=0).T) if len(xy) > 1 else np.zeros(0)
+        step = np.concatenate([[0.0], step])
+        step[st[:-1]] = 0.0
+        cum = np.cumsum(step)
+        length = cum[st[1:] - 1] - cum[st[:-1]]
+        total = length.sum()
+        if not total > 0:
+            raise ScriptError("scatter: the lines have no length to put points on.")
+        edge = np.concatenate([[0.0], np.cumsum(length)])
+        s = rng.random(n) * total
+        line = np.clip(np.searchsorted(edge, s, side="right") - 1, 0, len(self) - 1)
+        line = np.where(length[line] > 0, line, np.argmax(length > 0))
+        t = np.clip(
+            (s - edge[line]) / np.where(length[line] > 0, length[line], 1.0), 0, 1
+        )
+        return self._points_on(line, t)
+
     def dashed(self, on, off, *more):
         """The whole set gets one dashed style."""
         attrs = {k: v for k, v in self.attrs.items() if k != "stroke"}
@@ -184,9 +247,9 @@ class Lines:
 
 
 class Geometry:
-    """What `generate` returns: named sets of points and lines, kept in order."""
+    """What `generate` returns: named sets of points, lines and shapes, kept in order."""
 
-    def __init__(self, points=None, lines=None):
+    def __init__(self, points=None, lines=None, shapes=None):
         def named(x, default):
             if x is None:
                 return {}
@@ -194,6 +257,7 @@ class Geometry:
 
         self.points: dict[str, Points] = named(points, "points")
         self.lines: dict[str, Lines] = named(lines, "lines")
+        self.shapes: dict = named(shapes, "shapes")
 
 
 def as_geometry(x) -> Geometry:
@@ -203,8 +267,12 @@ def as_geometry(x) -> Geometry:
         return Geometry(points=x)
     if isinstance(x, Lines):
         return Geometry(lines=x)
+    from .shapes import Shapes
+
+    if isinstance(x, Shapes):
+        return Geometry(shapes=x)
     kind = type(x).__name__
     article = "an" if kind[:1].lower() in "aeiou" else "a"
     raise ScriptError(
-        f"generate returned {article} {kind}; return Points, Lines or Geometry."
+        f"generate returned {article} {kind}; return Points, Lines, Shapes or Geometry."
     )

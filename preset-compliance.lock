@@ -6,7 +6,7 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "2cc6ce12a5c8321f4ab24732e367dd29a79826dd850d0c3c94c97dcf0e779e24"
+sha256 = "37083bdbafa7080dd64764c5f18c7233c601c441dae70e9ecb0233a3a2c33c57"
 
 [[inputs]]
 path = "Cargo.toml"
@@ -18,7 +18,7 @@ sha256 = "41d59e9af561136f7a4038e4f21c189ec6b67e0c3125d8a08bb6cff2aed128ee"
 
 [[inputs]]
 path = "crates/oblique-cook/Cargo.toml"
-sha256 = "d741396413e15867640cecbacaf0a7d5bad801a79d664a48f5ec5e7e19515fe8"
+sha256 = "95b336d7b39b157e257e1b120b14c0521778a4489de65a224e4e645da2669733"
 
 [[inputs]]
 path = "crates/oblique-image/Cargo.toml"
@@ -1586,6 +1586,46 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "i_float"
+version = "5.0.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "i_key_sort"
+version = "0.12.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "i_overlay"
+version = "9.3.0"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "i_shape"
+version = "5.0.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "i_tree"
+version = "0.20.0"
+source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry"
@@ -2779,7 +2819,7 @@ scope = "shipped"
 [[packages]]
 ecosystem = "cargo"
 name = "preset-geometry"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry"
 declared = "MIT"
 scope = "shipped"
