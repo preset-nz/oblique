@@ -94,6 +94,7 @@ import {
   type Scene,
   type SceneBackground,
   type SceneNode,
+  type ScriptValueKey,
   type Transform2D,
   type VectorNode,
 } from '@/scene/types';
@@ -194,6 +195,16 @@ export interface Rhizome {
 }
 
 const RECONCILE_DELAY_MS = 150;
+
+/** A script layer's own values, each set by `values.set` and brought back by its update. */
+const SCRIPT_VALUE_KEYS = [
+  'params',
+  'seed',
+  'units',
+  'colour',
+  'lineWidth',
+  'palette',
+] as const satisfies readonly ScriptValueKey[];
 const REPEAT_TOAST_MS = 2000;
 
 /**
@@ -844,10 +855,10 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
   }
 
   /**
-   * A script layer whose file differs from the store's (`layer.set_script_file`): the path,
-   * through the original so the store follows what Rust holds.
+   * A script layer's file (`layer.set_script_file`), sprites and values (`values.set`) as the
+   * mirror has them, through the originals so the store follows what Rust holds.
    */
-  function applyScriptFileEcho(nodeId: string): void {
+  function applyScriptEcho(nodeId: string): void {
     const node = nodeOf(nodeId);
     const row = mirror.byPath(layerPath(nodeId));
     if (!node || !isScriptNode(node) || !row || localLayers.has(nodeId)) return;
@@ -855,12 +866,14 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     const file =
       isPixelNode(built) && built.generator?.kind === 'script' ? built.generator.file : '';
     if (file !== '' && file !== node.generator.file) original.setScriptFile(nodeId, file);
-    // the sprite set and the palette: as Rust holds them (an Undo of Add Sprite lands here too)
+    // the sprite set and the values: as Rust holds them (an Undo of Add Sprite lands here too)
     const generator = isPixelNode(built) ? built.generator : undefined;
     if (generator?.kind === 'script') {
       original.setScriptSprites(nodeId, generator.sprites);
-      if (firstDifference(node.generator.palette, generator.palette) !== null) {
-        original.setScriptValue(nodeId, 'palette', generator.palette);
+      for (const key of SCRIPT_VALUE_KEYS) {
+        if (firstDifference(node.generator[key], generator[key]) !== null) {
+          original.setScriptValue(nodeId, key, generator[key]);
+        }
       }
     }
   }
@@ -999,11 +1012,11 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
       } else if (!stepped) {
         const owner = r.parent ? mirror.rows.get(r.parent) : undefined;
         if (owner?.parent === layers.id && r.type.startsWith('op.')) modified.add(owner.name);
-        if (owner?.parent === layers.id && r.type === 'script') applyScriptFileEcho(owner.name);
+        if (owner?.parent === layers.id && r.type === 'script') applyScriptEcho(owner.name);
         // a sprite row: its script's parent is the layer
         const grand = owner?.parent ? mirror.rows.get(owner.parent) : undefined;
         if (owner?.type === 'script' && grand?.parent === layers.id && r.type === 'sprite') {
-          applyScriptFileEcho(grand.name);
+          applyScriptEcho(grand.name);
         }
       }
     }
