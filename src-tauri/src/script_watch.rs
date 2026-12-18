@@ -25,7 +25,7 @@ use oblique_cook::keys::stamp_of;
 use oblique_cook::live::ScriptStatus;
 use oblique_cook::resolve_source_path;
 use oblique_cook::scene::{read_scene_lenient, Generator, Kind};
-use oblique_cook::script::describe_request;
+use oblique_cook::script::{describe_request, describe_trust};
 use oblique_cook::shared::Shared;
 use oblique_cook::sidecar::SidecarLink;
 use serde_json::{json, Value};
@@ -101,6 +101,10 @@ struct Held {
     running: bool,
     /// The digest of the file as it was at the last describe, so a save can carry its trust.
     digest: Option<String>,
+    /// Whether the last describe was of a trusted file, so imported in full. An untrusted one was
+    /// read from the source alone (no sibling `imports`, params with non-literal arguments left
+    /// out), and is done again once the file is trusted.
+    trusted: bool,
 }
 
 struct Inner {
@@ -300,7 +304,7 @@ impl ScriptState {
         let mut any = false;
         for l in layers {
             let stamp = l.path.as_ref().ok().map(|p| stamp_of(p));
-            let (due, was_saved) = {
+            let (mut due, was_saved) = {
                 let held = self.inner.held.lock().unwrap_or_else(|e| e.into_inner());
                 match (held.get(&l.layer), &l.path) {
                     (Some(h), Ok(p)) => {
@@ -314,6 +318,21 @@ impl ScriptState {
                 }
             };
             if !due {
+                // trust was granted (the Run button) since an untrusted describe
+                let described_trusted = self
+                    .inner
+                    .held
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(&l.layer)
+                    .is_none_or(|h| h.trusted);
+                due = trust_granted(described_trusted, || {
+                    l.path
+                        .as_ref()
+                        .is_ok_and(|p| self.describe_trust_of(p).is_some())
+                });
+            }
+            if !due {
                 continue;
             }
             any |= was_saved;
@@ -325,6 +344,7 @@ impl ScriptState {
     fn describe(&self, l: &ScriptLayer, stamp: Option<(u64, i128)>) {
         let digest = self.carry_trust(l);
         let mut retry = false;
+        let mut trusted = false;
         let reply = match &l.path {
             Err(why) => json!({"ok": false, "error": {"code": MISSING, "message": why}}),
             // a file that isn't there (or a folder) is the layer's source missing, as an image's is
@@ -336,7 +356,10 @@ impl ScriptState {
                     return;
                 };
                 let mut link: Shared = sidecar.shared.clone();
-                let request = describe_request(&path.display().to_string(), &l.units);
+                let sha = self.describe_trust_of(path);
+                trusted = sha.is_some();
+                let request =
+                    describe_request(&path.display().to_string(), &l.units, sha.as_deref());
                 match link.request(request, &[], Duration::from_secs(35), None) {
                     Ok((header, _)) => header,
                     Err(e) => {
@@ -361,8 +384,17 @@ impl ScriptState {
             h.imports = imports;
             h.retry = retry;
             h.digest = digest;
+            h.trusted = trusted;
         }
         self.emit(&l.layer);
+    }
+
+    /// The digest to describe `path` under: `Some` when its contents are on the trusted list. An
+    /// unreadable file, or no list, is untrusted: the worker then never imports it.
+    fn describe_trust_of(&self, path: &Path) -> Option<String> {
+        let bytes = std::fs::read(path).ok()?;
+        let list = self.inner.app.try_state::<Arc<Trusted>>()?;
+        describe_trust(Some(&list.check()), &bytes)
     }
 
     /// An edit saved while Oblique watches a trusted script stays trusted: the new contents are
@@ -380,8 +412,7 @@ impl ScriptState {
                 .filter(|h| h.file.as_ref().is_some_and(|(p, _)| p == path))
                 .and_then(|h| h.digest.clone())
         };
-        if let (Some(before), Some(trusted)) =
-            (before, self.inner.app.try_state::<Arc<Trusted>>())
+        if let (Some(before), Some(trusted)) = (before, self.inner.app.try_state::<Arc<Trusted>>())
         {
             if carries(&before, &now, |d| trusted.contains(d)) {
                 if let Err(e) = trusted.add(&bytes) {
@@ -391,6 +422,12 @@ impl ScriptState {
         }
         Some(now)
     }
+}
+
+/// Whether a layer whose last describe was (`described_trusted`) of a trusted file needs another
+/// now: when it wasn't and the file is trusted since. `now` is asked only then.
+fn trust_granted(described_trusted: bool, now: impl FnOnce() -> bool) -> bool {
+    !described_trusted && now()
 }
 
 /// Whether a save from `before` to `now` passes trust on: the old contents were trusted and the
@@ -526,11 +563,33 @@ mod tests {
     }
 
     #[test]
+    fn granting_trust_asks_for_a_full_describe_once() {
+        assert!(
+            trust_granted(false, || true),
+            "trusted since an untrusted describe"
+        );
+        assert!(
+            !trust_granted(false, || false),
+            "still untrusted: nothing new to read"
+        );
+        assert!(
+            !trust_granted(true, || panic!("a full describe is already held")),
+            "the list isn't asked again"
+        );
+    }
+
+    #[test]
     fn a_save_carries_trust_only_from_a_trusted_version() {
         let trusted = |d: &str| d == "old";
         assert!(carries("old", "new", trusted));
-        assert!(!carries("other", "new", trusted), "an untrusted version passes nothing on");
-        assert!(!carries("old", "old", trusted), "an unchanged file adds nothing");
+        assert!(
+            !carries("other", "new", trusted),
+            "an untrusted version passes nothing on"
+        );
+        assert!(
+            !carries("old", "old", trusted),
+            "an unchanged file adds nothing"
+        );
     }
 
     #[test]

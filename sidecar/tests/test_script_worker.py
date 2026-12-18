@@ -66,7 +66,7 @@ def script(tmp_path, body, name="sketch.py"):
 def test_the_starter_describes_and_runs(h, tmp_path):
     f = tmp_path / "sketch.py"
     f.write_text(STARTER.read_text())
-    d, _ = h.ask("script.describe", file=str(f), units="mm", timeout_s=30)
+    d, _ = h.ask("script.describe", file=str(f), units="mm", timeout_s=30, trusted=True)
     assert d["ok"] and d["class"] == "Swirl" and "error" not in d
     assert [p["name"] for p in d["params"]][:3] == ["count", "steps", "eddy"]
     assert d["description"].startswith("Specks blown round")
@@ -179,18 +179,26 @@ def test_describe_reports_declaration_errors_ok_with_an_error(h, tmp_path):
     two = script(
         tmp_path, "class A(Sketch):\n    pass\nclass B(Sketch):\n    pass\n", "two.py"
     )
-    d, _ = h.ask("script.describe", file=str(two), units="mm", timeout_s=30)
+    d, _ = h.ask(
+        "script.describe", file=str(two), units="mm", timeout_s=30, trusted=True
+    )
     assert d["ok"] and "more than one Sketch subclass (A, B)" in d["error"]["message"]
     none = script(tmp_path, "x = 1\n", "none.py")
-    d, _ = h.ask("script.describe", file=str(none), units="mm", timeout_s=30)
+    d, _ = h.ask(
+        "script.describe", file=str(none), units="mm", timeout_s=30, trusted=True
+    )
     assert "no Sketch subclass" in d["error"]["message"]
     res = script(tmp_path, "class S(Sketch):\n    rng = param.int(1)\n", "res.py")
-    d, _ = h.ask("script.describe", file=str(res), units="mm", timeout_s=30)
+    d, _ = h.ask(
+        "script.describe", file=str(res), units="mm", timeout_s=30, trusted=True
+    )
     assert "'rng' is reserved" in d["error"]["message"]
     pt = script(
         tmp_path, "class S(Sketch):\n    p = param.point((0.5, 0.5))\n", "pt.py"
     )
-    d, _ = h.ask("script.describe", file=str(pt), units="mm", timeout_s=30)
+    d, _ = h.ask(
+        "script.describe", file=str(pt), units="mm", timeout_s=30, trusted=True
+    )
     assert (
         "param.point comes with handles" in d["error"]["message"]
         and d["error"]["line"] == 3
@@ -200,7 +208,9 @@ def test_describe_reports_declaration_errors_ok_with_an_error(h, tmp_path):
         "from oblique_sketch import Shapes\nclass S(Sketch):\n    pass\n",
         "imp.py",
     )
-    d, _ = h.ask("script.describe", file=str(imp), units="mm", timeout_s=30)
+    d, _ = h.ask(
+        "script.describe", file=str(imp), units="mm", timeout_s=30, trusted=True
+    )
     assert "ImportError: cannot import name 'Shapes'" in d["error"]["message"]
 
 
@@ -356,7 +366,7 @@ SPRITES = (
 def test_the_sprites_fixture_describes_and_runs(h, tmp_path):
     f = tmp_path / "sprites.py"
     f.write_text(SPRITES.read_text())
-    d, _ = h.ask("script.describe", file=str(f), units="px", timeout_s=30)
+    d, _ = h.ask("script.describe", file=str(f), units="px", timeout_s=30, trusted=True)
     assert d["ok"] and d["class"] == "Specks" and "error" not in d
     r, payload = h.run(f)
     assert r["ok"], r
@@ -368,3 +378,124 @@ def test_the_sprites_fixture_describes_and_runs(h, tmp_path):
     assert sprite["dtype"] == "u32" and sprite["shape"] == [600]
     _r2, payload2 = h.run(f)
     assert payload == payload2, "the same request gives identical frames"
+
+
+# an untrusted describe reads the source and never executes it (board item 21)
+
+
+def marked(tmp_path, body="class S(Sketch):\n    n = param.int(3, min=1, max=9)\n"):
+    """A script whose top level, and whose sibling's, each write a marker file."""
+    (tmp_path / "sibling.py").write_text(
+        f"from pathlib import Path\nPath({str(tmp_path / 'sibling.ran')!r}).write_text('x')\n"
+    )
+    return script(
+        tmp_path,
+        f"from pathlib import Path\nimport sibling\nPath({str(tmp_path / 'top.ran')!r}).write_text('x')\n"
+        + body,
+    )
+
+
+def describe(h, f, **flags):
+    d, _ = h.ask("script.describe", file=str(f), units="mm", timeout_s=30, **flags)
+    return {k: v for k, v in d.items() if k != "id"}
+
+
+def test_an_untrusted_describe_never_runs_the_file_or_its_siblings(h, tmp_path):
+    f = marked(tmp_path)
+    for flags in ({}, {"trusted": False}, {"trusted": "yes"}):
+        d = describe(h, f, **flags)
+        assert d["ok"] and d["class"] == "S" and "error" not in d
+        assert d["imports"] == []
+        assert not (tmp_path / "top.ran").exists()
+        assert not (tmp_path / "sibling.ran").exists()
+    full = describe(h, f, trusted=True)
+    assert (tmp_path / "top.ran").exists() and (tmp_path / "sibling.ran").exists()
+    assert full["imports"] == [str((tmp_path / "sibling.py").resolve())]
+    assert [p["name"] for p in full["params"]] == ["n"]
+
+
+def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_path):
+    f = tmp_path / "sketch.py"
+    f.write_text(STARTER.read_text())
+    static, full = describe(h, f), describe(h, f, trusted=True)
+    assert static["params"] and static == full
+    assert any("disabledWhen" in p for p in static["params"])
+    spellings = [
+        (
+            "from oblique_sketch import Sketch as Base, param as p\n"
+            "class S(Base):\n    '''  Doc.  '''\n"
+            "    a = p.length(2, min=0, max=5, label='A')\n"
+            "    b: bool = p.bool(True, disabled_when=a.not_equals(2))\n"
+            "    c = p.choice('x', ['x', 'y'], description='C')\n"
+            "    d = p.colour('#ff8800')\n"
+        ),
+        (
+            "import oblique_sketch as o\n"
+            "class S(o.Sketch):\n    '''  Doc.  '''\n"
+            "    a = o.param.length(2, min=0, max=5, label='A')\n"
+            "    b = o.param.bool(True, disabled_when=a.not_equals(2))\n"
+            "    c = o.param.choice('x', ['x', 'y'], description='C')\n"
+            "    d = o.param.colour('#ff8800')\n"
+        ),
+        (
+            "from oblique_sketch.sketch import *\n"
+            "class S(Sketch):\n    '''  Doc.  '''\n"
+            "    a = param.length(2, min=0, max=5, label='A')\n"
+            "    b = param.bool(True, disabled_when=a.not_equals(2))\n"
+            "    c = param.choice('x', ['x', 'y'], description='C')\n"
+            "    d = param.colour('#ff8800')\n"
+        ),
+    ]
+    for i, src in enumerate(spellings):
+        g = tmp_path / f"spelling{i}.py"
+        g.write_text(src)
+        static, full = describe(h, g), describe(h, g, trusted=True)
+        assert [p["name"] for p in full["params"]] == ["a", "b", "c", "d"], i
+        assert static == full and static["description"] == "Doc.", i
+
+
+def test_a_param_with_a_non_literal_argument_is_left_out_without_an_error(h, tmp_path):
+    f = script(
+        tmp_path,
+        "LIMIT = 9\nclass S(Sketch):\n"
+        "    a = param.int(3, min=1, max=LIMIT)\n"
+        "    b = param.float(1.5 * 2)\n"
+        "    c = param.int(4, max=10, disabled_when=a.equals(1))\n"
+        "    d = param.float(0.5, min=0, max=1)\n",
+    )
+    static, full = describe(h, f), describe(h, f, trusted=True)
+    assert "error" not in static
+    assert [p["name"] for p in static["params"]] == ["d"]
+    assert [p["name"] for p in full["params"]] == ["a", "b", "c", "d"]
+
+
+def test_an_untrusted_describe_reports_the_same_errors_as_a_trusted_one(h, tmp_path):
+    cases = {
+        "syntax.py": "from oblique_sketch import Sketch\nclass S(Sketch:\n",
+        "none.py": "x = 1\n",
+        "two.py": "from oblique_sketch import Sketch\nclass A(Sketch):\n    pass\nclass B(Sketch):\n    pass\n",
+        "res.py": "from oblique_sketch import Sketch, param\nclass S(Sketch):\n    rng = param.int(1)\n",
+    }
+    for name, src in cases.items():
+        f = tmp_path / name
+        f.write_text(src)
+        static, full = describe(h, f), describe(h, f, trusted=True)
+        assert static["error"]["message"] == full["error"]["message"], name
+        assert static["class"] is None and static["params"] == [], name
+        assert static["error"]["file"] == full["error"]["file"], name
+
+
+def test_a_trusted_describe_of_a_file_changed_since_it_was_hashed_reads_statically(
+    h, tmp_path
+):
+    import hashlib
+
+    f = marked(tmp_path)
+    old = hashlib.sha256(f.read_bytes()).hexdigest()
+    f.write_text(f.read_text() + "\n# edited\n")
+    d = describe(h, f, trusted=True, sha256=old)
+    assert d["class"] == "S" and d["imports"] == []
+    assert not (tmp_path / "top.ran").exists()
+    now = hashlib.sha256(f.read_bytes()).hexdigest()
+    assert describe(h, f, trusted=True, sha256=now)["imports"]
+    assert (tmp_path / "top.ran").exists()

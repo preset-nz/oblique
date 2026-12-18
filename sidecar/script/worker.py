@@ -5,6 +5,7 @@ relay (`relay.py`) owns it and kills it on a newer run, a timeout or exit."""
 from __future__ import annotations
 
 import collections
+import hashlib
 import importlib.util
 import itertools
 import os
@@ -14,6 +15,8 @@ import traceback
 
 import numpy as np
 from protocol import read_frame, stdin_buffer, stdout_buffer, write_frame
+
+from . import static_describe
 
 LOG_LINES = 200
 _counter = itertools.count()
@@ -86,18 +89,13 @@ def sketch_class(module):
         and c.__module__ == module.__name__
     ]
     if not found:
-        raise ScriptError(
-            "this file defines no Sketch subclass: add one class that subclasses Sketch."
-        )
+        raise ScriptError(static_describe.NO_SKETCH)
     if len(found) > 1:
-        names = ", ".join(c.__name__ for c in found)
-        raise ScriptError(
-            f"this file defines more than one Sketch subclass ({names}): keep one."
-        )
+        raise ScriptError(static_describe.many_sketches(c.__name__ for c in found))
     cls = found[0]
     for name in cls.declared():
         if name in RESERVED:
-            raise ScriptError(f"{name!r} is reserved by Sketch: rename the param.")
+            raise ScriptError(static_describe.reserved(name))
     return cls
 
 
@@ -122,6 +120,22 @@ def sentence(exc):
     return f"{type(exc).__name__}: {exc}"
 
 
+def may_import(header, file):
+    """Whether a describe may execute the file: only when Rust says the script is trusted (a
+    request without the flag is not) and, when it sent the digest it checked, the file still
+    has it. A file edited since falls back to the static read."""
+    if header.get("trusted") is not True:
+        return False
+    want = header.get("sha256")
+    if want is None:
+        return True
+    try:
+        with open(file, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest() == want
+    except OSError:
+        return False
+
+
 def handle(header, log_lines):
     op = header.get("op")
     file = header["file"]
@@ -129,6 +143,8 @@ def handle(header, log_lines):
     folder = os.path.dirname(os.path.realpath(file))
     out = {"id": header.get("id")}
     try:
+        if op == "script.describe" and not may_import(header, file):
+            return {**out, "ok": True, **static_describe.read(file, units)}, b""
         module, folder, imports = load(file)
         cls = sketch_class(module)
         if op == "script.describe":
