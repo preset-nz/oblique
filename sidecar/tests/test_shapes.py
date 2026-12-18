@@ -146,18 +146,6 @@ def test_lines_at_along_and_scatter():
     assert np.array_equal(s.xy, again.xy)
 
 
-def test_story_three_calls_say_they_arent_in_yet():
-    r = Shapes.rect(0, 0, 1, 1)
-    for call in (
-        lambda: r.split(None),
-        lambda: r.inset(1),
-        lambda: r | r,
-        lambda: r.hatch(1),
-    ):
-        with pytest.raises(ScriptError, match="isn't in yet"):
-            call()
-
-
 def test_geometry_holds_shapes_and_a_bare_shapes_is_accepted():
     r = Shapes.rect(0, 0, 1, 1)
     assert list(Geometry(shapes=r).shapes) == ["shapes"]
@@ -201,3 +189,12 @@ def test_a_shapes_column_of_the_wrong_shape_is_refused_naming_it():
     s["fill"] = [1.0]
     with pytest.raises(ScriptError, match="column 'fill'"):
         wire.encode(Geometry(shapes=s))
+
+
+def test_one_colour_fills_every_shape_whatever_their_number():
+    for n in (0, 3, 5):
+        s = Shapes.circles(np.zeros((n, 2)), 1)
+        s["fill"] = (0.1, 0.2, 0.3)
+        s["stroke_colour"] = np.array([1, 0, 0])
+        assert s["fill"].tolist() == [[0.1, 0.2, 0.3]] * n
+        assert s["stroke_colour"].shape == (n, 3)

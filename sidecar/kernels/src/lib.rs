@@ -21,6 +21,7 @@ use rayon::prelude::*;
 
 mod driven_blur;
 mod hatch;
+mod shapes;
 
 /// The crate version (from `Cargo.toml`), importable from Python so the
 /// availability check can report which kernel build is loaded.
@@ -48,5 +49,6 @@ fn oblique_kernels(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(canary, m)?)?;
     hatch::register(m)?;
     driven_blur::register(m)?;
+    shapes::register(m)?;
     Ok(())
 }

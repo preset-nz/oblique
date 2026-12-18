@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import _cut
 from .errors import ScriptError
 from .vec import Vec
 
@@ -577,6 +578,14 @@ class Lines:
         length = self._lengths(cum)
         keep = (np.diff(self.starts) >= 1) & (a < b)
         return self._stretch(keep, a * length, b * length, cum)
+
+    def clip(self, shapes):
+        """The parts of each line inside `shapes`, with the line's columns. A line that leaves
+        and comes back gives several; one wholly outside is dropped."""
+        xy, starts, src = _cut.clip_lines(self, shapes)
+        return Lines(
+            xy, starts, {k: v[src] for k, v in self.attrs.items()}, self.strokes
+        )
 
     def _pieces(self, who):
         """Every straight piece of every line as `a`, `b` ends, with the line it is on, how far
