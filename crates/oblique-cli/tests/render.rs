@@ -827,3 +827,144 @@ fn lines_cook_headless_sheet_of_links_extend_to_and_falloff() {
         "sand disc"
     );
 }
+
+// ---------------------------------------------------------------- cutting and combining (sketchbook shapes, story 3)
+
+const CUTS: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, Stroke, Geometry, np
+
+
+class Cuts(Sketch):
+    """The page cut again and again into smaller pieces, some lifted, some hatched, one accent."""
+
+    depth    = param.int(6, min=1, max=12, label="Depth")
+    again    = param.float(0.8, min=0, max=1, label="How often a piece is cut again")
+    smallest = param.length(8, min=1, max=100, label="Smallest piece")
+    margin   = param.length(15, min=0, max=60, label="Margin")
+    gap      = param.length(0.8, min=0, max=5, label="Gap")
+    hatched  = param.float(0.15, min=0, max=1, label="Hatched")
+    accent   = param.colour((0.0, 0.68, 0.75), label="Accent")
+
+    def generate(self):
+        rng = self.rng.child("cuts")
+        w, h = self.page.size
+        m = self.margin
+        pieces = Shapes.rect(m, m, w - 2 * m, h - 2 * m)
+
+        for _ in range(self.depth):                         # a loop over levels, not over pieces
+            n = len(pieces)
+            x0, y0, x1, y1 = pieces.bounds().T
+            wide = (x1 - x0) > (y1 - y0)
+            go = (np.minimum(x1 - x0, y1 - y0) > 2 * self.smallest) & (rng.random(n) < self.again)
+
+            side = np.where(wide, 0, 1)                     # wide pieces are cut top to bottom
+            a = pieces.edge_point(side,     rng.uniform(0.3, 0.7, n))
+            b = pieces.edge_point(side + 2, rng.uniform(0.3, 0.7, n))
+            pieces = pieces.split(Lines.segments(a, b)[go])
+
+        pieces = pieces.inset(self.gap / 2)
+        k = len(pieces)
+        grey = rng.uniform(0.72, 0.95, k)
+        pieces["fill"] = np.stack([grey, grey, grey], axis=1)
+        pieces["fill"][rng.integers(k)] = self.accent
+        pieces["lift"] = rng.uniform(0, 2, k)
+        pieces.strokes = [Stroke(width=0.15)]
+        pieces["stroke"] = 0
+        pieces["stroke_colour"] = (0.25, 0.25, 0.25)
+
+        stripes = pieces[rng.random(k) < self.hatched].inset(1).hatch(spacing=1.2, angle=45, width=0.12)
+        return Geometry(shapes=pieces, lines=stripes)
+"#;
+
+const CHORDS: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, Points, Geometry, np
+
+
+class Chords(Sketch):
+    """A rectangle, points on one side, lines from them across, and the pieces they cut."""
+
+    count = param.int(5, min=1, max=40, label="Points")
+    then  = param.choice("cut", ["cut", "connect"], label="Then")
+
+    def generate(self):
+        w, h = self.page.size
+        rect = Shapes.rect(0.1 * w, 0.1 * h, 0.8 * w, 0.8 * h)
+        rng = self.rng.child("chords")
+
+        sides = rect.edges()                                   # 4 lines, with a side column
+        s = rng.integers(0, 4)                                 # a random side
+        a = sides[sides["side"] == s].along(np.sort(rng.random(self.count)))
+        b = sides[sides["side"] == (s + 2) % 4].along(rng.random(self.count))   # the opposite side
+
+        chords = Lines.segments(a, b)                          # a line from each point to its partner
+        if self.then == "connect":
+            rect["fill_opacity"] = 0                            # outline only, or the rect hides the chords
+            rect["stroke"] = 0
+            return Geometry(shapes=rect, lines=chords, points=Points.concat([a, b]))
+
+        pieces = rect.split(chords)                            # crossing chords make more pieces
+        pieces["fill"] = np.repeat(rng.uniform(0.7, 0.95, (len(pieces), 1)), 3, axis=1)
+        return pieces
+"#;
+
+const CUTTING_SHEET: &str = r#"from oblique_sketch import Sketch, Shapes, Lines, Stroke, Geometry, np
+
+
+class Sheet(Sketch):
+    """One cell per call: offset, inset, or, and, minus, and lines clipped to a ring."""
+
+    def generate(self):
+        w, h = self.page.size
+        r = 0.12 * h
+        at = lambda i, j: np.array([(i + 0.5) * w / 3, (j + 0.5) * h / 2])
+        pair = lambda c: (Shapes.circles([c - [0.6 * r, 0]], r), Shapes.circles([c + [0.6 * r, 0]], r))
+        star = lambda c: Shapes.polygon(c + r * np.array([[-1, 0.8], [-0.3, -0.2], [0, -1], [0.3, -0.2], [1, 0.8], [0, 0.4]]))
+        a, b = pair(at(2, 0))
+        c, d = pair(at(0, 1))
+        e, f = pair(at(1, 1))
+        ring = Shapes.rings([at(2, 1)], 0.6 * r, 1.4 * r)
+        parts = [star(at(0, 0)).offset(0.15 * r), star(at(1, 0)).inset(0.15 * r), a | b, c & d, e - f, ring]
+        s = Shapes.concat(parts)
+        s["fill"] = (0.85, 0.85, 0.85)
+        s["stroke"] = 0
+        s.strokes = [Stroke(width=1.0)]
+        y = np.linspace(-1.5 * r, 1.5 * r, 13)
+        x, cy = at(2, 1)
+        rows = Lines.segments(np.stack([np.full(13, x - 2 * r), cy + y], 1), np.stack([np.full(13, x + 2 * r), cy + y], 1))
+        return Geometry(shapes=s, lines=rows.clip(ring))
+"#;
+
+#[test]
+fn cutting_cooks_headless_cuts_chords_and_one_of_each_call() {
+    if handoff::renderer().is_none() {
+        return;
+    }
+    let count = |buf: &[u8], f: &dyn Fn(&[u8]) -> bool| buf.chunks(4).filter(|p| f(p)).count();
+    let grey = |p: &[u8]| p[0] == p[1] && p[1] == p[2] && (170..250).contains(&p[0]);
+
+    let cuts = render_script("cutting-cuts", [200.0, 200.0], CUTS);
+    // the pieces fill most of the 170 square inside the margin, one of them in the accent
+    assert!(count(&cuts, &grey) > 15_000, "grey pieces");
+    assert!(
+        count(&cuts, &|p| p[0] < 60 && p[1] > 140 && p[2] > 150) > 30,
+        "accent piece"
+    );
+    let again = render_script("cutting-cuts-again", [200.0, 200.0], CUTS);
+    assert!(cuts == again, "the same pieces on every run");
+
+    // the pieces of a cut rectangle cover it: 320 by 240
+    let chords = render_script("cutting-chords", [400.0, 300.0], CHORDS);
+    assert!(count(&chords, &grey) > 70_000, "pieces of the rectangle");
+    let mut greys: Vec<u8> = chords.chunks(4).filter(|p| grey(p)).map(|p| p[0]).collect();
+    greys.sort_unstable();
+    greys.dedup();
+    assert!(greys.len() >= 6, "five chords make at least six pieces");
+
+    let sheet = render_script("cutting-sheet", [600.0, 400.0], CUTTING_SHEET);
+    for i in 0..6 {
+        let (x0, y0) = (i % 3 * 200, i / 3 * 200);
+        let cell: Vec<u8> = (y0..y0 + 200)
+            .flat_map(|y| &sheet[(y * 600 + x0) * 4..(y * 600 + x0 + 200) * 4])
+            .copied()
+            .collect();
+        assert!(count(&cell, &grey) > 300, "cell {i}");
+    }
+}

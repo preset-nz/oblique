@@ -57,11 +57,11 @@ sha256 = "861b09277e72a70ffb75e03db1ecbbe8281f493f071eedcef00b0f3ebdf3f64f"
 [[inputs]]
 path = "sidecar/kernels/Cargo.lock"
 ecosystem = "cargo"
-sha256 = "eb4000d02c74f6f6ceffc9832f25392aac37d618cd18c8e012f0b30102b2c4ce"
+sha256 = "96d0059b43f88dbff699c7af71b2ea138fd37d680064758a9d920c3a64e5b40d"
 
 [[inputs]]
 path = "sidecar/kernels/Cargo.toml"
-sha256 = "825778938ff8b644a4744ba15efadf6a1d4227ff54688aaab6e614b578484e02"
+sha256 = "a66baa81a373a154ecb2d1d1adb65e01487aae54eee3d08c94bcc44de8ec7e94"
 
 [[inputs]]
 path = "sidecar/uv.lock"

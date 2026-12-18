@@ -16,6 +16,8 @@ numpy = "0.30.0"
 rayon = "1.12.0"
 # The shared hatch kernel (packages/modifiers).
 preset-modifiers = "0.1.1"
+# Cutting and combining shapes for sketch scripts (packages/geometry).
+preset-geometry = "0.3"
 
 # Byte-identity with the NumPy reference (architecture decision 11a) depends
 # on plain IEEE float32 arithmetic — no fast-math, no FMA contraction.

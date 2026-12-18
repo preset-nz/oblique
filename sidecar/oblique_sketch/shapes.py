@@ -1,12 +1,13 @@
-"""Shapes: closed paths with columns, as the shapes API doc describes them (story 1: makers,
-measures, sides). Curves are flattened when they are made, so every contour is a polygon; which
-vertices are real corners is remembered here (not on the wire) so `sides` and `edges` can tell a
-circle's one side from a hexagon's six."""
+"""Shapes: closed paths with columns, as the shapes API doc describes them: makers, measures,
+sides, and cutting and combining (in Rust, through `_cut`). Curves are flattened when they are
+made, so every contour is a polygon; which vertices are real corners is remembered here (not on
+the wire) so `sides` and `edges` can tell a circle's one side from a hexagon's six."""
 
 from __future__ import annotations
 
 import numpy as np
 
+from . import _cut
 from .data import Lines, Points, Stroke, as_xy, closest_on_segments
 from .errors import ScriptError
 
@@ -41,13 +42,15 @@ def _segments(r_px, sweep=360.0):
     )
 
 
-def _later(what):
-    def refuse(self, *a, **kw):
-        raise ScriptError(
-            f"Shapes.{what} isn't in yet; cutting and combining come later."
-        )
-
-    return refuse
+def _turns(xy, contours):
+    """How far the outline turns at each vertex, in radians, 0 to pi."""
+    at = np.arange(len(xy))
+    full = np.diff(contours) > 0
+    first, last = contours[:-1][full], contours[1:][full] - 1
+    before, after = at - 1, at + 1
+    before[first], after[last] = last, first
+    u, v = xy - xy[before], xy[after] - xy
+    return np.abs(np.arctan2(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0], (u * v).sum(1)))
 
 
 def _ragged(starts, sel):
@@ -111,6 +114,8 @@ class Shapes:
         v = np.asarray(v)
         if v.ndim == 0:
             v = np.full(len(self), v)
+        elif k in ("fill", "stroke_colour") and v.shape == (3,):
+            v = np.tile(v, (len(self), 1))  # one colour for every shape
         if len(v) != len(self):
             raise ScriptError(
                 f"column {k!r} has {len(v)} values for {len(self)} shapes."
@@ -457,16 +462,108 @@ class Shapes:
         d = closest_on_segments(q, a, b)[2]
         return np.where(self.contains(q) >= 0, -d, d) + 0.0  # + 0.0 turns -0.0 into 0.0
 
-    # story 3
-    split = _later("split")
-    inset = _later("inset")
-    offset = _later("offset")
-    union = _later("union")
-    clip = _later("clip")
-    hatch = _later("hatch")
-    __or__ = _later("|")
-    __and__ = _later("&")
-    __sub__ = _later("-")
+    # ------------------------------------------------------------------ cutting and combining
+    def _pieces(self, raw, corner):
+        """The set a kernel's answer makes, each piece with all the columns of its source row."""
+        xy, contours, starts, src = raw
+        attrs = {k: v[src] for k, v in self.attrs.items()}
+        return Shapes(xy, contours, starts, corner, attrs, self.strokes)
+
+    def _cut_corners(self, xy, *others):
+        """Which vertices of a cut or combined set are corners: all but those a flattened curve
+        already had. Where a cut meets a curve is a new vertex, so a corner."""
+        sets = (self, *others)
+        rounds = np.concatenate([s.xy[~s.corner] for s in sets])
+        if len(rounds) == 0:
+            return np.ones(len(xy), bool)
+        # float32 vertices come back, so "the same" is a few of its steps
+        reach = max(np.abs(s.xy).max(initial=1.0) for s in sets)
+        return ~_cut.near_any(xy, rounds, 1e-6 * reach)
+
+    def _offset_corners(self, raw):
+        """Which vertices of an offset set are corners. Its edges stay parallel to the old ones,
+        so a flattened curve never turns more at a vertex than it did: a corner is a vertex that
+        turns more than any curve vertex of the shape it came from. A shape with no corners (a
+        circle) still has none."""
+        xy, contours, starts, src = raw
+        if self.corner.all() or len(xy) == 0:
+            return np.ones(len(xy), bool)
+        n = len(self)
+        of = np.repeat(np.arange(n), np.diff(self.contours[self.starts]))
+        most = np.full(n, -1.0)  # no curve: everything is a corner
+        curve = ~self.corner
+        np.maximum.at(most, of[curve], _turns(self.xy, self.contours)[curve])
+        most[np.bincount(of[self.corner], minlength=n) == 0] = np.inf
+        row = np.repeat(src, np.diff(contours[starts]))
+        # the slack is for float32 vertices on short edges
+        return _turns(xy, contours) > most[row] * 1.25 + 0.01
+
+    def split(self, cuts):
+        """Cuts the shapes along `cuts` (`Lines`). A cut with a `shape` column cuts only that
+        row; one without cuts every shape it crosses. A cut that stops short inside a shape runs
+        straight on to its outline. Each piece has its shape's columns, `parent` (the `id` it was
+        cut from) and `depth` (one more than its parent's). A shape no cut crosses comes
+        through unchanged."""
+        raw, cut = _cut.split(self, cuts)
+        out = self._pieces(raw, self._cut_corners(raw[0]))
+        src = raw[3]
+        n = len(self)
+        parent = self.attrs.get("parent", np.full(n, -1))
+        depth = self.attrs.get("depth", np.zeros(n, int))
+        out.attrs["parent"] = np.where(cut, self.attrs["id"][src], parent[src])
+        out.attrs["depth"] = depth[src] + cut
+        return out
+
+    def _offset(self, d, who):
+        raw = _cut.offset(self, d, who)
+        return self._pieces(raw, self._offset_corners(raw))
+
+    def inset(self, d):
+        """Every outline moved in by `d`. A shape that shrinks to nothing is dropped, and one
+        that comes apart gives several."""
+        return self._offset(-_cut.number(d, "inset", "the distance"), "inset")
+
+    def offset(self, d):
+        """Every outline moved out by `d`, with sharp corners; holes shrink."""
+        return self._offset(d, "offset")
+
+    def union(self):
+        """Melts the overlapping (or touching) shapes together, each with the columns of the
+        first shape that went into it."""
+        raw = _cut.union(self)
+        return self._pieces(raw, self._cut_corners(raw[0]))
+
+    def clip(self, shapes):
+        """Each shape cut to what lies inside all of `shapes`, with its columns."""
+        raw = _cut.intersection(self, shapes, "clip")
+        return self._pieces(raw, self._cut_corners(raw[0], shapes))
+
+    def __or__(self, other):
+        """Both sets melted together; the columns both have are kept."""
+        if not isinstance(other, Shapes):
+            return NotImplemented
+        return Shapes.concat([self, other]).union()
+
+    def __and__(self, other):
+        """`a & b`: each shape of `a`, cut to inside all of `b`."""
+        return self.clip(other) if isinstance(other, Shapes) else NotImplemented
+
+    def __sub__(self, other):
+        """`a - b`: each shape of `a`, cut to outside all of `b`."""
+        if not isinstance(other, Shapes):
+            return NotImplemented
+        raw = _cut.difference(self, other, "-")
+        return self._pieces(raw, self._cut_corners(raw[0], other))
+
+    def hatch(self, spacing, angle=0, width=None):
+        """`Lines` `spacing` apart filling each shape, with `shape` (its row) and its columns.
+        They are measured from the page's corner, so neighbours at one angle line up. `width`
+        sets the lines' width."""
+        xy, starts, src = _cut.hatch(self, spacing, angle)
+        out = Lines(xy, starts, {"shape": src, **self._carried(src)})
+        if width is not None:
+            out["width"] = _cut.number(width, "hatch", "width")
+        return out
 
 
 def _join(offsets):
