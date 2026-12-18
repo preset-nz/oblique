@@ -3,7 +3,7 @@
 //! failure reads as. The sidecar's relay and worker are `sidecar/script/`; the frame's format is
 //! `sidecar/script/wire.py`.
 
-use preset_geometry::{Cap, Geometry, Join, LineSet, PointSet, StrokeStyle};
+use preset_geometry::{Cap, Geometry, Join, LineSet, PointSet, ShapeSet, StrokeStyle};
 use serde_json::{json, Map, Value as Json};
 
 use crate::CookError;
@@ -212,10 +212,21 @@ fn opt_f32(set: &Json, payload: &[u8], name: &str) -> Result<Option<Vec<f32>>, C
         .transpose()
 }
 
-fn opt_rgb(set: &Json, payload: &[u8]) -> Result<Option<Vec<[f32; 3]>>, CookError> {
-    column(set, payload, "colour")?
-        .map(|c| f32s(&c, "colour").and_then(|v| triples(v, "colour")))
+fn named_rgb(set: &Json, payload: &[u8], name: &str) -> Result<Option<Vec<[f32; 3]>>, CookError> {
+    column(set, payload, name)?
+        .map(|c| f32s(&c, name).and_then(|v| triples(v, name)))
         .transpose()
+}
+
+fn opt_rgb(set: &Json, payload: &[u8]) -> Result<Option<Vec<[f32; 3]>>, CookError> {
+    named_rgb(set, payload, "colour")
+}
+
+fn strokes_of(set: &Json) -> Vec<StrokeStyle> {
+    set.get("strokes")
+        .and_then(Json::as_array)
+        .map(|a| a.iter().map(stroke_style).collect())
+        .unwrap_or_default()
 }
 
 fn stroke_style(j: &Json) -> StrokeStyle {
@@ -296,11 +307,7 @@ pub fn decode_geometry(header: &Json, payload: &[u8]) -> Result<Geometry, CookEr
                 l.stroke = column(set, payload, "stroke")?
                     .map(|c| i32s(&c, "stroke"))
                     .transpose()?;
-                l.strokes = set
-                    .get("strokes")
-                    .and_then(Json::as_array)
-                    .map(|a| a.iter().map(stroke_style).collect())
-                    .unwrap_or_default();
+                l.strokes = strokes_of(set);
                 // Lines start on stroke 0 (script API, Strokes): a set that never names a
                 // `stroke` column is drawn with its first style, so `.strokes` alone takes.
                 if l.stroke.is_none() && !l.strokes.is_empty() {
@@ -308,6 +315,32 @@ pub fn decode_geometry(header: &Json, payload: &[u8]) -> Result<Geometry, CookEr
                 }
                 l.validate().map_err(|e| bad(format!("{name}: {e}")))?;
                 out.lines.push((name, l));
+            }
+            Some("shapes") => {
+                let xy =
+                    column(set, payload, "xy")?.ok_or_else(|| bad("a shapes set without xy"))?;
+                let mut sh = ShapeSet {
+                    xy: pairs(f32s(&xy, "xy")?, "xy")?,
+                    ..ShapeSet::default()
+                };
+                // Unlike a line set's, these keep their end entry: `contours` ends on the vertex
+                // count and `starts` on the contour count.
+                if let Some(c) = column(set, payload, "contours")? {
+                    sh.contours = u32s(&c, "contours")?;
+                }
+                if let Some(c) = column(set, payload, "starts")? {
+                    sh.starts = u32s(&c, "starts")?;
+                }
+                sh.fill = named_rgb(set, payload, "fill")?;
+                sh.fill_opacity = opt_f32(set, payload, "fill_opacity")?;
+                sh.stroke = column(set, payload, "stroke")?
+                    .map(|c| i32s(&c, "stroke"))
+                    .transpose()?;
+                sh.stroke_colour = named_rgb(set, payload, "stroke_colour")?;
+                sh.opacity = opt_f32(set, payload, "opacity")?;
+                sh.strokes = strokes_of(set);
+                sh.validate().map_err(|e| bad(format!("{name}: {e}")))?;
+                out.shapes.push((name, sh));
             }
             other => return Err(bad(format!("a set of kind {other:?}"))),
         }
@@ -355,6 +388,53 @@ mod tests {
             "not clamped here"
         );
         assert_eq!(p.sprite.as_deref(), Some(&[3, 5][..]));
+    }
+
+    #[test]
+    fn a_shapes_set_decodes_with_its_contours_and_columns() {
+        let u32_bytes = |v: &[u32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
+        // Shape 0 is a square, shape 1 a square with a hole.
+        let square = |x: f32, s: f32| [x, 0.0, x + s, 0.0, x + s, s, x, s];
+        let xy: Vec<f32> = [square(0.0, 4.0), square(10.0, 8.0), square(12.0, 2.0)].concat();
+        let (columns, payload) = frame(&[
+            ("xy", "f32", f32_bytes(&xy)),
+            ("contours", "u32", u32_bytes(&[0, 4, 8, 12])),
+            ("starts", "u32", u32_bytes(&[0, 1, 3])),
+            ("fill", "f32", f32_bytes(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0])),
+            (
+                "stroke",
+                "i32",
+                [0i32, -1].iter().flat_map(|x| x.to_le_bytes()).collect(),
+            ),
+            ("opacity", "f32", f32_bytes(&[0.5, 1.0])),
+        ]);
+        let header = json!({"sets": [{"kind": "shapes", "name": "s", "count": 2, "columns": columns,
+            "strokes": [{"width": 0.5, "dash": [1.0, 2.0], "cap": "round"}]}]});
+        let g = decode_geometry(&header, &payload).unwrap();
+        let sh = &g.shapes[0].1;
+        assert_eq!((sh.len(), sh.xy.len()), (2, 12));
+        assert_eq!(sh.contours_of(1).count(), 2, "the second shape has a hole");
+        assert_eq!(sh.fill.as_deref().map(<[_]>::len), Some(2));
+        assert_eq!(sh.stroke.as_deref(), Some(&[0, -1][..]));
+        assert_eq!(sh.opacity.as_deref(), Some(&[0.5, 1.0][..]));
+        assert_eq!(sh.strokes[0].width, Some(0.5));
+    }
+
+    #[test]
+    fn a_shapes_set_with_a_column_of_the_wrong_length_or_bad_starts_is_refused() {
+        let u32_bytes = |v: &[u32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
+        let tri = f32_bytes(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+        for (starts, opacity) in [(vec![0u32, 1], vec![0.5f32, 1.0]), (vec![0, 2], vec![0.5])] {
+            let (columns, payload) = frame(&[
+                ("xy", "f32", tri.clone()),
+                ("contours", "u32", u32_bytes(&[0, 3])),
+                ("starts", "u32", u32_bytes(&starts)),
+                ("opacity", "f32", f32_bytes(&opacity)),
+            ]);
+            let header =
+                json!({"sets": [{"kind": "shapes", "name": "s", "count": 1, "columns": columns}]});
+            assert!(decode_geometry(&header, &payload).is_err());
+        }
     }
 
     #[test]

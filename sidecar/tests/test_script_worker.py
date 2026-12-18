@@ -205,13 +205,13 @@ def test_describe_reports_declaration_errors_ok_with_an_error(h, tmp_path):
     )
     imp = script(
         tmp_path,
-        "from oblique_sketch import Shapes\nclass S(Sketch):\n    pass\n",
+        "from oblique_sketch import Field\nclass S(Sketch):\n    pass\n",
         "imp.py",
     )
     d, _ = h.ask(
         "script.describe", file=str(imp), units="mm", timeout_s=30, trusted=True
     )
-    assert "ImportError: cannot import name 'Shapes'" in d["error"]["message"]
+    assert "ImportError: cannot import name 'Field'" in d["error"]["message"]
 
 
 def test_a_script_that_never_ends_is_killed_at_the_timeout(h, tmp_path):

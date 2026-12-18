@@ -3422,8 +3422,6 @@ dependencies = [
 [[package]]
 name = "preset-geometry"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da55d86d74b230a98fba705c9632a35a263b415d62728596670e2ad2af604a9c"
 dependencies = [
  "rayon",
  "tiny-skia",

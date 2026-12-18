@@ -122,7 +122,8 @@ def test_dashed_gives_the_set_one_dashed_style():
 
 def test_generate_returning_something_else_is_a_sentence():
     with pytest.raises(
-        ScriptError, match="generate returned a dict; return Points, Lines or Geometry."
+        ScriptError,
+        match="generate returned a dict; return Points, Lines, Shapes or Geometry.",
     ):
         as_geometry({})
     g = as_geometry(Points([[0, 0]]))

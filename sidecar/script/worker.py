@@ -166,7 +166,9 @@ def handle(header, log_lines):
         random.seed(seed)
         np.random.seed(seed % 2**32)
         w, h = header["page"]
-        sketch = cls(Page(w, h, units), seed, header.get("params", {}))
+        sketch = cls(
+            Page(w, h, units, header.get("px_per_unit")), seed, header.get("params", {})
+        )
         geometry = as_geometry(sketch.generate())
         sets, payload = wire.encode(geometry)
         log = [*log_lines, *sketch.log.lines][-LOG_LINES:]

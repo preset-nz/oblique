@@ -6,11 +6,11 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "2cc6ce12a5c8321f4ab24732e367dd29a79826dd850d0c3c94c97dcf0e779e24"
+sha256 = "048c422e0e7d5302edd1010d4a7b816bdd14e1f3afcb7babf37e385e14f5ec08"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "5e97f0c7d78d10abf23f4ce9b9916d1b5a4dc6638b3bb1dfc48194ac0551b771"
+sha256 = "1fa43f5c6205b78a81ddcb3424fd7dc5598a7b55c8c808b7615274ab6a500956"
 
 [[inputs]]
 path = "crates/oblique-cli/Cargo.toml"
@@ -2780,7 +2780,7 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "preset-geometry"
 version = "0.2.0"
-source = "registry"
+source = "path"
 declared = "MIT"
 scope = "shipped"
 
