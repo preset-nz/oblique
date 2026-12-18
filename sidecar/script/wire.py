@@ -72,9 +72,37 @@ def _stroke(s) -> dict:
 
 
 def encode(geometry) -> tuple[list[dict], bytes]:
-    """Lines first, then points is the draw order; each kind keeps the order it was added in."""
+    """Shapes, then lines, then points is the draw order; each kind keeps the order it was added in."""
     sets: list[dict] = []
     packer_all = b""
+    for name, sh in geometry.shapes.items():
+        who = f"shapes {name!r}"
+        n = len(sh)
+        pk = _Packer()
+        pk.add("xy", "f32", sh.xy, (len(sh.xy), 2), who)
+        pk.add("contours", "u32", sh.contours, (len(sh.contours),), who)
+        pk.add("starts", "u32", sh.starts, (n + 1,), who)
+        for col in ("fill_opacity", "opacity"):
+            if col in sh.attrs:
+                _check(who, col, sh.attrs[col], n)
+                pk.add(col, "f32", sh.attrs[col], (n,), who)
+        for col in ("fill", "stroke_colour"):
+            if col in sh.attrs:
+                _check(who, col, sh.attrs[col], n, 3)
+                pk.add(col, "f32", sh.attrs[col], (n, 3), who)
+        _check(who, "stroke", sh.attrs["stroke"], n)
+        pk.add("stroke", "i32", sh.attrs["stroke"], (n,), who)
+        sets.append(
+            {
+                "kind": "shapes",
+                "name": name,
+                "count": n,
+                "columns": pk.columns,
+                "strokes": [_stroke(s) for s in sh.strokes],
+                "_at": len(packer_all),
+            }
+        )
+        packer_all += b"".join(pk.chunks)
     for name, p in geometry.points.items():
         who = f"points {name!r}"
         n = len(p)

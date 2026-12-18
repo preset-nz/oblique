@@ -6,6 +6,7 @@ import zlib
 
 import numpy as np
 
+from . import shapes
 from .errors import ScriptError
 
 RESERVED = ("rng", "page", "log", "cell", "generate", "setup", "step", "draw")
@@ -49,9 +50,13 @@ class Log:
 
 
 class Page:
-    def __init__(self, w, h, units="mm"):
+    def __init__(self, w, h, units="mm", px_per_unit=None):
         self.size = np.array([w, h], dtype=float)
         self.units = units
+        # What curves are flattened against. Unknown: the 300 dpi the cook uses for mm, else 1.
+        self.px_per_unit = float(
+            px_per_unit if px_per_unit else (300 / 25.4 if units == "mm" else 1.0)
+        )
 
     @property
     def bounds(self):
@@ -239,6 +244,7 @@ class Sketch:
 
     def __init__(self, page, seed=0, values=None):
         self.page = page
+        shapes.set_px_per_unit(page.px_per_unit)
         self.rng = Rng(seed)
         self.log = Log()
         values = values or {}

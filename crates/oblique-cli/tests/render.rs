@@ -570,6 +570,10 @@ fn just_render_passes_each_argument_as_given_from_another_folder() {
 
 /// A document of one script layer, "Swirl", reading `scripts/sketch.py` beside it.
 fn script_document(dir: &Path) -> PathBuf {
+    script_document_sized(dir, [200.0, 100.0])
+}
+
+fn script_document_sized(dir: &Path, size: [f64; 2]) -> PathBuf {
     use std::sync::Arc;
     let mut d = rhizome_pom::Document::<oblique_model::Oblique>::new_in(
         Arc::new(oblique_model::Catalogue(vec![])),
@@ -577,12 +581,12 @@ fn script_document(dir: &Path) -> PathBuf {
         rhizome_core::IdSource::sequential(),
     )
     .unwrap();
-    d.run("document.set_size", &json!({"size": [200.0, 100.0]}))
+    d.run("document.set_size", &json!({ "size": size }))
         .unwrap();
     let node = json!({
         "id": "swirl", "type": "pixel", "label": "Swirl", "state": "active", "output": "image",
         "visible": true, "blendMode": "normal", "opacity": 1.0, "modifiers": [],
-        "sourcePath": "", "sourceSize": [200.0, 100.0],
+        "sourcePath": "", "sourceSize": size,
         "generator": {"id": "scr", "kind": "script", "file": "scripts/sketch.py"},
     });
     d.run("layer.add", &json!({"node": node})).unwrap();
@@ -643,4 +647,128 @@ fn a_script_layer_renders_without_asking_and_a_broken_one_exits_1_naming_layer_f
         &["\"Swirl\": sketch.py, line 4: NameError: name 'cnt' is not defined"],
     );
     assert!(!r.stderr.contains("panicked"));
+}
+
+// ---------------------------------------------------------------- script shapes (sketchbook shapes, story 1)
+
+const ARCS: &str = r#"from oblique_sketch import Sketch, param, Shapes, Stroke, Geometry, np
+
+class Arcs(Sketch):
+    count  = param.int(14, min=1, max=100, label="Arcs")
+    tint_a = param.colour((0.85, 0.35, 0.55), label="First tint")
+    tint_b = param.colour((0.25, 0.55, 0.75), label="Second tint")
+
+    def generate(self):
+        rng = self.rng.child("arcs")
+        w, h = self.page.size
+        n = self.count
+        at = rng.uniform((0.2 * w, 0.2 * h), (0.8 * w, 0.8 * h), (n, 2))
+        r = rng.uniform(10, 60, n)
+        bands = Shapes.rings(at, r, r + rng.uniform(2, 12, n),
+                             start=rng.choice([0, 90, 180, 270], n), sweep=180)
+        bands["fill"] = np.where(rng.random((n, 1)) < 0.5, self.tint_a, self.tint_b)
+        bands["opacity"] = 0.6
+        dots = Shapes.circles(at, r * 1.3).outline()
+        dots.strokes = [Stroke(width=0.5, dash=(0, 1.5), cap="round")]
+        return Geometry(shapes=bands, lines=dots)
+"#;
+
+const CHORDS_CONNECT: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, Points, Geometry, np
+
+class Chords(Sketch):
+    count = param.int(5, min=1, max=40, label="Points")
+
+    def generate(self):
+        w, h = self.page.size
+        rect = Shapes.rect(0.1 * w, 0.1 * h, 0.8 * w, 0.8 * h)
+        rng = self.rng.child("chords")
+        sides = rect.edges()
+        s = rng.integers(0, 4)
+        a = sides[sides["side"] == s].along(np.sort(rng.random(self.count)))
+        b = sides[sides["side"] == (s + 2) % 4].along(rng.random(self.count))
+        chords = Lines.segments(a, b)
+        rect["fill_opacity"] = 0
+        rect["stroke"] = 0
+        return Geometry(shapes=rect, lines=chords, points=Points.concat([a, b]))
+"#;
+
+const SHEET: &str = r#"from oblique_sketch import Sketch, Shapes, Stroke, Geometry, np
+
+class Sheet(Sketch):
+    def generate(self):
+        w, h = self.page.size
+        cx, cy = w * np.array([1, 3, 5]) / 6, h * np.array([1, 3]) / 4
+        c = lambda i, j: [[cx[i], cy[j]]]
+        r = 0.13 * w
+        parts = [
+            Shapes.rect(cx[0] - r, cy[0] - 0.8 * r, 2 * r, 1.6 * r),
+            Shapes.circles(c(1, 0), r),
+            Shapes.regular(c(2, 0), r, 6),
+            Shapes.wedges(c(0, 1), r, 30, 270),
+            Shapes.rings(c(1, 1), 0.5 * r, r),
+            Shapes.polygon(np.array([cx[2], cy[1]]) + r * np.array([[-1, 0.8], [-0.3, -0.2], [0, -1], [0.3, -0.2], [1, 0.8], [0, 0.4]])),
+        ]
+        s = Shapes.concat(parts)
+        s["fill"] = np.array([[0.9, 0.4, 0.3], [0.3, 0.6, 0.9], [0.4, 0.8, 0.5], [0.95, 0.75, 0.2], [0.6, 0.4, 0.8], [0.2, 0.7, 0.7]])
+        s["stroke_colour"] = np.zeros((6, 3))
+        s.strokes = [Stroke(width=3), Stroke(width=2, dash=(6, 4)), Stroke(width=3, dash=(0, 7), cap="round"),
+                     Stroke(width=5, join="bevel"), Stroke(width=1)]
+        s["stroke"] = [0, 1, 2, 4, 3, -1]
+        s["fill_opacity"] = [1, 1, 0.5, 1, 0, 1]
+        s["opacity"] = [1, 1, 1, 0.6, 1, 0.8]
+        return s
+"#;
+
+fn render_script(name: &str, size: [f64; 2], script: &str) -> Vec<u8> {
+    let dir = scratch(name);
+    let doc = script_document_sized(&dir, size);
+    write_script(&dir, script);
+    let out = dir.join("out.png");
+    let r = render(&doc, &out, &[]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    // `OBLIQUE_SHAPES_OUT=dir` keeps the renders for a look
+    if let Some(to) = std::env::var_os("OBLIQUE_SHAPES_OUT") {
+        std::fs::create_dir_all(&to).unwrap();
+        std::fs::copy(&out, Path::new(&to).join(format!("{name}.png"))).unwrap();
+    }
+    let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&out).unwrap()));
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    assert_eq!((info.width, info.height), (size[0] as u32, size[1] as u32));
+    buf[..info.buffer_size()].to_vec()
+}
+
+#[test]
+fn shapes_cook_headless_arcs_chords_connect_and_one_of_each_maker() {
+    if handoff::renderer().is_none() {
+        return;
+    }
+    let count = |buf: &[u8], f: &dyn Fn(&[u8]) -> bool| buf.chunks(4).filter(|p| f(p)).count();
+    let arcs = render_script("shapes-arcs", [400.0, 300.0], ARCS);
+    assert!(
+        count(&arcs, &|p| p[0] as i32 > p[2] as i32 + 40) > 300,
+        "pink bands"
+    );
+    assert!(
+        count(&arcs, &|p| p[2] as i32 > p[0] as i32 + 40) > 300,
+        "blue bands"
+    );
+    let chords = render_script("shapes-chords", [400.0, 300.0], CHORDS_CONNECT);
+    assert!(
+        count(&chords, &|p| p[0] < 128 && p[3] > 0) > 500,
+        "outline and chords"
+    );
+    let sheet = render_script("shapes-sheet", [450.0, 300.0], SHEET);
+    for (name, f) in [
+        (
+            "red rect",
+            &(|p: &[u8]| p[0] > 200 && p[1] < 120 && p[2] < 100) as &dyn Fn(&[u8]) -> bool,
+        ),
+        ("blue circle", &|p| p[2] > 200 && p[0] < 100),
+        ("teal polygon", &|p| p[1] > 150 && p[2] > 150 && p[0] < 100),
+        ("yellow wedge", &|p| p[0] > 200 && p[1] > 150 && p[2] < 90),
+    ] {
+        assert!(count(&sheet, f) > 200, "{name}");
+    }
 }
