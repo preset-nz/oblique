@@ -48,6 +48,8 @@ const LAYER_KEYS = [
   'opacity',
   'output',
 ];
+/** `SCRIPT_KEYS` in `crates/oblique-model/src/lib.rs`. */
+const SCRIPT_KEYS = ['params', 'seed', 'units', 'colour', 'lineWidth', 'palette'];
 const TEXT_KEYS = [
   'content',
   'font',
@@ -725,9 +727,10 @@ export class FakeHost implements RhizomeBackend {
     ) {
       this.setModifierValue(path, key, value);
       return;
-    } else if (row.type === 'script' && key === 'palette') {
+    } else if (row.type === 'script' && SCRIPT_KEYS.includes(key)) {
       this.unlocked(this.rows.get(row.parent ?? '') as Row);
-      if ((value as unknown[]).length < 2) throw new Error('a palette needs at least two stops');
+      if (key === 'palette' && (value as unknown[]).length < 2)
+        throw new Error('a palette needs at least two stops');
       this.setValue(row, key, value);
       return;
     }

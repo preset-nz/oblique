@@ -3017,6 +3017,37 @@ describe('relinking a script layer (layer.set_script_file)', () => {
   });
 });
 
+describe("a script layer's values (values.set)", () => {
+  const scriptOf = (id: string) => (node(id) as PixelNode).generator as ScriptGenerator;
+
+  it('follows the update for each value, and its undo, without a reconcile', async () => {
+    await setup([pixel('a')], true, { documentSize: [200, 100] });
+    const id = state().addScriptLayer('scripts/sketch.py', 'Sketch');
+    await settle();
+    const one = [{ name: 'count', number: 3 }];
+    const two = [...one, { name: 'gap', number: 1.5 }];
+    const edits = [
+      ['params', one],
+      ['params', two],
+      ['seed', 7],
+      ['units', 'px'],
+      ['colour', [1, 0, 0, 1]],
+      ['lineWidth', 2],
+    ] as const;
+    for (const [key, value] of edits) {
+      const before = scriptOf(id)[key];
+      state().setScriptValue(id, key, value as never);
+      await settle();
+      expect(scriptOf(id)[key], key).toEqual(value);
+      await expect(rhizome.reconcile(), key).resolves.toBe('same');
+      await undo();
+      expect(scriptOf(id)[key], `undo ${key}`).toEqual(before);
+      await redo();
+      await expect(rhizome.reconcile(), `redo ${key}`).resolves.toBe('same');
+    }
+  });
+});
+
 describe("a script layer's sprites and palette (sketchbook story 2)", () => {
   const scriptOf = (id: string) => (node(id) as PixelNode).generator as ScriptGenerator;
 
