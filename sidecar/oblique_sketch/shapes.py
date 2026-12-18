@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .data import Lines, Points, Stroke
+from .data import Lines, Points, Stroke, as_xy, closest_on_segments
 from .errors import ScriptError
 
 # A curve is flattened until no edge is further than this from the true curve, in px.
@@ -440,8 +440,24 @@ class Shapes:
         del p.cols["line"]
         return p
 
+    def _segments(self):
+        """Every edge of every contour, the last of each closing back to its first: `a`, `b` ends."""
+        c = self.contours
+        nxt = np.arange(len(self.xy)) + 1
+        nxt[c[1:] - 1] = c[:-1]
+        return self.xy, self.xy[nxt]
+
+    def distance(self, xy):
+        """For each point, how far to the nearest outline of any contour: negative inside a
+        shape (a hole is outside), positive outside, 0 on the outline."""
+        q = as_xy(xy, "distance")
+        if len(self.xy) == 0:
+            raise ScriptError("distance: there are no shapes to measure to.")
+        a, b = self._segments()
+        d = closest_on_segments(q, a, b)[2]
+        return np.where(self.contains(q) >= 0, -d, d) + 0.0  # + 0.0 turns -0.0 into 0.0
+
     # story 3
-    distance = _later("distance")
     split = _later("split")
     inset = _later("inset")
     offset = _later("offset")

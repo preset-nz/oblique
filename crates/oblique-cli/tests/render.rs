@@ -719,6 +719,40 @@ class Sheet(Sketch):
         return s
 "#;
 
+const LINES_SHEET: &str = r#"from oblique_sketch import Sketch, Shapes, Lines, Points, Geometry, falloff, vec, np
+
+class LinesSheet(Sketch):
+    def generate(self):
+        w, h = self.page.size
+        discs = Shapes.circles([[0.3 * w, 0.55 * h], [0.7 * w, 0.52 * h]], [0.2 * h, 0.17 * h])
+        discs["fill"] = np.array([[0.93, 0.88, 0.78], [0.78, 0.88, 0.93]])
+        # rays fan down from the top edge; extend(to=) runs the ones that point at a disc on to its outline
+        n = 22
+        top = np.stack([np.linspace(0.06 * w, 0.94 * w, n), np.full(n, 0.06 * h)], 1)
+        ang = 270 + np.linspace(-26, 26, n) + self.rng.normal(0, 3, n)
+        rays = Lines.segments(top, top + vec.from_angle(ang, 0.07 * h))
+        rays = rays.extend(to=discs)
+        rays["width"] = 1.4
+        rays["colour"] = np.tile([0.15, 0.15, 0.2], (n, 1))
+        # a wandering tree: links draws each point to its parent, width and strength fall off with distance to the discs
+        m = 40
+        x = np.linspace(0.05 * w, 0.95 * w, m)
+        y = 0.9 * h + 0.05 * h * np.sin(x / w * 17) + self.rng.normal(0, 0.012 * h, m)
+        tree = Points(np.stack([x, y], 1))
+        tree["parent"] = np.arange(m) - 1
+        near = falloff(np.abs(discs.distance(tree.xy)), 0.35 * h, "smooth")
+        tree["width"] = 0.8 + 4.0 * near
+        tree["opacity"] = 0.35 + 0.65 * near
+        tree["colour"] = np.tile([0.75, 0.2, 0.25], (m, 1))
+        web = tree.links()
+        # the shortest line from each tree point to the rays
+        hit = rays.nearest(tree.xy[::4])
+        reach = Lines.segments(tree.xy[::4], hit).trim(0, 0.01 * h)
+        reach["width"] = 0.7
+        reach["colour"] = np.tile([0.2, 0.45, 0.8], (len(reach), 1))
+        return Geometry(shapes=discs, lines={"rays": rays, "web": web, "reach": reach})
+"#;
+
 fn render_script(name: &str, size: [f64; 2], script: &str) -> Vec<u8> {
     let dir = scratch(name);
     let doc = script_document_sized(&dir, size);
@@ -771,4 +805,25 @@ fn shapes_cook_headless_arcs_chords_connect_and_one_of_each_maker() {
     ] {
         assert!(count(&sheet, f) > 200, "{name}");
     }
+}
+
+#[test]
+fn lines_cook_headless_sheet_of_links_extend_to_and_falloff() {
+    if handoff::renderer().is_none() {
+        return;
+    }
+    let sheet = render_script("lines-sheet", [600.0, 400.0], LINES_SHEET);
+    let count = |f: &dyn Fn(&[u8]) -> bool| sheet.chunks(4).filter(|p| f(p)).count();
+    assert!(
+        count(&|p| p[0] > 150 && p[1] < 100 && p[2] < 100) > 100,
+        "red tree"
+    );
+    assert!(
+        count(&|p| p[0] < 80 && p[1] < 80 && p[2] < 100) > 100,
+        "dark rays"
+    );
+    assert!(
+        count(&|p| p[0] > 225 && p[1] > 215 && p[2] < 210 && p[2] + 20 < p[0]) > 1000,
+        "sand disc"
+    );
 }
