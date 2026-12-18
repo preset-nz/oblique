@@ -14,8 +14,3 @@ exclude = ["docs/gen", "sidecar/kernels"]
 [profile.render]
 inherits = "dev"
 opt-level = 3
-
-# Until preset-geometry with `ShapeSet` is released: the unreleased crate, from its worktree.
-# Remove at release and take the published version.
-[patch.crates-io]
-preset-geometry = { path = "../../packages/feat-geometry-shapes/geometry" }
