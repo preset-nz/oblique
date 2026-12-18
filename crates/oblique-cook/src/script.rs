@@ -15,9 +15,27 @@ pub const DESCRIBE_TIMEOUT_S: f64 = 5.0;
 /// `mm` is the document's px at 300 dpi, the same as the paper sizes.
 const PX_PER_MM: f64 = 300.0 / 25.4;
 
-/// `script.describe`.
-pub fn describe_request(file: &str, units: &str) -> Json {
-    json!({"op": "script.describe", "file": file, "units": units, "timeout_s": DESCRIBE_TIMEOUT_S})
+/// `script.describe`. `trusted_sha256` is the digest of the file's contents when they are trusted
+/// (or there is no trust check to ask: the CLI), and `None` when they aren't. Only a trusted
+/// describe may have the worker import the file and its siblings; an untrusted one is read from
+/// the source alone (`sidecar/script/static_describe.py`). The digest lets the worker fall back to
+/// that read if the file changed after it was hashed.
+pub fn describe_request(file: &str, units: &str, trusted_sha256: Option<&str>) -> Json {
+    let mut req = json!({"op": "script.describe", "file": file, "units": units, "timeout_s": DESCRIBE_TIMEOUT_S});
+    req["trusted"] = json!(trusted_sha256.is_some());
+    if let Some(digest) = trusted_sha256 {
+        req["sha256"] = json!(digest);
+    }
+    req
+}
+
+/// The digest to send with a describe of a file with these contents: `Some` when `trust` says
+/// they may run, or there is no check (`oblique render`), else `None`.
+pub fn describe_trust(trust: Option<&crate::TrustCheck>, contents: &[u8]) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let hash: [u8; 32] = Sha256::digest(contents).into();
+    let ok = trust.map_or(true, |check| check(&hash));
+    ok.then(|| hash.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Pixels per page unit, and the page's size in those units, for a document `size` in px.
@@ -409,16 +427,18 @@ mod tests {
 
     #[test]
     fn lines_without_a_stroke_column_draw_with_their_first_style() {
-        let (columns, payload) = frame(&[(
-            "xy",
-            "f32",
-            f32_bytes(&[0.0, 0.0, 1.0, 0.0, 5.0, 5.0, 6.0, 6.0]),
-        ),
-        (
-            "starts",
-            "u32",
-            [0u32, 2, 4].iter().flat_map(|x| x.to_le_bytes()).collect(),
-        )]);
+        let (columns, payload) = frame(&[
+            (
+                "xy",
+                "f32",
+                f32_bytes(&[0.0, 0.0, 1.0, 0.0, 5.0, 5.0, 6.0, 6.0]),
+            ),
+            (
+                "starts",
+                "u32",
+                [0u32, 2, 4].iter().flat_map(|x| x.to_le_bytes()).collect(),
+            ),
+        ]);
         let header = json!({"sets": [{"kind": "lines", "name": "trails", "count": 2, "columns": columns,
             "strokes": [{"width": null, "dash": [1.0, 1.0], "offset": 0.0, "cap": "round", "join": "miter"}]}]});
         let g = decode_geometry(&header, &payload).unwrap();
@@ -464,6 +484,24 @@ mod tests {
             flatten_params(&list),
             json!({"count": 500.0, "trails": false, "ink": "#ff0080", "kind": "a"})
         );
+    }
+
+    #[test]
+    fn a_describe_says_whether_the_file_is_trusted_and_by_which_digest() {
+        let bytes = b"print(1)";
+        let digest = describe_trust(None, bytes).expect("no check is the CLI: trusted");
+        assert_eq!(digest.len(), 64);
+        let yes: crate::TrustCheck = std::sync::Arc::new(|_| true);
+        let no: crate::TrustCheck = std::sync::Arc::new(|_| false);
+        assert_eq!(describe_trust(Some(&yes), bytes), Some(digest.clone()));
+        assert_eq!(describe_trust(Some(&no), bytes), None);
+
+        let trusted = describe_request("a.py", "mm", Some(&digest));
+        assert_eq!(trusted["trusted"], true);
+        assert_eq!(trusted["sha256"], digest.as_str());
+        let untrusted = describe_request("a.py", "mm", None);
+        assert_eq!(untrusted["trusted"], false);
+        assert!(untrusted.get("sha256").is_none());
     }
 
     #[test]
