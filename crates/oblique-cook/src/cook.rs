@@ -264,6 +264,7 @@ impl Cooker {
             scene,
             project: project_path,
             shaped: HashMap::new(),
+            keep_prefix: false,
         };
         let mut placed: Vec<(String, Level, Arc<Placed>)> = vec![];
         let total = scene.layers.iter().filter(|l| l.visible).count();
@@ -326,6 +327,7 @@ impl Cooker {
             scene,
             project: project_path,
             shaped: HashMap::new(),
+            keep_prefix: false,
         }
         .background()
     }
@@ -353,6 +355,7 @@ impl Cooker {
             scene,
             project: project_path,
             shaped: HashMap::new(),
+            keep_prefix: true,
         };
         run.cook_layer(layer, level, histograms, keep)
     }
@@ -377,6 +380,7 @@ impl Cooker {
                 scene,
                 project: project_path,
                 shaped: HashMap::new(),
+                keep_prefix: false,
             };
             run.cook_deep(layer, Level::Baked, &HashSet::new())
         };
@@ -885,6 +889,11 @@ struct Run<'a> {
     project: Option<&'a Path>,
     /// Shaped text by layer id.
     shaped: HashMap<String, Arc<Shaped>>,
+    /// Whether a cook reads and writes the prefix cache, at any level. The scheduler's cooks
+    /// ([`Cooker::cook_layer`]) keep one; the one-shot paths (`cook_scene`, `cook_full`: Lock &
+    /// Bake, Create Depth Map, rehydrate, the headless render and export) cook a stack once and
+    /// must not leave a picture-sized copy per layer behind.
+    keep_prefix: bool,
 }
 
 /// A modifier's stored params for the request: a `spatial` param is multiplied by the level's
@@ -1504,9 +1513,9 @@ impl Run<'_> {
         // a stored intermediate is only a hit when it was built from exactly this source, at
         // exactly this size, by an exact prefix of this stack
         let hit = self
-            .caches
-            .prefix
-            .get(&layer.id, level)
+            .keep_prefix
+            .then(|| self.caches.prefix.get(&layer.id, level))
+            .flatten()
             .filter(|e| {
                 !e.steps.is_empty()
                     && e.source == key.source
@@ -1614,6 +1623,7 @@ impl Run<'_> {
             .caches
             .prefix
             .last_stack(&layer.id, level)
+            .filter(|_| self.keep_prefix)
             .map_or(0, |last| first_diff(last, &key.steps));
         let split = diff > start && diff < stack_len;
 
@@ -1671,7 +1681,7 @@ impl Run<'_> {
         // the prefix commit: only now the whole cook has succeeded, and only if every input it
         // was derived from still reads as it did at the start (a file overwritten mid-cook). A
         // failed cook leaves the previous entry in place.
-        if self.key_of(layer, level) == key {
+        if self.keep_prefix && self.key_of(layer, level) == key {
             if let Some(entry) = new_prefix {
                 self.caches.prefix.set(&layer.id, level, entry);
             }
