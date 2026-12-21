@@ -14,13 +14,19 @@
 //! - **WORKING is a true debounce.** Each commit pushes the [`WORKING_IDLE`] deadline out: it is
 //!   the "user has stopped" signal. What a cook does to the caches never re-arms it (a finished
 //!   cook is not a commit), or a few cooking layers would starve the WORKING results for ever.
+//! - **BAKED is the settle pass.** [`SETTLE_IDLE`] after the last commit (a true debounce, like
+//!   WORKING), and once no DRAFT or WORKING job is queued or in flight, every stale unlocked layer
+//!   is queued at BAKED: the full-size cook the frame shows once editing has paused. BAKED jobs go
+//!   after every DRAFT and WORKING job, first in first out among themselves, and the next commit
+//!   drops those that haven't started (one in flight finishes; its result is stale by key).
+//!   Locked layers get none: their bake is the cook.
 //! - **A layer is stale when its key says so** ([`StaleView::stale`]), not when a flag is set.
 //!   A timer enqueues every stale, unlocked layer at its level, visible or not: hidden drivers
 //!   and thumbnails need the cook.
 //! - **Per layer and level, one job is queued, and one may be in flight.** A request that
 //!   arrives while it is in flight runs once more when it finishes, not twice.
 //! - **One job at a time** (the sidecar is one serial Python loop), FIFO within a level, and a
-//!   runnable DRAFT job always before any WORKING one.
+//!   runnable DRAFT job always before any WORKING one, and WORKING before BAKED.
 //! - **Drivers before consumers.** A layer whose modifier reads a pixel layer waits, at a level,
 //!   while that driver has a cook queued, in flight or due again there, or (a locked driver) its
 //!   bake is being rebuilt, so it reads the driver's fresh raster. Waiting never blocks the
@@ -28,8 +34,8 @@
 //!   a failed cook) holds nothing up, and a cycle (attaching refuses them) is never waited on.
 //!   When a driver's cook finishes, its consumers stale at that level are enqueued, unless the
 //!   driver reads them back (a cycle), which would send two layers recooking each other for ever.
-//! - **A sidecar coming back up** enqueues every stale layer at both levels, and every locked
-//!   layer with no bake.
+//! - **A sidecar coming back up** enqueues every stale layer at every level (BAKED after the
+//!   preview levels), and every locked layer with no bake.
 //! - **Locked layers are never queued from staleness.** One with no bake (a document opened with
 //!   its `.baked/` file missing, a redo into a lock) is queued as a [`Job::Rehydrate`], at most
 //!   one per layer at a time, ahead of the cooks so the consumers that wait on it can go.
@@ -46,6 +52,9 @@ use oblique_model::Level;
 pub const DRAFT_THROTTLE: Duration = Duration::from_millis(80);
 /// How long without a commit before the WORKING cooks are due.
 pub const WORKING_IDLE: Duration = Duration::from_millis(400);
+/// How long without a commit before the settle pass is due (the BAKED cooks), once the preview
+/// levels have drained.
+pub const SETTLE_IDLE: Duration = Duration::from_millis(400);
 
 /// Which `cook_full` call a [`Job::Full`] answers.
 pub type ReplyId = u64;
@@ -53,7 +62,8 @@ pub type ReplyId = u64;
 /// What the thread is to do next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
-    /// A stale layer cooked at a preview level.
+    /// A stale layer cooked at a level: DRAFT or WORKING for the preview, BAKED for the settle
+    /// pass.
     Cook { layer: String, level: Level },
     /// A locked layer with no bake: read from disk, else cooked at BAKED.
     Rehydrate { layer: String },
@@ -80,8 +90,13 @@ pub trait StaleView {
 pub struct Schedule {
     draft_due: Option<Instant>,
     working_due: Option<Instant>,
+    settle_due: Option<Instant>,
+    /// The settle deadline has passed and the preview jobs haven't drained: BAKED is queued when
+    /// they do.
+    settling: bool,
     draft: Vec<String>,
     working: Vec<String>,
+    baked: Vec<String>,
     rehydrate: Vec<String>,
     full: VecDeque<(String, ReplyId)>,
     in_flight: Option<Job>,
@@ -97,20 +112,26 @@ impl Schedule {
     }
 
     /// A commit to the document. Arms the draft timer unless it is armed (not re-armed: see the
-    /// module's rules) and pushes the working deadline out.
+    /// module's rules), pushes the working and settle deadlines out, and drops the BAKED cooks
+    /// that haven't started.
     pub fn changed(&mut self, now: Instant) {
         if self.draft_due.is_none() {
             self.draft_due = Some(now + DRAFT_THROTTLE);
         }
         self.working_due = Some(now + WORKING_IDLE);
+        self.settle_due = Some(now + SETTLE_IDLE);
+        self.settling = false;
+        self.baked.clear();
+        self.again.retain(|(_, level)| *level != Level::Baked);
     }
 
-    /// A sidecar is up (again): every stale layer is queued at both levels, and every locked
-    /// layer with no bake is rehydrated. Takes the view, which the rule needs: the layers that
-    /// are stale are only known to it.
+    /// A sidecar is up (again): every stale layer is queued at every level, BAKED after the
+    /// preview levels, and every locked layer with no bake is rehydrated. Takes the view, which
+    /// the rule needs: the layers that are stale are only known to it.
     pub fn sidecar_up(&mut self, view: &dyn StaleView) {
         self.enqueue_stale(Level::Draft, view);
         self.enqueue_stale(Level::Working, view);
+        self.enqueue_stale(Level::Baked, view);
         self.rehydrate_locked(view);
     }
 
@@ -121,14 +142,15 @@ impl Schedule {
 
     /// When the next timer is due: the loop sleeps until then.
     pub fn deadline(&self) -> Option<Instant> {
-        match (self.draft_due, self.working_due) {
-            (Some(d), Some(w)) => Some(d.min(w)),
-            (d, w) => d.or(w),
-        }
+        [self.draft_due, self.working_due, self.settle_due]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// Fires the timers that are due at `now`: the draft one queues every stale unlocked layer
-    /// at DRAFT, the working one at WORKING. Layers are all queued before any job is taken
+    /// at DRAFT, the working one at WORKING, and the settle one waits for those to drain and
+    /// then queues BAKED ([`settle`](Schedule::settle)). Layers are all queued before any job is taken
     /// ([`next`](Schedule::next)), so a consumer listed above its driver sees the driver's job
     /// and waits for it.
     pub fn tick(&mut self, now: Instant, view: &dyn StaleView) {
@@ -143,13 +165,38 @@ impl Schedule {
             self.enqueue_stale(Level::Working, view);
             fired = true;
         }
+        if self.settle_due.is_some_and(|s| s <= now) {
+            self.settle_due = None;
+            self.settling = true;
+        }
         if fired {
             self.rehydrate_locked(view);
+        }
+        self.settle(view);
+    }
+
+    /// Queues BAKED for every stale unlocked layer, once the settle deadline has passed and no
+    /// DRAFT or WORKING job is armed, queued or in flight. Called whenever one of those could
+    /// have just stopped being true.
+    fn settle(&mut self, view: &dyn StaleView) {
+        let preview_in_flight = matches!(
+            &self.in_flight,
+            Some(Job::Cook { level, .. }) if *level != Level::Baked
+        );
+        if self.settling
+            && self.draft_due.is_none()
+            && self.working_due.is_none()
+            && self.draft.is_empty()
+            && self.working.is_empty()
+            && !preview_in_flight
+        {
+            self.settling = false;
+            self.enqueue_stale(Level::Baked, view);
         }
     }
 
     /// The next job, if none is in flight: a full-size cook, then a rehydrate, then the first
-    /// DRAFT cook not waiting on a driver, then the first WORKING one. Takes the job into
+    /// DRAFT cook not waiting on a driver, then the first WORKING one, then the first BAKED one. Takes the job into
     /// flight: [`finished`](Schedule::finished) gives it back.
     pub fn next(&mut self, view: &dyn StaleView) -> Option<Job> {
         if self.in_flight.is_some() {
@@ -160,14 +207,14 @@ impl Schedule {
         } else if let Some(i) = self
             .rehydrate
             .iter()
-            .position(|l| !self.waits_on_driver(l, Level::Baked, view))
+            .position(|l| !self.waits_on_rehydrate(l, view))
         {
             Job::Rehydrate {
                 layer: self.rehydrate.remove(i),
             }
         } else {
             let mut found = None;
-            for level in [Level::Draft, Level::Working] {
+            for level in [Level::Draft, Level::Working, Level::Baked] {
                 let at = self
                     .queue(level)
                     .iter()
@@ -196,7 +243,11 @@ impl Schedule {
                 if self.again.remove(&(layer.clone(), *level)) {
                     self.enqueue(layer, *level);
                 }
-                self.enqueue_consumers(layer, &[*level], view);
+                // a commit since the settle timer was armed makes BAKED a settle pass's to queue,
+                // all of it, once it is due
+                if *level != Level::Baked || (self.settle_due.is_none() && !self.settling) {
+                    self.enqueue_consumers(layer, &[*level], view);
+                }
             }
             Job::Rehydrate { layer } => {
                 self.rehydrating.remove(layer);
@@ -205,6 +256,7 @@ impl Schedule {
             }
             Job::Full { .. } => {}
         }
+        self.settle(view);
     }
 
     /// A document was opened or made: nothing queued or armed carries over.
@@ -214,26 +266,38 @@ impl Schedule {
 
     /// Nothing is armed, queued or in flight.
     pub fn idle(&self) -> bool {
+        self.previews_idle()
+            && self.settle_due.is_none()
+            && !self.settling
+            && self.baked.is_empty()
+            && self.in_flight.is_none()
+    }
+
+    /// Nothing is armed, queued or in flight except the settle pass: every preview level a
+    /// caller could wait for is as cooked as it is going to be.
+    pub fn previews_idle(&self) -> bool {
         self.draft_due.is_none()
             && self.working_due.is_none()
             && self.draft.is_empty()
             && self.working.is_empty()
             && self.rehydrate.is_empty()
             && self.full.is_empty()
-            && self.in_flight.is_none()
+            && !matches!(&self.in_flight, Some(j) if !matches!(j, Job::Cook { level: Level::Baked, .. }))
     }
 
     fn queue(&self, level: Level) -> &Vec<String> {
         match level {
             Level::Draft => &self.draft,
-            _ => &self.working,
+            Level::Working => &self.working,
+            Level::Baked => &self.baked,
         }
     }
 
     fn queue_mut(&mut self, level: Level) -> &mut Vec<String> {
         match level {
             Level::Draft => &mut self.draft,
-            _ => &mut self.working,
+            Level::Working => &mut self.working,
+            Level::Baked => &mut self.baked,
         }
     }
 
@@ -249,9 +313,6 @@ impl Schedule {
     /// One queue entry per layer and level. A request for the one in flight is remembered, and
     /// made again when it finishes.
     fn enqueue(&mut self, layer: &str, level: Level) {
-        if level == Level::Baked {
-            return;
-        }
         if matches!(&self.in_flight, Some(Job::Cook { layer: l, level: v }) if l == layer && *v == level)
         {
             self.again.insert((layer.to_string(), level));
@@ -277,7 +338,7 @@ impl Schedule {
 
     /// A cook of `layer` at `level` is queued, in flight, or due to run again.
     fn busy(&self, layer: &str, level: Level) -> bool {
-        self.queue(level).iter().any(|l| l == layer) && level != Level::Baked
+        self.queue(level).iter().any(|l| l == layer)
             || matches!(&self.in_flight, Some(Job::Cook { layer: l, level: v }) if l == layer && *v == level)
             || self.again.contains(&(layer.to_string(), level))
     }
@@ -289,6 +350,17 @@ impl Schedule {
         view.reads(layer).iter().any(|driver| {
             driver != layer
                 && (self.busy(driver, level) || self.rehydrating.contains(driver.as_str()))
+                && !view.depends_on(driver, layer)
+        })
+    }
+
+    /// Whether a locked `layer` being rehydrated has to wait for a locked driver it reads to be
+    /// rehydrated first. A cook of the driver queued at BAKED isn't waited on: a rehydrate reads
+    /// the bake from disk, or cooks full size drivers and all.
+    fn waits_on_rehydrate(&self, layer: &str, view: &dyn StaleView) -> bool {
+        view.reads(layer).iter().any(|driver| {
+            driver != layer
+                && self.rehydrating.contains(driver.as_str())
                 && !view.depends_on(driver, layer)
         })
     }
@@ -325,7 +397,7 @@ mod tests {
 
     use super::*;
 
-    use Level::{Draft, Working};
+    use Level::{Baked, Draft, Working};
 
     #[derive(Default)]
     struct Fake {
@@ -852,6 +924,169 @@ mod tests {
             sim.run_all(),
             [cook("photo", Draft), cook("photo", Working)]
         );
+    }
+
+    // ---------------------------------------------------------------- the settle pass
+
+    #[test]
+    fn baked_is_queued_400ms_after_the_last_commit_once_the_working_jobs_drain() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Draft, Working, Baked]);
+        v.layer("b").mark("b", &[Working, Baked]);
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        sim.tick(100);
+        assert_eq!(sim.run_all(), [cook("a", Draft)]);
+        sim.tick(399);
+        assert_eq!(sim.next(), None, "not before the quiet period is over");
+        sim.tick(400);
+        // the working jobs go, and only then the baked ones, in layer order
+        assert_eq!(
+            sim.run_all(),
+            [
+                cook("a", Working),
+                cook("b", Working),
+                cook("a", Baked),
+                cook("b", Baked)
+            ]
+        );
+        assert!(sim.s.idle());
+    }
+
+    #[test]
+    fn baked_waits_for_a_working_job_in_flight_and_is_queued_when_it_finishes() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Working, Baked]);
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        sim.tick(400);
+        let working = sim.next().unwrap();
+        assert_eq!(working, cook("a", Working));
+        // the settle deadline has passed with the working job still running
+        sim.tick(900);
+        assert_eq!(sim.next(), None);
+        sim.done(&working, true);
+        assert_eq!(sim.next(), Some(cook("a", Baked)));
+    }
+
+    #[test]
+    fn a_commit_before_the_baked_jobs_start_drops_them_and_the_quiet_period_starts_again() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Draft, Working, Baked]);
+        v.layer("b").mark("b", &[Working, Baked]);
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        sim.tick(400);
+        // the draft and working jobs run; the baked ones are queued behind them and not started
+        for _ in 0..3 {
+            let job = sim.next().unwrap();
+            assert!(!matches!(job, Job::Cook { level: Baked, .. }));
+            sim.done(&job, true);
+        }
+        sim.tick(401);
+        assert!(!sim.s.baked.is_empty(), "the settle pass queued them");
+        sim.v.mark("a", &[Draft, Working, Baked]);
+        sim.changed(450);
+        assert!(sim.s.baked.is_empty(), "the commit dropped them");
+        sim.tick(849);
+        assert_eq!(
+            sim.run_all(),
+            [cook("a", Draft)],
+            "no baked cook inside the new quiet period"
+        );
+        sim.tick(850);
+        assert_eq!(
+            sim.run_all(),
+            [cook("a", Working), cook("a", Baked), cook("b", Baked)]
+        );
+    }
+
+    #[test]
+    fn draft_and_working_always_go_before_baked() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Draft, Working, Baked]);
+        v.layer("b").mark("b", &[Draft, Working, Baked]);
+        let mut sim = Sim::new(v);
+        // the sidecar coming up queues everything stale at once
+        sim.s.sidecar_up(&sim.v);
+        assert_eq!(
+            sim.run_all(),
+            [
+                cook("a", Draft),
+                cook("b", Draft),
+                cook("a", Working),
+                cook("b", Working),
+                cook("a", Baked),
+                cook("b", Baked)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_locked_layer_gets_no_baked_cook() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Working, Baked]);
+        v.layer("l").lock("l").mark("l", &[Working, Baked]);
+        v.baked.insert("l".into());
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        sim.tick(400);
+        assert_eq!(sim.run_all(), [cook("a", Working), cook("a", Baked)]);
+        sim.s.sidecar_up(&sim.v);
+        assert_eq!(sim.next(), None);
+    }
+
+    #[test]
+    fn a_layer_fresh_at_baked_is_not_queued_there() {
+        let mut sim = Sim::new(one("a", &[Working]));
+        sim.changed(0);
+        sim.tick(400);
+        assert_eq!(sim.run_all(), [cook("a", Working)]);
+    }
+
+    #[test]
+    fn a_driver_cooks_at_baked_before_its_consumer() {
+        let mut v = Fake::default();
+        v.layer("photo").mark("photo", &[Baked]);
+        v.layer("depth").mark("depth", &[Baked]);
+        v.feeds("photo", "depth");
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        sim.tick(400);
+        assert_eq!(sim.run_all(), [cook("depth", Baked), cook("photo", Baked)]);
+    }
+
+    #[test]
+    fn a_commit_during_a_baked_cook_leaves_nothing_queued_behind_it_until_the_next_settle() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Baked]);
+        v.layer("b").mark("b", &[Baked]);
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        sim.tick(400);
+        let a = sim.next().unwrap();
+        assert_eq!(a, cook("a", Baked));
+        sim.changed(500);
+        assert!(sim.s.baked.is_empty(), "b's baked cook was dropped");
+        sim.done(&a, false);
+        assert_eq!(sim.next(), None);
+        sim.v.mark("a", &[Baked]);
+        sim.tick(900);
+        assert_eq!(sim.run_all(), [cook("a", Baked), cook("b", Baked)]);
+    }
+
+    #[test]
+    fn previews_are_idle_while_only_the_settle_pass_remains() {
+        let mut v = Fake::default();
+        v.layer("a").mark("a", &[Working, Baked]);
+        let mut sim = Sim::new(v);
+        sim.changed(0);
+        assert!(!sim.s.previews_idle());
+        sim.tick(400);
+        let working = sim.next().unwrap();
+        sim.done(&working, true);
+        assert!(sim.s.previews_idle());
+        assert!(!sim.s.idle(), "a baked job is queued");
     }
 
     // ---------------------------------------------------------------- full-size cooks, reset

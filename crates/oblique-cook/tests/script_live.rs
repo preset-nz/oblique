@@ -246,8 +246,9 @@ fn a_failing_run_stops_running_too() {
     let r = rig("script-live-running-fail", BAD, None);
     let outs = r.settle();
     let flags: Vec<bool> = runnings(&outs).iter().map(|(_, b)| *b).collect();
-    // a failure is blanked per level, so the draft and the working cook each run it
-    assert_eq!(flags, [true, false, true, false]);
+    // a failure is blanked per level, so the draft, the working and the settle pass's baked cook
+    // each run it
+    assert_eq!(flags, [true, false, true, false, true, false]);
     assert!(runnings(&outs)[1].0 < position_of_status(&outs));
 }
 

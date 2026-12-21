@@ -450,14 +450,18 @@ fn editing_the_top_modifier_sends_only_that_modifier_after_the_first_split() {
         sent.iter()
             .map(|(_, h)| modifier_count(h))
             .collect::<Vec<_>>(),
-        [3, 3]
+        [3, 3, 3]
     );
 
     // the first edit of the top modifier splits the stack at it: the prefix, then the top
     rig.edit(|s| set_radius(s, "p", "b3", 4.0));
     rig.settle();
     let counts: Vec<usize> = rig.sent().iter().map(|(_, h)| modifier_count(h)).collect();
-    assert_eq!(counts, [2, 1, 2, 1], "DRAFT split, then WORKING split");
+    assert_eq!(
+        counts,
+        [2, 1, 2, 1, 2, 1],
+        "DRAFT split, then WORKING split, then BAKED split"
+    );
 
     // from the second on, the prefix is held: one request, with the top modifier alone
     for radius in [5.0, 6.0] {
@@ -466,11 +470,61 @@ fn editing_the_top_modifier_sends_only_that_modifier_after_the_first_split() {
         let counts: Vec<usize> = rig.sent().iter().map(|(_, h)| modifier_count(h)).collect();
         assert_eq!(
             counts,
-            [1, 1],
+            [1, 1, 1],
             "one request per level, the top modifier only"
         );
         assert_eq!(layers_at(&outs, "p", Level::Draft).len(), 1);
     }
+}
+
+/// The settle pass: one param change on one layer cooks that layer at DRAFT, WORKING and BAKED,
+/// once each, in that order, and the other layer not at all.
+#[test]
+fn one_param_change_cooks_that_layer_at_every_level_once_and_no_other_layer() {
+    let dir = folder("settle");
+    let source = dir.join("a.png").display().to_string();
+    let s = scene(vec![
+        pixel("p", &source, vec![blur("b1", 1.0)]),
+        pixel("q", &source, vec![blur("c1", 2.0)]),
+    ]);
+    let mut rig = Rig::start(s, Some(dir.join("doc.oblique")));
+    let first = rig.settle();
+    for level in [Level::Draft, Level::Working, Level::Baked] {
+        assert_eq!(layers_at(&first, "p", level).len(), 1, "{level:?}");
+        assert_eq!(layers_at(&first, "q", level).len(), 1, "{level:?}");
+    }
+    rig.sent();
+
+    rig.edit(|s| set_radius(s, "p", "b1", 3.0));
+    let outs = rig.settle();
+    let cooked: Vec<(String, Level)> = outs
+        .iter()
+        .filter_map(|(_, o)| match o {
+            Out::Layer { id, level, .. } => Some((id.clone(), *level)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        cooked,
+        [
+            ("p".to_string(), Level::Draft),
+            ("p".to_string(), Level::Working),
+            ("p".to_string(), Level::Baked)
+        ]
+    );
+    let sent = rig.sent();
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    assert!(sent.iter().all(|(layer, _)| layer == "p"), "{sent:?}");
+    assert!(failures(&outs).is_empty());
+    // nothing is left stale at any level, BAKED included
+    assert!(
+        matches!(outs.iter().rev().find(|(_, o)| matches!(o, Out::Stale(_))), Some((_, Out::Stale(s))) if s.is_empty())
+    );
+    // and what the settle pass made is the full-size cook the export makes
+    let made = last_layer(&outs, "p", Level::Baked).unwrap();
+    let expect = rig.one_shot(Level::Baked);
+    let (_, _, want) = expect.iter().find(|(id, ..)| id == "p").unwrap();
+    assert_eq!(made.bitmap.data, want.bitmap.data);
 }
 
 /// Test 4: an edit lands while a cook is in flight.
@@ -680,7 +734,7 @@ fn a_generator_layer_cooks_in_one_request_per_level_and_equals_the_one_shot_cook
     let wash: Vec<_> = sent.iter().filter(|(l, _)| l == "blue-wash").collect();
     assert_eq!(
         wash.len(),
-        2,
+        3,
         "one request per level for the layer with the generator: {sent:?}"
     );
     for (_, header) in &wash {
