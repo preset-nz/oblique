@@ -2,11 +2,17 @@
 //! `src/cook/prefixCache.ts` (design/prefix-caching.md).
 //!
 //! Dragging a slider on the top modifier of a long stack changes nothing below it, so what the
-//! stack below made is kept and the cook starts from it. Per layer and level (DRAFT and WORKING;
-//! a BAKED cook neither reads nor writes it) there is one [`PrefixEntry`] and the last cooked
-//! step list, which only tells where an edit is happening. At most [`PREFIX_NODE_CAP`] layers
-//! hold state, least recently used out first: scrubbing is one layer at a time, and two cover
-//! flipping between a pair.
+//! stack below made is kept and the cook starts from it. Per layer and level (DRAFT, WORKING
+//! and BAKED, so the settle pass after an edit to the top modifier reruns only that modifier at
+//! full size) there is one [`PrefixEntry`] and the last cooked step list, which only tells where
+//! an edit is happening. At most [`PREFIX_NODE_CAP`] layers hold state, least recently used out
+//! first: scrubbing is one layer at a time, and two cover flipping between a pair.
+//!
+//! Memory: a layer's entries are each a picture-sized RGBA8 at their level, so the BAKED one is
+//! one extra full-size picture per capped layer (96 MB for a 24 MP layer; two layers at the
+//! cap). The one-shot cooks (`Cooker::cook_scene`, `Cooker::cook_full`) keep no prefix at any
+//! level (`Run::keep_prefix`), so Lock & Bake, rehydrating a locked layer and the headless render
+//! hold nothing here.
 //!
 //! Nothing here decides validity. An entry is only reused when its source, size and steps match
 //! the cook's key (`Cooker::cook_layer`); this module holds, bounds and clears.
@@ -32,18 +38,18 @@ pub struct PrefixEntry {
 
 #[derive(Default)]
 struct Slot {
-    entries: [Option<PrefixEntry>; 2],
+    entries: [Option<PrefixEntry>; 3],
     /// The last successfully cooked full step list per level: no bytes, used only to infer the
     /// edit point.
-    last: [Option<Vec<StepKey>>; 2],
+    last: [Option<Vec<StepKey>>; 3],
 }
 
-/// The two preview levels keep a prefix; BAKED doesn't.
+/// Each level keeps a prefix of its own: they are different sizes, with different scaled params.
 fn index(level: Level) -> Option<usize> {
     match level {
         Level::Draft => Some(0),
         Level::Working => Some(1),
-        Level::Baked => None,
+        Level::Baked => Some(2),
     }
 }
 
@@ -193,12 +199,18 @@ mod tests {
     }
 
     #[test]
-    fn baked_keeps_nothing() {
+    fn baked_keeps_an_entry_and_a_last_stack_apart_from_the_preview_levels() {
         let mut p = Prefix::default();
-        p.set("a", Level::Baked, entry("x"));
+        p.set("a", Level::Draft, entry("draft"));
+        p.set("a", Level::Baked, entry("baked"));
         p.set_last_stack("a", Level::Baked, ks(&["x"]));
-        assert_eq!(p.get("a", Level::Baked), None);
-        assert!(p.held().is_empty());
+        assert_eq!(p.get("a", Level::Baked), Some(&entry("baked")));
+        assert_eq!(p.get("a", Level::Draft), Some(&entry("draft")));
+        assert_eq!(p.get("a", Level::Working), None);
+        assert_eq!(p.last_stack("a", Level::Baked), Some(&ks(&["x"])[..]));
+        assert_eq!(p.last_stack("a", Level::Draft), None);
+        // one layer, three levels: still one slot against the cap
+        assert_eq!(p.held(), ["a"]);
     }
 
     #[test]

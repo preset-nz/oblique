@@ -253,6 +253,11 @@ fn draft_source() -> Vec<u8> {
     resize(&common::picture(64, 32), 8, 4).data
 }
 
+/// The picture at the BAKED size, which is its own (64 x 32).
+fn baked_source() -> Vec<u8> {
+    common::picture(64, 32).data
+}
+
 fn bytes(c: &LayerCook) -> &[u8] {
     &c.placed.bitmap.data
 }
@@ -344,7 +349,7 @@ fn a_stack_longer_than_the_prefix_sends_only_what_follows_it() {
 }
 
 #[test]
-fn draft_and_working_keep_prefixes_of_their_own_and_baked_keeps_none() {
+fn every_level_keeps_a_prefix_of_its_own() {
     let mut r = rig("levels");
     for level in [Level::Draft, Level::Working, Level::Baked] {
         r.cook(&stack(&r, &[1, 2, 3]), "p", level).unwrap();
@@ -356,12 +361,62 @@ fn draft_and_working_keep_prefixes_of_their_own_and_baked_keeps_none() {
         .cook(&stack(&r, &[1, 2, 10]), "p", Level::Working)
         .unwrap();
     let baked = r.cook(&stack(&r, &[1, 2, 10]), "p", Level::Baked).unwrap();
-    assert_eq!((draft.reused, working.reused, baked.reused), (2, 2, 0));
-    assert_eq!(r.sent(), vec![vec![10], vec![10], vec![1, 2, 10]]);
+    assert_eq!((draft.reused, working.reused, baked.reused), (2, 2, 2));
+    assert_eq!(r.sent(), vec![vec![10], vec![10], vec![10]]);
     assert_eq!(
         (working.placed.bitmap.width, working.placed.bitmap.height),
         (32, 16)
     );
+}
+
+#[test]
+fn a_baked_cook_after_a_change_to_the_top_modifier_sends_only_it_and_equals_a_cold_one() {
+    let mut r = rig("baked-top");
+    r.cook(&stack(&r, &[1, 2, 3]), "p", Level::Baked).unwrap();
+    // the first change of the top modifier writes the prefix, the second reads it
+    r.cook(&stack(&r, &[1, 2, 9]), "p", Level::Baked).unwrap();
+    r.sent();
+    let warm = r.cook(&stack(&r, &[1, 2, 10]), "p", Level::Baked).unwrap();
+    assert_eq!(r.sent(), vec![vec![10]]);
+    assert_eq!(warm.reused, 2);
+    // the same document cooked cold, in a rig that has never seen it
+    let mut cold_rig = rig("baked-top-cold");
+    let cold = cold_rig
+        .cook(&stack(&cold_rig, &[1, 2, 10]), "p", Level::Baked)
+        .unwrap();
+    assert_eq!(cold.reused, 0);
+    assert_eq!(cold_rig.sent(), vec![vec![1, 2, 10]]);
+    assert_eq!(bytes(&warm), bytes(&cold));
+    assert_eq!(bytes(&warm), fold(baked_source(), &[1, 2, 10]));
+}
+
+#[test]
+fn a_full_size_cook_writes_no_baked_prefix_and_does_not_read_one() {
+    let mut r = rig("full-baked-prefix");
+    r.cook(&stack(&r, &[1, 2, 3]), "p", Level::Baked).unwrap();
+    r.cook(&stack(&r, &[1, 2, 9]), "p", Level::Baked).unwrap();
+    r.sent();
+    let s = stack(&r, &[1, 2, 10]);
+    let layer = s.layer("p").unwrap();
+    let (placed, _) = r.cooker.cook_full(&mut r.caches, &s, layer, None).unwrap();
+    // it ran the whole stack: it did not start from the scheduler's BAKED prefix
+    assert_eq!(r.sent(), vec![vec![1, 2, 10]]);
+    assert_eq!(placed.bitmap.data, fold(baked_source(), &[1, 2, 10]));
+    // and it left the scheduler's entry as it was: the next BAKED cook still starts from [1, 2]
+    let c = r.cook(&s, "p", Level::Baked).unwrap();
+    assert_eq!(c.reused, 2);
+    assert_eq!(r.sent(), vec![vec![10]]);
+    // from nothing: a full-size cook alone leaves no prefix at all
+    let mut fresh = rig("full-alone");
+    let s = stack(&fresh, &[1, 2, 3]);
+    let layer = s.layer("p").unwrap();
+    fresh
+        .cooker
+        .cook_full(&mut fresh.caches, &s, layer, None)
+        .unwrap();
+    assert!(fresh.caches.prefix.get("p", Level::Baked).is_none());
+    assert!(fresh.caches.prefix.last_stack("p", Level::Baked).is_none());
+    assert!(fresh.caches.prefix.held().is_empty());
 }
 
 #[test]
