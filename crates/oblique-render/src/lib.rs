@@ -8,7 +8,9 @@
 //!   raster rect each was cooked over), which are stale, which sources are missing, and the
 //!   decoded background image. They upload to GPU textures once and stay until replaced.
 //! - [`Renderer`]: [`Renderer::composite`] draws the plan at a level and gives back straight-alpha
-//!   RGBA8, the bytes `getImageData` gives on today's buffer.
+//!   RGBA8, the bytes `getImageData` gives on today's buffer. [`Renderer::composite_at`] draws a
+//!   frame of any size from each layer's best fresh bitmap, area averaging what it draws smaller
+//!   (Epic 32 story 4).
 //!
 //! [`render_tree`] and [`encode_png`] are the document-to-PNG path (Epic 29 story 8): `oblique-cli`
 //! renders through them, and so does the app's File > Export PNG (story 7), through
