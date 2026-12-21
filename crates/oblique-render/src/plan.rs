@@ -10,7 +10,7 @@ use serde_json::Value as Json;
 
 use oblique_model::{Catalogue, Oblique};
 
-use crate::{Level, RenderError};
+use crate::RenderError;
 
 /// The seven blends of `src/compositor/blend.ts`: the W3C compositing formulas Canvas uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,9 +142,9 @@ impl Plan {
         spans
     }
 
-    /// A node's frame size at `level`: a pixel layer's own `sourceSize`, else the page (`destSizeFor`).
-    pub(crate) fn dest_size(&self, node: &PlanNode, level: Level) -> [f64; 2] {
-        let f = level.factor();
+    /// A node's frame size: a pixel layer's own `sourceSize`, else the page (`destSizeFor`).
+    /// `f` is frame pixels per document pixel: a level's factor, or any frame's size over the page's.
+    pub(crate) fn dest_size_at(&self, node: &PlanNode, f: f64) -> [f64; 2] {
         let [w, h] = match (node.kind, node.source_size) {
             (NodeKind::Pixel, Some(s)) => s,
             _ => self.document_size,
@@ -283,6 +283,7 @@ pub fn plan_from_file(path: impl AsRef<Path>) -> Result<Plan, RenderError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Level;
 
     fn node(id: &str, output: Output) -> PlanNode {
         PlanNode {
@@ -365,10 +366,10 @@ mod tests {
         p.document_size = [100.0, 80.0];
         let mut n = node("a", Output::Image);
         n.source_size = Some([40.0, 20.0]);
-        assert_eq!(p.dest_size(&n, Level::Working), [20.0, 10.0]);
+        assert_eq!(p.dest_size_at(&n, Level::Working.factor()), [20.0, 10.0]);
         assert_eq!(p.logical_frame(&n), [40.0, 20.0]);
         n.kind = NodeKind::Text;
-        assert_eq!(p.dest_size(&n, Level::Draft), [12.5, 10.0]);
+        assert_eq!(p.dest_size_at(&n, Level::Draft.factor()), [12.5, 10.0]);
     }
 
     #[test]

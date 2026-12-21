@@ -10,7 +10,7 @@ struct U {
   p: vec4<f32>,    // local size, opacity, blend mode
   bb: vec4<f32>,   // the quad's box in target pixels: x0 y0 x1 y1
   tgt: vec4<f32>,  // target size
-  q: vec4<f32>,    // placeholder: stripe width
+  q: vec4<f32>,    // placeholder: stripe width; and the mip level a minified layer is sampled at
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex: texture_2d<f32>;
@@ -44,7 +44,7 @@ fn coverage(s: vec2<f32>) -> f32 {
 
 @fragment fn fs_normal(@builtin(position) fc: vec4<f32>) -> @location(0) vec4<f32> {
   let s = local_at(fc.xy);
-  return textureSampleLevel(tex, samp, s / u.p.xy, 0.0) * (u.p.z * coverage(s));
+  return textureSampleLevel(tex, samp, s / u.p.xy, u.q.y) * (u.p.z * coverage(s));
 }
 
 // W3C separable blends on premultiplied colour: s source, d backdrop.
@@ -75,7 +75,7 @@ fn blend(id: u32, s: vec4<f32>, d: vec4<f32>) -> vec4<f32> {
   let s = local_at(fc.xy);
   let cov = coverage(s);
   if (cov <= 0.0) { return d; }
-  let c = textureSampleLevel(tex, samp, s / u.p.xy, 0.0) * (u.p.z * cov);
+  let c = textureSampleLevel(tex, samp, s / u.p.xy, u.q.y) * (u.p.z * cov);
   return blend(u32(u.p.w), c, d);
 }
 
@@ -135,4 +135,29 @@ fn blend(id: u32, s: vec4<f32>, d: vec4<f32>) -> vec4<f32> {
   let c = textureLoad(t_in, vec2<i32>(fc.xy), 0);
   if (c.a <= 0.0) { return vec4(0.0); }
   return vec4(min(c.rgb / c.a, vec3(1.0)), c.a);
+}
+
+// The next mip level down: each texel is the area average of the source texels under it, in the
+// premultiplied values the layer shaders sample, so a transparent edge halves the alpha and keeps
+// its colour. Odd sizes weight the texels a destination texel shares by how much of each it covers.
+@fragment fn fs_mip(@builtin(position) fc: vec4<f32>) -> @location(0) vec4<f32> {
+  let sd = vec2<i32>(textureDimensions(t_in));
+  let dd = max(sd / vec2<i32>(2), vec2<i32>(1));
+  let d = vec2<i32>(fc.xy);
+  let ratio = vec2<f32>(sd) / vec2<f32>(dd);
+  let lo = vec2<f32>(d) * ratio;
+  let hi = vec2<f32>(d + vec2<i32>(1)) * ratio;
+  let i0 = vec2<i32>(floor(lo));
+  let i1 = min(vec2<i32>(ceil(hi)), sd);
+  var sum = vec4<f32>(0.0);
+  var total = 0.0;
+  for (var y = i0.y; y < i1.y; y++) {
+    let wy = max(min(hi.y, f32(y + 1)) - max(lo.y, f32(y)), 0.0);
+    for (var x = i0.x; x < i1.x; x++) {
+      let wx = max(min(hi.x, f32(x + 1)) - max(lo.x, f32(x)), 0.0);
+      sum += textureLoad(t_in, vec2<i32>(x, y), 0) * (wx * wy);
+      total += wx * wy;
+    }
+  }
+  return sum / max(total, 1e-6);
 }

@@ -32,6 +32,18 @@ struct Uniforms {
     q: [f32; 4],
 }
 
+/// What one composite is drawing: which level each node asks `Layers` for, how much the document
+/// is scaled into the frame, and whether layers drawn smaller than their bitmap are area
+/// averaged (a mip chain) rather than sampled bilinear.
+#[derive(Clone, Copy)]
+struct Target {
+    /// Passed to [`request_level`]: the level a node walks down from.
+    pick: Level,
+    /// Frame pixels per document pixel.
+    scale: f64,
+    minify: bool,
+}
+
 /// The textures a composite draws through.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
@@ -62,9 +74,13 @@ struct Work {
 struct GpuLayer {
     generation: u64,
     size: (u32, u32),
-    _tex: wgpu::Texture,
+    tex: wgpu::Texture,
+    /// Whether `tex` carries a mip chain ([`Renderer::ensure_mips`]); only `composite_at` asks.
+    mipped: bool,
     linear: wgpu::BindGroup,
     nearest: wgpu::BindGroup,
+    /// Trilinear, for a draw that samples between mip levels.
+    trilinear: wgpu::BindGroup,
 }
 
 pub struct Renderer {
@@ -81,8 +97,10 @@ pub struct Renderer {
     p_stripes: wgpu::RenderPipeline,
     p_stamp: wgpu::RenderPipeline,
     p_straight: wgpu::RenderPipeline,
+    p_mip: wgpu::RenderPipeline,
     s_linear: wgpu::Sampler,
     s_nearest: wgpu::Sampler,
+    s_trilinear: wgpu::Sampler,
     ubuf: wgpu::Buffer,
     ubuf_slots: u64,
     bg_u: wgpu::BindGroup,
@@ -291,6 +309,7 @@ impl Renderer {
         let p_stripes = pipe(&l_stripes, "vs", "fs_stripes", over);
         let p_stamp = pipe(&l_stamp, "vs_full", "fs_stamp", None);
         let p_straight = pipe(&l_straight, "vs_full", "fs_straight", None);
+        let p_mip = pipe(&l_straight, "vs_full", "fs_mip", None);
 
         let sampler = |mode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -301,6 +320,12 @@ impl Renderer {
         };
         let s_linear = sampler(wgpu::FilterMode::Linear);
         let s_nearest = sampler(wgpu::FilterMode::Nearest);
+        let s_trilinear = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
 
         let (ubuf, ubuf_slots, bg_u) = Self::uniform_buffer(&device, &bgl_u, 16);
         Ok(Renderer {
@@ -317,8 +342,10 @@ impl Renderer {
             p_stripes,
             p_stamp,
             p_straight,
+            p_mip,
             s_linear,
             s_nearest,
+            s_trilinear,
             ubuf,
             ubuf_slots,
             bg_u,
@@ -396,7 +423,9 @@ impl Renderer {
         let tex = self.device.create_texture(&tex_desc(
             w,
             h,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
         ));
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
@@ -417,19 +446,94 @@ impl Renderer {
                 depth_or_array_layers: 1,
             },
         );
+        Ok(self.gpu_layer(tex, generation, (w, h), false))
+    }
+
+    fn gpu_layer(
+        &self,
+        tex: wgpu::Texture,
+        generation: u64,
+        size: (u32, u32),
+        mipped: bool,
+    ) -> GpuLayer {
         let view = tex.create_view(&Default::default());
-        Ok(GpuLayer {
+        GpuLayer {
             generation,
-            size: (w, h),
+            size,
             linear: self.tex_bind_group(&view, &self.s_linear),
             nearest: self.tex_bind_group(&view, &self.s_nearest),
-            _tex: tex,
-        })
+            trilinear: self.tex_bind_group(&view, &self.s_trilinear),
+            mipped,
+            tex,
+        }
+    }
+
+    /// Gives `gl` a mip chain, if it hasn't one: each level the area average of the one above
+    /// (`fs_mip`, on the premultiplied texels the layer shaders sample). Made once per bitmap
+    /// generation, the first time a `composite_at` draws it smaller than it is.
+    fn ensure_mips(&self, gl: &mut GpuLayer) {
+        let (w, h) = gl.size;
+        let levels = 32 - w.max(h).leading_zeros();
+        if gl.mipped || levels < 2 {
+            return;
+        }
+        let mut desc = tex_desc(
+            w,
+            h,
+            wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        );
+        desc.mip_level_count = levels;
+        let tex = self.device.create_texture(&desc);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        fn level0(t: &wgpu::Texture) -> wgpu::TexelCopyTextureInfo<'_> {
+            wgpu::TexelCopyTextureInfo {
+                texture: t,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            }
+        }
+        enc.copy_texture_to_texture(
+            level0(&gl.tex),
+            level0(&tex),
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let level_view = |level: u32| {
+            tex.create_view(&wgpu::TextureViewDescriptor {
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                ..Default::default()
+            })
+        };
+        for k in 1..levels {
+            let (src, dst) = (level_view(k - 1), level_view(k));
+            let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.bgl_1,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&src),
+                }],
+            });
+            let mut p = begin_pass(&mut enc, &dst, Some(wgpu::Color::TRANSPARENT));
+            p.set_pipeline(&self.p_mip);
+            p.set_bind_group(0, &bind, &[]);
+            p.draw(0..3, 0..1);
+        }
+        self.queue.submit([enc.finish()]);
+        *gl = self.gpu_layer(tex, gl.generation, gl.size, true);
     }
 
     /// Uploads what the composite will draw and isn't on the GPU yet, and drops textures whose
     /// bitmap was replaced or removed.
-    fn sync(&mut self, plan: &Plan, layers: &Layers, level: Level) -> Result<(), RenderError> {
+    fn sync(&mut self, plan: &Plan, layers: &Layers, target: Target) -> Result<(), RenderError> {
         self.textures.retain(|(id, lvl), g| {
             layers
                 .nodes
@@ -441,20 +545,42 @@ impl Renderer {
             if node.output != Output::Image && node.output != Output::Mask {
                 continue;
             }
-            let Some(p) = layers.pick_best(&node.id, request_level(node, level)) else {
+            let Some(p) = layers.pick_best(&node.id, request_level(node, target.pick)) else {
                 continue;
             };
             let key = (node.id.clone(), p.level);
-            if self.textures.contains_key(&key) {
-                continue;
+            if !self.textures.contains_key(&key) {
+                let layer = self.upload(&p.entry.bitmap, p.entry.generation)?;
+                self.textures.insert(key.clone(), layer);
             }
-            let layer = self.upload(&p.entry.bitmap, p.entry.generation)?;
-            self.textures.insert(key, layer);
+            if target.minify && node.visible {
+                let dest = plan.dest_size_at(node, target.scale);
+                let node_m = node_aff(node, target.scale, dest);
+                let size = (p.entry.bitmap.width, p.entry.bitmap.height);
+                let m = image_aff(plan, node, &node_m, p.entry.rect, target.scale, size);
+                if minification(&m) > 1.0 {
+                    if let Some(mut gl) = self.textures.remove(&key) {
+                        self.ensure_mips(&mut gl);
+                        self.textures.insert(key, gl);
+                    }
+                }
+            }
         }
         match (&layers.background, &self.background) {
             (Some((_, g)), Some(have)) if have.generation == *g => {}
             (Some((bitmap, g)), _) => self.background = Some(self.upload(bitmap, *g)?),
             (None, _) => self.background = None,
+        }
+        if target.minify {
+            if let (Some(Background::Image { source_size, .. }), Some(mut bg)) =
+                (&plan.background, self.background.take())
+            {
+                let m = background_aff(source_size, target.scale, bg.size);
+                if minification(&m) > 1.0 {
+                    self.ensure_mips(&mut bg);
+                }
+                self.background = Some(bg);
+            }
         }
         Ok(())
     }
@@ -539,8 +665,59 @@ impl Renderer {
         level: Level,
     ) -> Result<Rgba8, RenderError> {
         let size = crate::buffer_size(plan.document_size, level);
+        let target = Target {
+            pick: level,
+            scale: level.factor(),
+            // the bytes export, `oblique render` and the parity baselines pin: bilinear, as ever
+            minify: false,
+        };
+        self.guarded(plan, layers, target, size)
+    }
+
+    /// Composites `plan` over `layers` into a frame of `size` pixels (the document's aspect; the
+    /// caller works it out) and reads it back as straight-alpha RGBA8. Each layer contributes the
+    /// best fresh bitmap it holds (`Level::BEST_FIRST`: baked, else working, else draft),
+    /// whatever the frame's size, and one drawn smaller than its bitmap is area averaged from a
+    /// mip chain (built once per bitmap, on first need) so fine marks keep their tone instead of
+    /// aliasing. At one bitmap pixel per frame pixel or more it draws as [`Renderer::composite`].
+    pub fn composite_at(
+        &mut self,
+        plan: &Plan,
+        layers: &Layers,
+        size: (u32, u32),
+    ) -> Result<Rgba8, RenderError> {
+        self.composite_at_sampling(plan, layers, size, true)
+    }
+
+    fn composite_at_sampling(
+        &mut self,
+        plan: &Plan,
+        layers: &Layers,
+        size: (u32, u32),
+        minify: bool,
+    ) -> Result<Rgba8, RenderError> {
+        let [doc_w, _] = plan.document_size;
+        let target = Target {
+            pick: Level::Baked,
+            scale: if doc_w > 0.0 {
+                size.0 as f64 / doc_w
+            } else {
+                1.0
+            },
+            minify,
+        };
+        self.guarded(plan, layers, target, size)
+    }
+
+    fn guarded(
+        &mut self,
+        plan: &Plan,
+        layers: &Layers,
+        target: Target,
+        size: (u32, u32),
+    ) -> Result<Rgba8, RenderError> {
         self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let result = self.composite_inner(plan, layers, level, size);
+        let result = self.composite_inner(plan, layers, target, size);
         let failed = pollster::block_on(self.device.pop_error_scope());
         if let Some(e) = failed {
             return Err(RenderError::Device(e.to_string()));
@@ -552,10 +729,10 @@ impl Renderer {
         &mut self,
         plan: &Plan,
         layers: &Layers,
-        level: Level,
+        target: Target,
         size: (u32, u32),
     ) -> Result<Rgba8, RenderError> {
-        self.sync(plan, layers, level)?;
+        self.sync(plan, layers, target)?;
         self.work_for(size)?;
         let slots_needed = plan.nodes.len() as u64 + 3;
         if slots_needed > self.ubuf_slots {
@@ -573,7 +750,7 @@ impl Renderer {
             enc: &mut enc,
             plan,
             layers,
-            level,
+            target,
             next_slot: 0,
         };
         if doc_w > 0.0 && doc_h > 0.0 {
@@ -625,6 +802,72 @@ fn request_level(node: &PlanNode, level: Level) -> Level {
     }
 }
 
+/// The node's own space to the frame (`withNodeTransform`): translate by the scaled `(x, y)`,
+/// then rotate and scale about the node's frame centre. `dest` is the frame the node occupies,
+/// scaled.
+fn node_aff(node: &PlanNode, scale: f64, dest: [f64; 2]) -> Aff {
+    let Some(t) = node.transform else {
+        return Aff::IDENTITY;
+    };
+    let (cx, cy) = (dest[0] / 2.0, dest[1] / 2.0);
+    Aff::translate(t.x * scale, t.y * scale)
+        .mul(Aff::translate(cx, cy))
+        .mul(Aff::rotate(t.rotation))
+        .mul(Aff::scale(t.scale_x, t.scale_y))
+        .mul(Aff::translate(-cx, -cy))
+}
+
+/// `drawAtRect`: a node's bitmap (`size` pixels) to the frame, given where it sits in the node's
+/// space: the raster rect it was cooked over, or the logical frame at the origin.
+fn image_aff(
+    plan: &Plan,
+    node: &PlanNode,
+    node_m: &Aff,
+    rect: Option<Rect>,
+    scale: f64,
+    size: (u32, u32),
+) -> Aff {
+    let rect = rect.unwrap_or_else(|| {
+        let [w, h] = plan.logical_frame(node);
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+        }
+    });
+    node_m
+        .mul(Aff::translate(rect.x * scale, rect.y * scale))
+        .mul(Aff::scale(
+            rect.w * scale / size.0 as f64,
+            rect.h * scale / size.1 as f64,
+        ))
+}
+
+/// An image background: native size, top left, scaled like every other draw.
+fn background_aff(source_size: &[f64; 2], scale: f64, size: (u32, u32)) -> Aff {
+    Aff::scale(
+        source_size[0] * scale / size.0 as f64,
+        source_size[1] * scale / size.1 as f64,
+    )
+}
+
+/// Bitmap pixels under one frame pixel, along the worse axis: above 1 the draw is a
+/// minification, the footprint a mip level is picked for.
+fn minification(m: &Aff) -> f64 {
+    let Some(inv) = m.invert() else {
+        return 1.0;
+    };
+    let [a, b, c, d, _, _] = inv.0;
+    let rho = a.hypot(b).max(c.hypot(d));
+    // a rotated 1:1 draw is 1 plus rounding, not a minification
+    if rho > 1.0 + 1e-3 {
+        rho
+    } else {
+        1.0
+    }
+}
+
 fn begin_pass<'e>(
     enc: &'e mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
@@ -656,7 +899,7 @@ struct Frame<'a> {
     enc: &'a mut wgpu::CommandEncoder,
     plan: &'a Plan,
     layers: &'a Layers,
-    level: Level,
+    target: Target,
     next_slot: u64,
 }
 
@@ -666,7 +909,7 @@ impl Frame<'_> {
     }
 
     fn factor(&self) -> f64 {
-        self.level.factor()
+        self.target.scale
     }
 
     fn clear(&mut self, dst: Slot, colour: wgpu::Color) {
@@ -708,11 +951,7 @@ impl Frame<'_> {
         // picture is decoded: never stale content.
         if let Some(Background::Image { source_size, .. }) = &self.plan.background {
             if let Some(bg) = &self.r.background {
-                let f = self.factor();
-                let m = Aff::scale(
-                    source_size[0] * f / bg.size.0 as f64,
-                    source_size[1] * f / bg.size.1 as f64,
-                );
+                let m = background_aff(source_size, self.factor(), bg.size);
                 self.draw_image(Slot::Target, bg, &m, 1.0, Blend::Normal);
             }
         }
@@ -733,7 +972,7 @@ impl Frame<'_> {
             if !node.visible || node.output != Output::Image {
                 continue;
             }
-            let [dest_w, dest_h] = plan.dest_size(node, self.level);
+            let [dest_w, dest_h] = plan.dest_size_at(node, self.factor());
             let node_m = self.node_matrix(node, dest_w, dest_h);
 
             if node.kind == NodeKind::Pixel && self.layers.is_source_missing(&node.id) {
@@ -743,7 +982,7 @@ impl Frame<'_> {
             }
             let Some(picked) = self
                 .layers
-                .pick_best(&node.id, request_level(node, self.level))
+                .pick_best(&node.id, request_level(node, self.target.pick))
             else {
                 continue; // still cooking (or not yet imported): draws nothing
             };
@@ -767,7 +1006,7 @@ impl Frame<'_> {
         }
         let Some(picked) = self
             .layers
-            .pick_best(&mask_node.id, request_level(mask_node, self.level))
+            .pick_best(&mask_node.id, request_level(mask_node, self.target.pick))
         else {
             return; // the mask is still cooking: draw nothing rather than show it unclipped
         };
@@ -778,7 +1017,7 @@ impl Frame<'_> {
         // The mask's coverage M, drawn alone, so outside its own rect M is 0 (as Canvas clears
         // outside the image a destination-in draws).
         self.clear(Slot::Plane, wgpu::Color::TRANSPARENT);
-        let [mw, mh] = plan.dest_size(mask_node, self.level);
+        let [mw, mh] = plan.dest_size_at(mask_node, self.factor());
         let node_m = self.node_matrix(mask_node, mw, mh);
         self.draw_node_image(Slot::Plane, mask_node, &picked, &node_m, 1.0, Blend::Normal);
 
@@ -794,16 +1033,7 @@ impl Frame<'_> {
     /// The node's own space to the buffer (`withNodeTransform`): translate by the level-scaled
     /// `(x, y)`, then rotate and scale about the node's frame centre.
     fn node_matrix(&self, node: &PlanNode, dest_w: f64, dest_h: f64) -> Aff {
-        let Some(t) = node.transform else {
-            return Aff::IDENTITY;
-        };
-        let f = self.factor();
-        let (cx, cy) = (dest_w / 2.0, dest_h / 2.0);
-        Aff::translate(t.x * f, t.y * f)
-            .mul(Aff::translate(cx, cy))
-            .mul(Aff::rotate(t.rotation))
-            .mul(Aff::scale(t.scale_x, t.scale_y))
-            .mul(Aff::translate(-cx, -cy))
+        node_aff(node, self.factor(), [dest_w, dest_h])
     }
 
     /// `drawAtRect`: the bitmap where it sits in the node's space, at the raster rect it was
@@ -820,22 +1050,16 @@ impl Frame<'_> {
         let Some(gl) = self.r.textures.get(&(node.id.clone(), picked.level)) else {
             return;
         };
-        let f = self.factor();
-        let rect = picked.entry.rect.unwrap_or_else(|| {
-            let [w, h] = self.plan.logical_frame(node);
-            Rect {
-                x: 0.0,
-                y: 0.0,
-                w,
-                h,
-            }
-        });
-        let m = node_m
-            .mul(Aff::translate(rect.x * f, rect.y * f))
-            .mul(Aff::scale(
-                rect.w * f / gl.size.0 as f64,
-                rect.h * f / gl.size.1 as f64,
-            ));
+        let size = (picked.entry.bitmap.width, picked.entry.bitmap.height);
+        debug_assert_eq!(size, gl.size);
+        let m = image_aff(
+            self.plan,
+            node,
+            node_m,
+            picked.entry.rect,
+            self.factor(),
+            size,
+        );
         self.draw_image(dst, gl, &m, opacity, blend);
     }
 
@@ -879,6 +1103,7 @@ impl Frame<'_> {
         opacity: f32,
         blend: u32,
         stripe: f32,
+        lod: f32,
     ) -> Option<(u32, [u32; 4])> {
         let inv = m.invert()?;
         let bb = self.bounds(m, local)?;
@@ -890,7 +1115,7 @@ impl Frame<'_> {
             p: [local.0, local.1, opacity, blend as f32],
             bb: [bb[0] as f32, bb[1] as f32, bb[2] as f32, bb[3] as f32],
             tgt: [bw as f32, bh as f32, 0.0, 0.0],
-            q: [stripe, 0.0, 0.0, 0.0],
+            q: [stripe, lod, 0.0, 0.0],
         };
         let slot = self.take_slot();
         self.r
@@ -903,13 +1128,22 @@ impl Frame<'_> {
     fn draw_image(&mut self, dst: Slot, gl: &GpuLayer, m: &Aff, opacity: f64, blend: Blend) {
         let local = (gl.size.0 as f32, gl.size.1 as f32);
         let id = blend.shader_id();
-        let Some((slot, bb)) = self.uniforms(m, local, opacity as f32, id, 0.0) else {
+        // a layer drawn smaller than its bitmap samples the mip level its footprint matches
+        let rho = minification(m);
+        let lod = if self.target.minify && gl.mipped && rho > 1.0 {
+            rho.log2() as f32
+        } else {
+            0.0
+        };
+        let Some((slot, bb)) = self.uniforms(m, local, opacity as f32, id, 0.0, lod) else {
             return;
         };
         if id != 0 {
             self.copy(dst, Slot::Snap, Some(bb));
         }
-        let bind = if m.is_pixel_aligned() {
+        let bind = if lod > 0.0 {
+            &gl.trilinear
+        } else if m.is_pixel_aligned() {
             &gl.nearest
         } else {
             &gl.linear
@@ -929,7 +1163,8 @@ impl Frame<'_> {
     /// `drawStripedPlaceholder`: in the node's frame `w` x `h`, stripes `max(8, round(min / 40))` wide.
     fn draw_stripes(&mut self, dst: Slot, node_m: &Aff, w: f64, h: f64) {
         let stripe = (w.min(h) / 40.0).round().max(8.0);
-        let Some((slot, _)) = self.uniforms(node_m, (w as f32, h as f32), 1.0, 0, stripe as f32)
+        let Some((slot, _)) =
+            self.uniforms(node_m, (w as f32, h as f32), 1.0, 0, stripe as f32, 0.0)
         else {
             return;
         };
