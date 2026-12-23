@@ -20,6 +20,8 @@
 mod common;
 #[path = "common/limits.rs"]
 mod limits;
+#[path = "common/shrunk.rs"]
+mod shrunk;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -627,7 +629,15 @@ fn the_cooked_layers_composite_to_todays_picture() {
                         return;
                     }
                 };
-                let Some(d) = dump::diff(&image, today) else {
+                // the shrunk stripe layers of render-parity are left out (shrunk.rs) and pinned instead
+                let excluded = shrunk::shrunk_stripes(&name, &plan, image.width, image.height);
+                if name == "render-parity" {
+                    match shrunk::pins_the_average(&mut renderer, &plan, &layers, level) {
+                        Ok(line) => eprintln!("{line}"),
+                        Err(e) => failures.push(format!("{name} {level:?}: {e}")),
+                    }
+                }
+                let Some(d) = dump::diff_outside(&image, today, &excluded) else {
                     failures.push(format!(
                         "{name} {level:?}: composite {}x{}, today's {}x{}",
                         image.width, image.height, today.width, today.height

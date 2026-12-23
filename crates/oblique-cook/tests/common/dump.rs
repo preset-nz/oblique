@@ -306,11 +306,26 @@ fn premultiplied(p: &[u8]) -> [u8; 4] {
 
 /// The difference of two bitmaps, on premultiplied channels; `None` when the sizes differ.
 pub fn diff(a: &Rgba8, b: &Rgba8) -> Option<Diff> {
+    diff_outside(a, b, &[])
+}
+
+/// [`diff`] over the pixels `excluded` leaves in (`excluded[i]` is pixel `i`, row by row; empty
+/// leaves out nothing). The shares are of every pixel, so a limit means the same
+/// number of pixels as with nothing left out.
+pub fn diff_outside(a: &Rgba8, b: &Rgba8, excluded: &[bool]) -> Option<Diff> {
     if (a.width, a.height) != (b.width, b.height) {
         return None;
     }
     let (mut sum, mut over, mut max) = (0u64, 0u64, 0u8);
-    for (p, q) in a.data.chunks_exact(4).zip(b.data.chunks_exact(4)) {
+    for (i, (p, q)) in a
+        .data
+        .chunks_exact(4)
+        .zip(b.data.chunks_exact(4))
+        .enumerate()
+    {
+        if excluded.get(i).copied().unwrap_or(false) {
+            continue;
+        }
         let mut any = false;
         for (x, y) in premultiplied(p).iter().zip(premultiplied(q)) {
             let d = x.abs_diff(y);

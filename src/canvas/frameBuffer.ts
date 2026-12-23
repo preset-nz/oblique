@@ -3,9 +3,10 @@ import { ensureBuffer } from './bufferGeometry';
 
 /**
  * The picture the viewport shows: the last `frame` Rust composited (Epic 29 story 6), held as an
- * `OffscreenCanvas` at the frame's own size (the document at WORKING). `app/cookFeed.ts` draws
- * each frame into it and the viewport blits it, so pan and zoom only re-blit it and never ask Rust
- * for anything. It is a canvas, not a bitmap, so the eyedropper (`sampleBuffer.ts`) reads it as it
+ * `OffscreenCanvas` at the frame's own size (the document times the view's scale, at most 1:
+ * Rust follows the zoom, `app/cookFeed.ts` `reportViewScale`). `app/cookFeed.ts` draws
+ * each frame into it and the viewport blits it, so pan only re-blits it, and a zoom re-blits the old frame until
+ * a new one lands at the new size. It is a canvas, not a bitmap, so the eyedropper (`sampleBuffer.ts`) reads it as it
  * always has.
  *
  * Module scope, outside React and the scene, like `scene/cache.ts`: it is pixels, and they change

@@ -1,11 +1,6 @@
-import type { Resolution } from '@/scene/types';
-
 const CHECKER_SQUARE_PX = 16;
 const CHECKER_LIGHT = '#3a3a3a';
 const CHECKER_DARK = '#2a2a2a';
-
-/** On-screen composite target — the WORKING resolution (architecture.md §Compositor). Rust composites at it. */
-export const DISPLAY_LEVEL: Resolution = 'working';
 
 /**
  * Per-context pattern cache: a 2x2-square tile built once on an
@@ -59,8 +54,9 @@ export function viewChangeNeedsPaint(
 
 /**
  * Blit the frame buffer (Rust's last composite, `frameBuffer.ts`) onto the visible canvas: checkerboard first (so
- * transparency in the composite shows through), then the buffer scaled up
- * to document size. `ctx` is expected to already carry the document->screen
+ * transparency in the composite shows through), then the buffer scaled to
+ * document size (it is the document times the view's scale, at most 1: Rust chooses, so nothing
+ * here assumes a size). `ctx` is expected to already carry the document->screen
  * view transform (see `Viewport.tsx`); this draws purely in document space
  * and never allocates — the cheap per-frame path pan/zoom drives.
  */
