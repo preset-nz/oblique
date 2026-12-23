@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { create } from 'zustand';
 import {
   Dialog,
@@ -31,10 +32,12 @@ export function openDocumentSettingsDialog(): void {
 export function DocumentSettingsDialog() {
   const open = useDocumentSettingsDialogStore((s) => s.open);
   const setOpen = useDocumentSettingsDialogStore((s) => s.setOpen);
+  // Focus starts on the dialog, not its first control: a focus ring on 1:1 reads as the chosen aspect.
+  const popup = useRef<HTMLDivElement>(null);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
+      <DialogContent ref={popup} initialFocus={popup}>
         <DialogHeader>
           <DialogTitle>Document Settings</DialogTitle>
           <DialogDescription>

@@ -8,6 +8,8 @@ import {
   describeLongEdge,
   longEdgeOf,
   nextDocumentSize,
+  resizedToLongEdge,
+  turnedSize,
 } from './aspect';
 
 describe('longEdgeOf', () => {
@@ -113,5 +115,28 @@ describe('describeDocumentSize', () => {
 
   it('returns landscape/null for an empty document', () => {
     expect(describeDocumentSize([0, 0])).toEqual({ presetId: null, orientation: 'landscape' });
+  });
+});
+
+describe('a page that matches no preset', () => {
+  it('keeps its shape when it is turned', () => {
+    expect(turnedSize([3000, 1300], 'portrait')).toEqual([1300, 3000]);
+    expect(turnedSize([1300, 3000], 'landscape')).toEqual([3000, 1300]);
+    expect(turnedSize([3000, 1300], 'landscape')).toEqual([3000, 1300]);
+  });
+
+  it('keeps its ratio and orientation on a new longest side', () => {
+    expect(resizedToLongEdge([3000, 1500 / 1.25], 1500)).toEqual([1500, 600]);
+    expect(resizedToLongEdge([1200, 3000], 1500)).toEqual([600, 1500]);
+  });
+});
+
+describe('resizedToLongEdge', () => {
+  it('applies a preset aspect exactly, whatever the current rounding', () => {
+    expect(resizedToLongEdge([3496, 1092], 3840)).toEqual([3840, 1200]);
+  });
+
+  it('gives an empty document a square page', () => {
+    expect(resizedToLongEdge([0, 0], 1280)).toEqual([1280, 1280]);
   });
 });
