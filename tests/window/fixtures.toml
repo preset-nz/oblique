@@ -1,0 +1,186 @@
+# Window tests on the window-check fixtures (tests/window/fixtures, pinned by `just check`): each
+# opens as Finder opens it, from the copy `just smoke` makes, and the rest are the steps of a
+# window check that the menu bar and the title can answer. What the canvas shows (blur,
+# curves, cut letters, depth maps) and anything done with the pointer stays with a person:
+# see each fixture's Notes.
+
+name = "Window-check fixtures"
+
+[[test]]
+name = "blur-radius opens"
+covers = "blur-radius window check, step 0"
+steps = [
+  { open = "fixtures/blur-radius.oblique" },
+  { window_title = "blur-radius.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "depth-map opens"
+covers = "depth-map window check, step 0"
+steps = [
+  { open = "fixtures/depth-map.oblique" },
+  { window_title = "depth-map.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "jpeg-corrupt opens"
+covers = "jpeg-corrupt window check, step 0"
+steps = [
+  { open = "fixtures/jpeg-corrupt.oblique" },
+  { window_title = "jpeg-corrupt.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "layer-as-driver opens"
+covers = "layer-as-driver window check, step 0; app-cook-in-rust, drivers"
+steps = [
+  { open = "fixtures/layer-as-driver.oblique" },
+  { window_title = "layer-as-driver.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "layers-left opens"
+covers = "layers-left window check, step 0"
+steps = [
+  { open = "fixtures/layers-left.oblique" },
+  { window_title = "layers-left.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "levels-curve opens"
+covers = "levels-curve window check, step 0; app-cook-in-rust, Levels"
+steps = [
+  { open = "fixtures/levels-curve.oblique" },
+  { window_title = "levels-curve.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "script-layer opens"
+covers = "script-layer window check, step 0"
+steps = [
+  { open = "fixtures/script-layer.oblique" },
+  { window_title = "script-layer.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "solid-colour opens"
+covers = "solid-colour window check, step 0; app-cook-in-rust, generator"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { window_title = "solid-colour.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "text-overflow opens"
+covers = "text-overflow window check, step 0"
+steps = [
+  { open = "fixtures/text-overflow.oblique" },
+  { window_title = "text-overflow.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "a saved document enables Layer > Add > Script"
+covers = "script-layer f: a script is written beside the saved file"
+steps = [
+  { open = "fixtures/script-layer.oblique" },
+  { window_title = "script-layer.oblique" },
+  { expect = "Layer > Add > Script", enabled = true },
+  { expect = "Layer > Add > Script from File…", enabled = true },
+]
+
+[[test]]
+name = "Add Solid Colour is one undo step and redo brings it back"
+covers = "solid-colour a: one undo removes it whole, redo brings it back"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { window_title = "solid-colour.oblique" },
+  { menu = "Layer > Add > Solid Colour" },
+  { window_title = "solid-colour.oblique *" },
+  # the fixture has no history, so a single undo that leaves Undo off took the whole layer
+  { menu = "Edit > #1" },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { window_title = "solid-colour.oblique" },
+  { menu = "Edit > #2" },
+  { expect = "Edit > #2", title = "Redo", enabled = false },
+  { expect = "Edit > #1", enabled = true },
+  { window_title = "solid-colour.oblique *" },
+]
+
+[[test]]
+name = "a Solid Colour layer can't have its image replaced"
+covers = "solid-colour h: Layer > Replace Image… is greyed for a Solid Colour layer"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { expect = "Layer > Replace Image…", enabled = false },
+  # the new Solid Colour layer is selected
+  { menu = "Layer > Add > Solid Colour" },
+  { expect = "Layer > Replace Image…", enabled = false },
+]
+
+[[test]]
+name = "duplicating a layer is one undo step"
+covers = "solid-colour e: Duplicate"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { menu = "Layer > Add > Solid Colour" },
+  { menu = "Edit > Duplicate" },
+  { expect = "Edit > #1", title = "Undo Duplicate Layer" },
+]
+
+[[test]]
+name = "opening another document while a cook runs leaves the new one clean"
+covers = "app-cook-in-rust: open another document while a WORKING cook runs (the document's side only: what the canvas shows stays with a person)"
+steps = [
+  { open = "fixtures/levels-curve.oblique" },
+  { window_title = "levels-curve.oblique" },
+  { open = "fixtures/layer-as-driver.oblique" },
+  { window_title = "layer-as-driver.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
