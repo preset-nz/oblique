@@ -1,0 +1,70 @@
+# Window tests for the View menu: the ticks follow the state, and view state is not an undo
+# step. The two panels' state is remembered between launches (localStorage), so each test
+# that changes it sets it back before it ends; `just smoke` also restores the webview's
+# storage after a run, so a failing step leaves nothing behind.
+
+name = "View menu"
+
+[[test]]
+name = "the panels' ticks follow their toggles"
+covers = "layers-left d, View > Show Left Panel and Show Right Panel"
+steps = [
+  { expect = "View > Show Left Panel", checked = true },
+  { menu = "View > Show Left Panel" },
+  { expect = "View > Show Left Panel", checked = false },
+  { expect = "View > Show Right Panel", checked = true },
+  { menu = "View > Show Right Panel" },
+  { expect = "View > Show Right Panel", checked = false },
+  { menu = "View > Show Left Panel" },
+  { expect = "View > Show Left Panel", checked = true },
+  { menu = "View > Show Right Panel" },
+  { expect = "View > Show Right Panel", checked = true },
+  # view state: no undo step, no unsaved mark
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { window_title = "Untitled-1" },
+]
+
+[[test]]
+name = "a collapsed panel stays collapsed after a relaunch"
+covers = "layers-left e, the panels come back as left"
+steps = [
+  { menu = "View > Show Right Panel" },
+  { expect = "View > Show Right Panel", checked = false },
+  { relaunch = true },
+  { window_title = "Untitled-1" },
+  { expect = "View > Show Right Panel", checked = false },
+  { expect = "View > Show Left Panel", checked = true },
+  # put it back
+  { menu = "View > Show Right Panel" },
+  { expect = "View > Show Right Panel", checked = true },
+]
+
+[[test]]
+name = "Snap to Layers and Show Selection Fill toggle without an undo step"
+covers = "snapping, selection fill ticks"
+steps = [
+  { menu = "View > Snap to Layers" },
+  { expect = "View > Snap to Layers", checked = false },
+  { menu = "View > Snap to Layers" },
+  { expect = "View > Snap to Layers", checked = true },
+  { menu = "View > Show Selection Fill" },
+  { expect = "View > Show Selection Fill", checked = false },
+  { menu = "View > Show Selection Fill" },
+  { expect = "View > Show Selection Fill", checked = true },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { window_title = "Untitled-1" },
+]
+
+[[test]]
+name = "zoom commands leave the document alone"
+covers = "View > Zoom In, Zoom Out, Fit in Window, Actual Size"
+steps = [
+  { open = "fixtures/layers-left.oblique" },
+  { window_title = "layers-left.oblique" },
+  { menu = "View > Zoom In" },
+  { menu = "View > Zoom Out" },
+  { menu = "View > Actual Size" },
+  { menu = "View > Fit in Window" },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { window_title = "layers-left.oblique" },
+]

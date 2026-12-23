@@ -1,0 +1,129 @@
+# Window tests for the menu bar of a fresh launch: which commands are there and whether they
+# are on or off. Run with `just smoke` (app-smoke). Each test starts from a fresh launch and
+# the app is killed at the end. `covers` says what the test replaces: there is no human test
+# plan for these, so it names the thing checked.
+#
+# Not here, because app-smoke can't see it while the app is in the background: any dialog
+# (Open, Save As, Export, the close guard, Revert) and anything inside the page (Document
+# Settings opening, the status bar, panels' contents).
+
+name = "App and menus"
+
+[[test]]
+name = "launches to an untitled document"
+covers = "launch"
+steps = [
+  { window_title = "Untitled-1" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "Edit > #2", title = "Redo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+]
+
+[[test]]
+name = "the sidecar is up in a debug bundle"
+covers = "launch, sidecar found by the bundle"
+steps = [
+  # Layer > Add > Solid Colour is enabled once the sidecar has reported the `solid` op, so
+  # this fails when the bundle can't start its sidecar (through uv, in this checkout).
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
+name = "the app menu has Settings and names the app in Quit"
+covers = "menu standard"
+steps = [
+  { expect = "{app} > About {app}", enabled = true },
+  { expect = "{app} > Settings…", enabled = true },
+  { expect = "{app} > Hide {app}", enabled = true },
+  { expect = "{app} > Quit {app}", enabled = true },
+]
+
+[[test]]
+name = "the File menu"
+covers = "File menu"
+steps = [
+  { expect = "File > New", enabled = true },
+  { expect = "File > Open…", enabled = true },
+  { expect = "File > Open Recent", enabled = true },
+  { expect = "File > Close", enabled = true },
+  { expect = "File > Save", enabled = true },
+  { expect = "File > Save As…", enabled = true },
+  { expect = "File > Revert to Saved…", enabled = false },
+  { expect = "File > Import…", enabled = true },
+  { expect = "File > Export PNG…", enabled = true },
+  { expect = "File > Export Proof…", enabled = true },
+  { expect = "File > Document Settings…", enabled = true },
+]
+
+[[test]]
+name = "the Edit menu"
+covers = "Edit menu"
+steps = [
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "Edit > #2", title = "Redo", enabled = false },
+  { expect = "Edit > Duplicate", enabled = true },
+  { expect = "Edit > Cut", enabled = true },
+  { expect = "Edit > Copy", enabled = true },
+  { expect = "Edit > Paste", enabled = true },
+  { expect = "Edit > Select All", enabled = true },
+]
+
+[[test]]
+name = "the View menu"
+covers = "View menu, panel and snap ticks at their defaults"
+steps = [
+  # The panels' ticks are remembered between launches (localStorage), so this reads them at
+  # the defaults: `just smoke` puts them back after a run.
+  { expect = "View > Show Left Panel", enabled = true, checked = true },
+  { expect = "View > Show Right Panel", enabled = true, checked = true },
+  { expect = "View > Zoom In", enabled = true },
+  { expect = "View > Zoom Out", enabled = true },
+  { expect = "View > Fit in Window", enabled = true },
+  { expect = "View > Actual Size", enabled = true },
+  { expect = "View > Snap to Layers", enabled = true, checked = true },
+  { expect = "View > Show Selection Fill", enabled = true, checked = true },
+]
+
+[[test]]
+name = "the Layer menu in an untitled document"
+covers = "Layer menu enabled states"
+steps = [
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+  # A script is written beside the saved file, so an untitled document has nowhere for one;
+  # Script from File… stores a path and needs none.
+  { expect = "Layer > Add > Script", enabled = false },
+  { expect = "Layer > Add > Script from File…", enabled = true },
+  { expect = "Layer > Bring Forward", enabled = true },
+  { expect = "Layer > Send Backward", enabled = true },
+  { expect = "Layer > Bring to Front", enabled = true },
+  { expect = "Layer > Send to Back", enabled = true },
+  # Both need a selected layer of the right kind.
+  { expect = "Layer > Replace Image…", enabled = false },
+  { expect = "Layer > Create Depth Map", enabled = false },
+]
+
+[[test]]
+name = "the Type, Select and Window menus"
+covers = "Type, Select, Window menus"
+steps = [
+  { expect = "Type > Replace Font…", enabled = true },
+  { expect = "Type > Convert to Outlines", enabled = true },
+  # Both wait for a marquee or a selection.
+  { expect = "Select > Save Selection", enabled = false },
+  { expect = "Select > Deselect", enabled = false },
+  { expect = "Window > Minimize", enabled = true },
+  { expect = "Window > Zoom", enabled = true },
+]
+
+[[test]]
+name = "Document Settings is a command that does not edit"
+covers = "File > Document Settings…"
+steps = [
+  # Whether its dialog shows is inside the page, which app-smoke can't read. What it can say
+  # is that choosing the item leaves the document alone: no undo step, no unsaved mark.
+  { menu = "File > Document Settings…" },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { window_title = "Untitled-1" },
+  { windows = 1 },
+]

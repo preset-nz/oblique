@@ -269,6 +269,42 @@ cook-parity-doc:
 bench-depth image *args:
     PYTHONPATH=sidecar uv run --project sidecar python -m bench.depth_providers "{{absolute_path(image)}}" {{args}}
 
+# Window tests (tests/window/*.toml) against a debug bundle, through the menu bar, with the
+# app in the background. Needs `app-smoke` (`just build` in its repo) and a logged-in session,
+# so it isn't part of `check`. Quit Oblique and `just run` first: it refuses to start while a
+# copy is open. Its own target dir (target/smoke), so it doesn't rebuild over the dev binary.
+# A debug bundle starts its sidecar through uv in this checkout's sidecar/ (the path is baked
+# in at build time), so `just install` must have run; the empty sidecar/dist/ is made because
+# tauri-build wants bundle.resources to exist. The tests open a copy of tests/window in a temp
+# folder, since a document's checks write files beside it. The bundle has the real app's
+# identifier, so it shares its data: the recent documents, the window state, the trusted
+# scripts, the font preferences and the webview's storage (the panels) are kept before the run
+# and put back after it.
+# `just smoke` runs the window tests; `just smoke --only "undo"` runs those whose name has "undo".
+[group('quality')]
+[positional-arguments]
+smoke *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The restore below would overwrite a running copy's data, and app-smoke refuses to start beside one anyway.
+    if pgrep -x oblique >/dev/null; then echo "Oblique is running (the app or just run): quit it first" >&2; exit 1; fi
+    mkdir -p sidecar/dist/oblique-sidecar
+    CARGO_TARGET_DIR="{{justfile_directory()}}/target/smoke" pnpm tauri build --debug --bundles app
+    data="$HOME/Library/Application Support/nz.preset.oblique"
+    web="$HOME/Library/WebKit/nz.preset.oblique"
+    work="$(mktemp -d "${TMPDIR:-/tmp}/oblique-smoke.XXXXXX")"
+    mkdir -p "$data" "$web" "$work/data" "$work/web" "$work/plans"
+    rsync -a --exclude models "$data/" "$work/data/"
+    rsync -a "$web/" "$work/web/"
+    restore() {
+        rsync -a --delete --exclude models "$work/data/" "$data/"
+        rsync -a --delete "$work/web/" "$web/"
+        rm -r "$work"
+    }
+    trap restore EXIT
+    cp -R tests/window/. "$work/plans/"
+    app-smoke run --app "target/smoke/debug/bundle/macos/Oblique.app" "$@" "$work/plans"
+
 # Fix lint/format issues in place (hooks only ever check; this writes).
 [group('quality')]
 fmt:
