@@ -46,7 +46,7 @@ use crate::keys::{
 use crate::prefix::{first_diff, is_prefix, Prefix, PrefixEntry};
 use crate::scene::{
     read_scene, Background, Driver, Generator, Kind, Layer, Mask, Scene, ScriptSource,
-    SpriteSource, TextLayer,
+    SpriteSource, TextLayer, DEFAULT_PALETTE,
 };
 use crate::script;
 use crate::sidecar::{is_cancelled, Launch, Sidecar, SidecarLink, REQUEST_TIMEOUT};
@@ -1307,15 +1307,24 @@ impl Run<'_> {
         let line_width = controls
             .line_width
             .map_or(LINE_WIDTH, |default| s.line_width.unwrap_or(default));
+        let palette = controls
+            .palette
+            .as_deref()
+            .map_or(&DEFAULT_PALETTE[..], |default| {
+                s.palette.as_deref().unwrap_or(default)
+            });
         // everything the drawing reads besides the geometry: the run, the size, the level (which
         // sets the stride), the layer's look and each sprite's source
         let run_key = self.caches.run_key(&layer.id, &hash, s, page_px);
-        let sprite_keys = sprite_keys(s, self.project, level, &|n, l| {
-            self.caches.generation_of(n, l)
+        // an undeclared sprite list isn't drawn, so nothing about it is part of the drawing
+        let sprite_keys = controls.sprites.then(|| {
+            sprite_keys(s, self.project, level, &|n, l| {
+                self.caches.generation_of(n, l)
+            })
         });
         let draw_key = format!(
             "{run_key}|{width}x{height}|{factor}|{:?}|{:?}|{}|{:?}|{:?}",
-            level, colour, line_width, s.palette, sprite_keys
+            level, colour, line_width, palette, sprite_keys
         );
         let slot = (layer.id.clone(), level);
         if let Some((key, page)) = self.caches.script_pages.get(&slot) {
@@ -1330,13 +1339,18 @@ impl Run<'_> {
         canvas.colour = colour.map(|c| c as f32);
         canvas.line_width = line_width as f32;
         canvas.palette = Palette::new(
-            s.palette
+            palette
                 .iter()
                 .map(|(at, c)| (*at as f32, [c[0] as f32, c[1] as f32, c[2] as f32]))
                 .collect(),
         )
         .ok();
-        canvas.sprites = self.script_sprites(layer, s, level);
+        if controls.sprites {
+            canvas.sprites = self.script_sprites(layer, s, level);
+        } else {
+            self.caches.sprites.remove(&layer.id);
+            self.caches.sprite_warnings.remove(&layer.id);
+        }
         canvas.stride = draft_stride(level, &geometry);
         let page = draw(&geometry, &canvas);
         self.caches

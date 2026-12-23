@@ -141,7 +141,7 @@ fn scripted(file: &str, seed: i64) -> Scene {
                     units: Some("px".into()),
                     colour: Some([1.0, 0.0, 0.0, 1.0]),
                     line_width: Some(1.0),
-                    palette: oblique_cook::scene::DEFAULT_PALETTE.to_vec(),
+                    palette: None,
                     sprites: vec![],
                 })),
             },

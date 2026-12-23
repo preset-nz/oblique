@@ -144,12 +144,15 @@ def controls_of(params, units):
 
     ink = control(params, "ink")
     width = control(params, "line_width")
+    palette = control(params, "palette")
     return {
         "units": units,
         "ink": list(ink.default) if ink else None,
         "line_width": width.default if width else None,
-        "palette": None,
-        "sprites": False,
+        "palette": [[at, list(rgb)] for at, rgb in palette.default]
+        if palette
+        else None,
+        "sprites": control(params, "sprites") is not None,
     }
 
 

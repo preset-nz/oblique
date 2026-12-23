@@ -63,7 +63,7 @@ fn scene() -> Scene {
                     units: None,
                     colour: None,
                     line_width: None,
-                    palette: oblique_cook::scene::DEFAULT_PALETTE.to_vec(),
+                    palette: None,
                     sprites: vec![],
                 })),
             },

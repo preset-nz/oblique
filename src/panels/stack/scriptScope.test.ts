@@ -42,7 +42,7 @@ describe('a script layer in the scene', () => {
     const { id } = scripted();
     const generator = generatorOf(id);
     expect(generator).toMatchObject({ kind: 'script', file: 'scripts/sketch.py', params: [] });
-    for (const key of ['seed', 'units', 'colour', 'lineWidth']) {
+    for (const key of ['seed', 'units', 'colour', 'lineWidth', 'palette']) {
       expect(generator).not.toHaveProperty(key);
     }
   });
@@ -97,6 +97,44 @@ describe('the script scope', () => {
       ['width', 'number', 'Line width (px)'],
     ]);
     expect(buildScriptScope([]).schema.groups.flatMap((g) => g.rows)).toEqual([]);
+  });
+
+  it('a palette and sprites sit where they are declared', () => {
+    const dusk = [
+      { at: 0, colour: [0, 0, 1, 1] },
+      { at: 1, colour: [1, 0.5, 0, 1] },
+    ];
+    const declared: ScriptParamSpec[] = [
+      { name: 'marks', type: 'sprites', default: null, scale: 'none', label: 'Marks' },
+      specs[0],
+      {
+        name: 'tones',
+        type: 'palette',
+        default: dusk,
+        scale: 'none',
+        label: 'Tones',
+        description: 'Cold to warm',
+      },
+    ];
+    const { id, modId } = scripted();
+    const scope = buildScriptScope(declared, id);
+    const rows = scope.schema.groups.flatMap((g) => g.rows);
+    expect(rows).toMatchObject([
+      { path: 'marks', kind: 'script-sprites', label: 'Marks', layerId: id },
+      { path: 'count', label: 'Count' },
+      { path: 'tones', kind: 'script-palette', label: 'Tones', description: 'Cold to warm' },
+    ]);
+    // the declared default shows while nothing is stored, and nothing is stored by reading it
+    expect(scope.read({ nodeId: id, modId }, {})).toEqual({ marks: [], count: 100, tones: dusk });
+    expect(generatorOf(id)).not.toHaveProperty('palette');
+    const red = [dusk[0], { at: 1, colour: [1, 0, 0, 1] }];
+    scope.write?.('tones', red, { nodeId: id, modId }, {});
+    expect(generatorOf(id).palette).toEqual(red);
+    expect(scope.read({ nodeId: id, modId }, {}).tones).toEqual(red);
+    // the sprite list changes by its own commands: the scope writes nothing for it
+    const before = generatorOf(id);
+    scope.write?.('marks', [], { nodeId: id, modId }, {});
+    expect(generatorOf(id)).toBe(before);
   });
 
   it('writes ink to the node colour', () => {

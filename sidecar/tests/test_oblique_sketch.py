@@ -187,6 +187,70 @@ def test_reading_ink_or_line_width_is_refused_with_a_sentence(name, rest):
     )
 
 
+def test_palette_defaults_take_colours_or_stops_and_refuse_the_rest():
+    def stops(*args):
+        return [(s["at"], s["colour"]) for s in param.palette(*args).wire_default()]
+
+    red, blue = [1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]
+    black, white = [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]
+    assert stops() == [(0.0, black), (1.0, white)]
+    # colours, spread evenly; hex or (r, g, b)
+    assert stops(("#ff0000", (0, 0, 1), "#ffffff")) == [
+        (0.0, red),
+        (0.5, blue),
+        (1.0, white),
+    ]
+    # two (r, g, b) tuples are colours, not stops
+    assert stops([(1, 0, 0), (0, 0, 1)]) == [(0.0, red), (1.0, blue)]
+    # (at, colour) pairs, which may repeat a position and needn't reach the ends
+    assert stops(((0.25, "#ff0000"), (0.25, (0, 0, 1)), (0.5, "#000000"))) == [
+        (0.25, red),
+        (0.25, blue),
+        (0.5, black),
+    ]
+    too_few = "param.palette needs two or more colours."
+    for bad in (
+        "#ff0000",
+        ("#ff0000",),
+        (),
+        None,
+        ("#ff0000", "red"),
+        ("#ff0000", "#fff"),
+        ("#ff0000", (1, 0)),
+        ((0.0, "#ff0000"), "#0000ff"),
+        ((0.0, "#ff0000"),),
+    ):
+        with pytest.raises(ScriptError) as e:
+            param.palette(bad)
+        assert str(e.value) == too_few, bad
+    order = "param.palette stops have to run in order from 0 to 1."
+    for bad in (
+        ((1.0, "#ff0000"), (0.0, "#0000ff")),
+        ((0.0, "#ff0000"), (1.5, "#0000ff")),
+        ((-0.5, "#ff0000"), (1.0, "#0000ff")),
+        ((0.0, "#ff0000"), (float("nan"), "#0000ff")),
+    ):
+        with pytest.raises(ScriptError) as e:
+            param.palette(bad)
+        assert str(e.value) == order, bad
+
+    class S(Sketch):
+        tones = param.palette()
+        marks = param.sprites(label="Marks")
+
+    sketch = S(Page(10, 10))
+    for name in ("tones", "marks"):
+        with pytest.raises(ScriptError, match=f"self.{name} is applied when Oblique"):
+            getattr(sketch, name)
+    assert S.declared()["marks"].spec("mm") == {
+        "name": "marks",
+        "type": "sprites",
+        "default": None,
+        "scale": "none",
+        "label": "Marks",
+    }
+
+
 def test_seed_and_units_read_in_generate():
     class S(Sketch):
         start = param.seed(7)

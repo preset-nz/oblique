@@ -663,7 +663,7 @@ impl ObjectModel for Oblique {
                 )
                 .described(
                     "Palette",
-                    "The colours a point's value picks from: stops from 0 to 1, with the colour at each. A point with a colour of its own ignores it.",
+                    "The colours a point's value picks from: stops from 0 to 1, with the colour at each. A point with a colour of its own ignores it. Shows when the script declares it.",
                 ),
         );
         // One entry of a script's sprite set: a layer's picture or an image file, stamped at each

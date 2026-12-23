@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PixelNode, SceneNode, ScriptGenerator } from '@/scene/types';
+import type { PaletteStop, PixelNode, SceneNode, ScriptGenerator } from '@/scene/types';
 import {
   addStopAfter,
   gradientCss,
@@ -95,7 +95,7 @@ describe('the layers Add sprite offers', () => {
 });
 
 describe('the palette edits', () => {
-  const stops = gen([]).palette;
+  const stops = gen([]).palette as PaletteStop[];
 
   it('a position change keeps the stops in order and inside 0 to 1', () => {
     expect(withStop(stops, 0, { at: 2 }).map((s) => s.at)).toEqual([1, 1]);

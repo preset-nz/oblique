@@ -40,6 +40,8 @@ _HELPERS = (
     "units",
     "ink",
     "line_width",
+    "palette",
+    "sprites",
 )
 _CONDITIONS = ("equals", "not_equals", "is_in", "not_in")
 

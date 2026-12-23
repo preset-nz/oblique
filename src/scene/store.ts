@@ -12,7 +12,6 @@ import {
 import { driverRefusal, followRefusal } from './maskInputs';
 import {
   type BlendMode,
-  DEFAULT_PALETTE,
   IDENTITY_TRANSFORM_2D,
   isGeneratorNode,
   isPixelMaskRef,
@@ -733,7 +732,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           id: crypto.randomUUID(),
           file,
           params: [],
-          palette: DEFAULT_PALETTE.map((st) => ({ ...st })),
           sprites: [],
         },
       };
