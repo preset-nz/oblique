@@ -11,7 +11,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use oblique_cook::scene::{
-    read_scene, Generator, Kind, Layer, Modifier, Scene, ScriptSource, SpriteSource, DEFAULT_PALETTE,
+    read_scene, Generator, Kind, Layer, Modifier, Scene, ScriptSource, SpriteSource,
+    DEFAULT_PALETTE,
 };
 use oblique_cook::sidecar::SidecarLink;
 use oblique_cook::{Caches, Cancel, CookError, Cooker, Level};
@@ -63,6 +64,7 @@ impl SidecarLink for Fake {
             xy.len() + size.len() + sprite.len(),
         );
         let reply = json!({"ok": true, "log": [], "warnings": 0, "imports": [],
+        "controls": {"units": "px"},
         "sets": [{"kind": "points", "name": "specks", "count": 3, "columns": [
             col("xy", "f32", json!([3, 2]), 0, xy.len()),
             col("size", "f32", json!([3]), a, size.len()),
@@ -130,10 +132,10 @@ fn script(sprites: Vec<SpriteSource>) -> ScriptSource {
         id: "scr".into(),
         file: "swirl.py".into(),
         params: json!([]),
-        seed: 0,
-        units: "px".into(),
-        colour: [0.0, 0.0, 0.0, 1.0],
-        line_width: 1.0,
+        seed: Some(0),
+        units: Some("px".into()),
+        colour: Some([0.0, 0.0, 0.0, 1.0]),
+        line_width: Some(1.0),
         palette: DEFAULT_PALETTE.to_vec(),
         sprites,
     }
@@ -255,7 +257,11 @@ fn a_modifier_change_above_a_script_layer_reuses_its_drawn_page() {
     r.repainted = false;
     r.cook(&with(2), Level::Working);
     assert_eq!(r.cooker.script_runs(), 1);
-    assert_eq!(r.cooker.script_draws_reused(), 1, "the page wasn't drawn again");
+    assert_eq!(
+        r.cooker.script_draws_reused(),
+        1,
+        "the page wasn't drawn again"
+    );
     // a palette edit still draws
     let mut s = with(2);
     if let Kind::Pixel {

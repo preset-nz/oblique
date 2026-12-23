@@ -1,13 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { OpParamSpec } from '@/sidecar/opsCache';
+import type { ScriptParamSpec } from '@/sidecar/opsCache';
 
 /** What Rust says of a script layer: see `scriptStatus.ts`, which holds it per layer. */
 export interface ScriptDescribe {
   class?: string;
   description?: string;
-  /** The declared params, as the sidecar's `ParamSpec` dicts: the same shape an op's are. */
-  params: OpParamSpec[];
+  /** What the file declares, in class-body order: params as the sidecar's `ParamSpec` dicts (the
+   * same shape an op's are), and the controls (seed, units, ink, line width). */
+  params: ScriptParamSpec[];
   imports?: string[];
 }
 

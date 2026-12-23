@@ -61,8 +61,8 @@ pub enum SourceKey {
         stamp: (u64, i128),
         imports: Vec<(PathBuf, (u64, i128))>,
         params: String,
-        seed: i64,
-        units: String,
+        seed: Option<i64>,
+        units: Option<String>,
         colour: String,
         line_width: String,
         /// The palette as canonical JSON. A palette edit redraws and doesn't run the script, so

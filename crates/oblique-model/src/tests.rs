@@ -5332,8 +5332,6 @@ fn layer_add_with_a_script_generator_is_one_undo_step() {
     let s = d.tree().at("/layers/art/scr").unwrap();
     assert_eq!(s.type_name(), "script");
     assert_eq!(s.value("seed"), Some(Value::Int(7)));
-    assert_eq!(s.value("units"), Some(Value::Choice("mm".into())));
-    assert_eq!(s.value("lineWidth"), Some(Value::Float(0.3)));
     assert_eq!(
         script_file(&d, "/layers/art/scr"),
         Some(Ref::file("scripts/sketch.py"))
@@ -5371,10 +5369,53 @@ fn setting_the_params_list_is_one_undo_step_and_a_bad_value_is_refused() {
     assert!(set(&mut d, "/layers/art/scr", "bogus", json!(1)).is_err());
     assert_eq!(d.tree().history_len(), before + 1);
     d.undo().unwrap();
-    assert!(matches!(
-        value(&d, "/layers/art/scr", "params"),
-        Some(Value::Shaped(l)) if l.as_array().is_some_and(Vec::is_empty)
-    ));
+    assert!(!d.tree().at("/layers/art/scr").unwrap().is_set("params"));
+}
+
+#[test]
+fn a_new_script_node_stores_no_control_values() {
+    let mut d = doc();
+    let mut n = scripted("art", "scr", "s.py");
+    n["generator"].as_object_mut().unwrap().remove("seed");
+    add(&mut d, n).unwrap();
+    let s = d.tree().at("/layers/art/scr").unwrap();
+    for key in ["params", "seed", "units", "colour", "lineWidth", "palette"] {
+        assert!(!s.is_set(key), "{key}");
+    }
+    assert_eq!(script_file(&d, "/layers/art/scr"), Some(Ref::file("s.py")));
+    // a seed in the payload is still written, and only that
+    add(&mut d, scripted("two", "scr2", "s.py")).unwrap();
+    let s = d.tree().at("/layers/two/scr2").unwrap();
+    assert!(s.is_set("seed") && !s.is_set("units") && !s.is_set("colour"));
+}
+
+#[test]
+fn script_value_steps_are_named_for_the_control() {
+    let mut d = doc();
+    add(&mut d, scripted("art", "scr", "s.py")).unwrap();
+    let black = [0.0, 0.0, 0.0, 1.0];
+    for (key, value, label) in [
+        ("seed", json!(4), "Set Seed"),
+        ("units", json!("px"), "Set Units"),
+        ("colour", json!([1.0, 0.0, 0.0, 1.0]), "Set Colour"),
+        ("lineWidth", json!(2.0), "Set Line Width"),
+        (
+            "palette",
+            json!([{"at": 0.0, "colour": black}, {"at": 1.0, "colour": black}]),
+            "Set Palette",
+        ),
+        (
+            "params",
+            json!([{"name": "count", "number": 2.0}]),
+            "Set Script Setting",
+        ),
+    ] {
+        set(&mut d, "/layers/art/scr", key, value).unwrap();
+        assert_eq!(d.tree().undo_label(), Some(label), "{key}");
+    }
+    // the same key names on a layer keep theirs
+    set(&mut d, "/layers/art", "opacity", json!(0.5)).unwrap();
+    assert_eq!(d.tree().undo_label(), Some("Set opacity"));
 }
 
 #[test]
@@ -5743,12 +5784,9 @@ fn the_palette_defaults_to_black_to_white_and_a_drag_is_one_step() {
         Some(Value::Shaped(j)) => j,
         other => panic!("no palette: {other:?}"),
     };
-    assert_eq!(
-        stops(&d),
-        json!([{"at": 0.0, "colour": [0.0, 0.0, 0.0, 1.0]},
-               {"at": 1.0, "colour": [1.0, 1.0, 1.0, 1.0]}])
-    );
-    is_one_undo_step(&mut d, "Set palette", |d| {
+    // unset until it is written: black to white is what that reads as
+    assert!(!d.tree().at("/layers/art/scr").unwrap().is_set("palette"));
+    is_one_undo_step(&mut d, "Set Palette", |d| {
         set(
             d,
             "/layers/art/scr",

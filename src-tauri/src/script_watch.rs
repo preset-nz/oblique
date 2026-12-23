@@ -46,7 +46,8 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 /// A script layer as the document has it.
 pub struct ScriptLayer {
     pub layer: String,
-    pub units: String,
+    /// The stored units, `None` when unset: the script's default applies.
+    pub units: Option<String>,
     /// The file as resolved, or why it can't be.
     pub path: Result<PathBuf, String>,
 }
@@ -105,6 +106,8 @@ struct Held {
     /// read from the source alone (no sibling `imports`, params with non-literal arguments left
     /// out), and is done again once the file is trusted.
     trusted: bool,
+    /// The stored units the last describe was sent: its length labels name them.
+    units: Option<String>,
 }
 
 struct Inner {
@@ -311,7 +314,8 @@ impl ScriptState {
                         let hit = saved.contains(p) || h.imports.iter().any(|i| saved.contains(i));
                         let moved =
                             h.file.as_ref().map(|(hp, hs)| (hp, *hs)) != stamp.map(|s| (p, s));
-                        (hit || moved || h.retry || h.describe.is_none(), hit)
+                        let again = h.retry || h.describe.is_none() || h.units != l.units;
+                        (hit || moved || again, hit)
                     }
                     (None, _) => (true, false),
                     (Some(_), Err(_)) => (false, false),
@@ -358,8 +362,11 @@ impl ScriptState {
                 let mut link: Shared = sidecar.shared.clone();
                 let sha = self.describe_trust_of(path);
                 trusted = sha.is_some();
-                let request =
-                    describe_request(&path.display().to_string(), &l.units, sha.as_deref());
+                let request = describe_request(
+                    &path.display().to_string(),
+                    l.units.as_deref(),
+                    sha.as_deref(),
+                );
                 match link.request(request, &[], Duration::from_secs(35), None) {
                     Ok((header, _)) => header,
                     Err(e) => {
@@ -385,6 +392,7 @@ impl ScriptState {
             h.retry = retry;
             h.digest = digest;
             h.trusted = trusted;
+            h.units = l.units.clone();
         }
         self.emit(&l.layer);
     }

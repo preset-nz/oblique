@@ -22,6 +22,10 @@ struct Fake {
     runs: Rc<RefCell<Vec<Value>>>,
     /// What the next run answers with, when it isn't a dot.
     fail: Rc<Cell<bool>>,
+    /// The `controls` the reply carries: what the script declares.
+    declares: Rc<RefCell<Value>>,
+    /// The reply holds a line across the page too, with no width of its own.
+    line: Rc<Cell<bool>>,
 }
 
 fn f32_bytes(v: &[f32]) -> Vec<u8> {
@@ -53,15 +57,29 @@ impl SidecarLink for Fake {
             });
         }
         // one dot, 4 page units across, at (5, 5); its position moves with the seed
-        let seed = header["seed"].as_f64().unwrap() as f32;
+        let seed = header["seed"].as_f64().unwrap_or(0.0) as f32;
         let xy = f32_bytes(&[5.0 + seed, 5.0]);
         let size = f32_bytes(&[4.0]);
-        let reply = json!({"ok": true, "log": [["info", "1 dot"]], "warnings": 0, "imports": [],
+        let mut reply = json!({"ok": true, "log": [["info", "1 dot"]], "warnings": 0, "imports": [],
+        "controls": self.declares.borrow().clone(),
         "sets": [{"kind": "points", "name": "dot", "count": 1, "columns": [
             {"name": "xy", "dtype": "f32", "shape": [1, 2], "offset": 0, "bytes": xy.len()},
             {"name": "size", "dtype": "f32", "shape": [1], "offset": xy.len(), "bytes": size.len()},
         ]}]});
-        Ok((reply, [xy, size].concat()))
+        let mut payload = [xy, size].concat();
+        if self.line.get() {
+            let line = f32_bytes(&[20.0, 24.0, 60.0, 24.0]);
+            let starts: Vec<u8> = [0u32, 2].iter().flat_map(|x| x.to_le_bytes()).collect();
+            reply["sets"].as_array_mut().unwrap().push(json!(
+                {"kind": "lines", "name": "trail", "count": 1, "columns": [
+                    {"name": "xy", "dtype": "f32", "offset": payload.len(), "bytes": line.len()},
+                    {"name": "starts", "dtype": "u32", "offset": payload.len() + line.len(), "bytes": starts.len()},
+                ]}
+            ));
+            payload.extend(line);
+            payload.extend(starts);
+        }
+        Ok((reply, payload))
     }
 }
 
@@ -70,23 +88,36 @@ struct Rig {
     caches: Caches,
     runs: Rc<RefCell<Vec<Value>>>,
     fail: Rc<Cell<bool>>,
+    declares: Rc<RefCell<Value>>,
+    line: Rc<Cell<bool>>,
     dir: PathBuf,
+}
+
+/// The `controls` of a script in px that declares these ink and line width defaults.
+fn declaring(ink: Option<[f64; 3]>, line_width: Option<f64>) -> Value {
+    json!({"units": "px", "ink": ink, "line_width": line_width, "palette": null, "sprites": false})
 }
 
 fn rig(name: &str) -> Rig {
     let runs = Rc::new(RefCell::new(vec![]));
     let fail = Rc::new(Cell::new(false));
+    let declares = Rc::new(RefCell::new(declaring(Some([0.0; 3]), Some(0.3))));
+    let line = Rc::new(Cell::new(false));
     let dir = common::scratch(&format!("script-{name}"));
     std::fs::write(dir.join("swirl.py"), "# a script\n").unwrap();
     Rig {
         cooker: Cooker::over(Fake {
             runs: Rc::clone(&runs),
             fail: Rc::clone(&fail),
+            declares: Rc::clone(&declares),
+            line: Rc::clone(&line),
         })
         .unwrap(),
         caches: Caches::default(),
         runs,
         fail,
+        declares,
+        line,
         dir,
     }
 }
@@ -106,10 +137,10 @@ fn scripted(file: &str, seed: i64) -> Scene {
                     id: "scr".into(),
                     file: file.into(),
                     params: json!([]),
-                    seed,
-                    units: "px".into(),
-                    colour: [1.0, 0.0, 0.0, 1.0],
-                    line_width: 1.0,
+                    seed: Some(seed),
+                    units: Some("px".into()),
+                    colour: Some([1.0, 0.0, 0.0, 1.0]),
+                    line_width: Some(1.0),
                     palette: oblique_cook::scene::DEFAULT_PALETTE.to_vec(),
                     sprites: vec![],
                 })),
@@ -225,6 +256,106 @@ fn an_untrusted_hash_fails_with_untrusted_and_sends_nothing() {
     assert_eq!(r.cooker.script_runs(), 1);
 }
 
+/// The scene with the layer's stored control values changed.
+fn stored(colour: Option<[f64; 4]>, line_width: Option<f64>) -> Scene {
+    let mut scene = scripted("swirl.py", 0);
+    if let Kind::Pixel {
+        generator: Some(Generator::Script(s)),
+        ..
+    } = &mut scene.layers[0].kind
+    {
+        s.colour = colour;
+        s.line_width = line_width;
+    }
+    scene
+}
+
+/// The colour of the pixel the dot covers most.
+fn ink_of(bytes: &[u8]) -> [u8; 3] {
+    let p = bytes.chunks(4).max_by_key(|p| p[3]).unwrap();
+    assert!(p[3] > 0, "something was drawn");
+    [p[0], p[1], p[2]]
+}
+
+fn covered(bytes: &[u8]) -> usize {
+    bytes.chunks(4).filter(|p| p[3] > 0).count()
+}
+
+const RED: [f64; 4] = [1.0, 0.0, 0.0, 1.0];
+const BLUE: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
+
+#[test]
+fn an_undeclared_stored_colour_is_drawn_black() {
+    let mut r = rig("undeclared");
+    r.line.set(true);
+    let plain = {
+        *r.declares.borrow_mut() = declaring(None, None);
+        r.cook(&stored(None, None), Level::Working).unwrap()
+    };
+    assert_eq!(ink_of(&plain), [0, 0, 0]);
+    // a stored colour and width are kept and ignored: the same picture
+    let kept = r
+        .cook(&stored(Some(RED), Some(9.0)), Level::Working)
+        .unwrap();
+    assert_eq!(kept, plain);
+    // and a reply with no `controls` at all reads as nothing declared, in mm
+    let mut old = rig("no-controls");
+    *old.declares.borrow_mut() = Value::Null;
+    let drawn = old.cook(&stored(Some(RED), None), Level::Working).unwrap();
+    assert!(drawn.chunks(4).all(|p| p[0] == 0));
+}
+
+#[test]
+fn a_stored_value_wins_over_the_declared_default() {
+    let mut r = rig("stored");
+    r.line.set(true);
+    *r.declares.borrow_mut() = declaring(Some([0.0, 1.0, 0.0]), Some(5.0));
+    let declared = r.cook(&stored(None, None), Level::Working).unwrap();
+    assert_eq!(ink_of(&declared), [0, 255, 0]);
+    let thin = r
+        .cook(&stored(Some(RED), Some(1.0)), Level::Working)
+        .unwrap();
+    assert_eq!(ink_of(&thin), [255, 0, 0]);
+    assert!(covered(&thin) < covered(&declared), "the stored width");
+}
+
+#[test]
+fn an_ink_edit_redraws_without_running_the_script() {
+    let mut r = rig("ink");
+    let red = r.cook(&stored(Some(RED), None), Level::Working).unwrap();
+    let blue = r.cook(&stored(Some(BLUE), None), Level::Working).unwrap();
+    assert_ne!(red, blue);
+    assert_eq!(ink_of(&blue), [0, 0, 255]);
+    r.line.set(true);
+    r.cook(&stored(Some(BLUE), Some(4.0)), Level::Working)
+        .unwrap();
+    assert_eq!(r.cooker.script_runs(), 1);
+    assert_eq!(r.runs.borrow().len(), 1);
+}
+
+#[test]
+fn a_run_is_sent_the_stored_seed_and_units_and_the_page_in_each_unit() {
+    let mut r = rig("request");
+    let mut scene = scripted("swirl.py", 0);
+    if let Kind::Pixel {
+        generator: Some(Generator::Script(s)),
+        ..
+    } = &mut scene.layers[0].kind
+    {
+        s.seed = None;
+        s.units = None;
+    }
+    r.cook(&scene, Level::Working).unwrap();
+    let sent = r.runs.borrow()[0].clone();
+    assert!(sent["seed"].is_null() && sent["units"].is_null());
+    assert_eq!(
+        sent["pages"]["px"],
+        json!({"page": [64.0, 32.0], "px_per_unit": 1.0})
+    );
+    assert_eq!(sent["pages"]["unit"]["page"], json!([1.0, 0.5]));
+    assert!(sent["pages"]["mm"]["px_per_unit"].as_f64().unwrap() > 11.8);
+}
+
 #[test]
 fn the_starter_cooks_through_the_real_workers() {
     let dir = common::scratch("script-real");
@@ -243,7 +374,7 @@ fn the_starter_cooks_through_the_real_workers() {
         ..
     } = &mut scene.layers[0].kind
     {
-        s.units = "mm".into();
+        s.units = Some("mm".into());
         s.params = json!([{"name": "count", "number": 300.0}, {"name": "steps", "number": 10.0}]);
         *source_size = [400.0, 300.0];
     }

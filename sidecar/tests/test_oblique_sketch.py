@@ -139,3 +139,66 @@ def test_the_rng_streams_are_named_and_independent():
         Sketch(Page(1, 1), 6).rng.child("b").random(1)[0]
         != s2.rng.child("b").random(1)[0]
     )
+
+
+class Controls(Sketch):
+    ink = param.ink((1.0, 0.0, 0.5), label="Colour")
+    count = param.int(3)
+    seed = param.seed(7)
+    paper = param.units("px", description="What it is measured in.")
+    line_width = param.line_width(disabled_when=count.equals(0))
+
+
+def test_the_new_helpers_describe_in_class_body_order():
+    specs = [p.spec("px") for p in Controls.declared().values()]
+    assert [(p["name"], p["type"], p["default"], p["label"]) for p in specs] == [
+        ("ink", "ink", "#ff0080", "Colour"),
+        ("count", "int", 3, "Count"),
+        ("seed", "seed", 7, "Seed"),
+        ("paper", "units", "px", "Paper"),
+        ("line_width", "line_width", 0.3, "Line width (px)"),
+    ]
+    ink, _, _, paper, width = specs
+    assert ink == {
+        "name": "ink",
+        "type": "ink",
+        "default": "#ff0080",
+        "scale": "none",
+        "label": "Colour",
+    }
+    assert paper["description"] == "What it is measured in."
+    assert width["disabledWhen"] == {"path": "count", "equals": 0}
+    assert param.ink("#0b1d51").wire_default() == "#0b1d51"
+    for bad in (lambda: param.units("cm"), lambda: param.seed(-1)):
+        with pytest.raises(ScriptError):
+            bad()
+
+
+@pytest.mark.parametrize(
+    "name, rest",
+    [("ink", " Use param.colour for a colour the script reads."), ("line_width", "")],
+)
+def test_reading_ink_or_line_width_is_refused_with_a_sentence(name, rest):
+    sketch = Controls(Page(10, 10))
+    with pytest.raises(ScriptError) as e:
+        getattr(sketch, name)
+    assert str(e.value) == (
+        f"self.{name} is applied when Oblique draws, so generate can't read it.{rest}"
+    )
+
+
+def test_seed_and_units_read_in_generate():
+    class S(Sketch):
+        start = param.seed(7)
+        paper = param.units()
+
+        def generate(self):
+            return Points([[self.start, len(self.paper)]])
+
+    # the seed that ran and the page's units, not the declared defaults or a stored param
+    # a Sketch sets the process-wide flattening tolerance, so this one keeps the default
+    sketch = S(Page(10, 10, "unit", 300 / 25.4), 12, {"start": 1, "paper": "mm"})
+    assert (sketch.start, sketch.paper) == (12, "unit")
+    assert sketch.paper == sketch.page.units
+    assert sketch.rng.seed == sketch.start
+    assert sketch.generate().xy.tolist() == [[12, 4]]

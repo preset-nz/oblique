@@ -590,15 +590,8 @@ fn script_document_sized(dir: &Path, size: [f64; 2]) -> PathBuf {
         "generator": {"id": "scr", "kind": "script", "file": "scripts/sketch.py"},
     });
     d.run("layer.add", &json!({"node": node})).unwrap();
-    // the node's own values are set on the saved file: a page unit is a pixel, the line 4 wide
-    let saved = d
-        .tree()
-        .serialise()
-        .replace("\"lineWidth\": 0.3", "\"lineWidth\": 4.0")
-        .replace("\"units\": \"mm\"", "\"units\": \"px\"");
-    assert!(saved.contains("\"units\": \"px\""));
     let doc = dir.join("swirl.oblique");
-    std::fs::write(&doc, saved).unwrap();
+    std::fs::write(&doc, d.tree().serialise()).unwrap();
     doc
 }
 
@@ -616,7 +609,7 @@ fn a_script_layer_renders_without_asking_and_a_broken_one_exits_1_naming_layer_f
     let doc = script_document(&dir);
     write_script(
         &dir,
-        "from oblique_sketch import Sketch, Points, Lines\nclass S(Sketch):\n    def generate(self):\n        return Lines.polylines([[[10, 10], [190, 90]]])\n",
+        "from oblique_sketch import Sketch, Points, Lines, param\nclass S(Sketch):\n    units = param.units(\"px\")\n    line_width = param.line_width(4.0)\n    def generate(self):\n        return Lines.polylines([[[10, 10], [190, 90]]])\n",
     );
     let out = dir.join("out.png");
     // `oblique render` has no trust list: the person named the document on the command line
@@ -654,6 +647,8 @@ fn a_script_layer_renders_without_asking_and_a_broken_one_exits_1_naming_layer_f
 const ARCS: &str = r#"from oblique_sketch import Sketch, param, Shapes, Stroke, Geometry, np
 
 class Arcs(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     count  = param.int(14, min=1, max=100, label="Arcs")
     tint_a = param.colour((0.85, 0.35, 0.55), label="First tint")
     tint_b = param.colour((0.25, 0.55, 0.75), label="Second tint")
@@ -676,6 +671,8 @@ class Arcs(Sketch):
 const CHORDS_CONNECT: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, Points, Geometry, np
 
 class Chords(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     count = param.int(5, min=1, max=40, label="Points")
 
     def generate(self):
@@ -692,9 +689,11 @@ class Chords(Sketch):
         return Geometry(shapes=rect, lines=chords, points=Points.concat([a, b]))
 "#;
 
-const SHEET: &str = r#"from oblique_sketch import Sketch, Shapes, Stroke, Geometry, np
+const SHEET: &str = r#"from oblique_sketch import Sketch, param, Shapes, Stroke, Geometry, np
 
 class Sheet(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     def generate(self):
         w, h = self.page.size
         cx, cy = w * np.array([1, 3, 5]) / 6, h * np.array([1, 3]) / 4
@@ -719,9 +718,11 @@ class Sheet(Sketch):
         return s
 "#;
 
-const LINES_SHEET: &str = r#"from oblique_sketch import Sketch, Shapes, Lines, Points, Geometry, falloff, vec, np
+const LINES_SHEET: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, Points, Geometry, falloff, vec, np
 
 class LinesSheet(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     def generate(self):
         w, h = self.page.size
         discs = Shapes.circles([[0.3 * w, 0.55 * h], [0.7 * w, 0.52 * h]], [0.2 * h, 0.17 * h])
@@ -834,6 +835,8 @@ const CUTS: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, S
 
 
 class Cuts(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     """The page cut again and again into smaller pieces, some lifted, some hatched, one accent."""
 
     depth    = param.int(6, min=1, max=12, label="Depth")
@@ -879,6 +882,8 @@ const CHORDS: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines,
 
 
 class Chords(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     """A rectangle, points on one side, lines from them across, and the pieces they cut."""
 
     count = param.int(5, min=1, max=40, label="Points")
@@ -905,10 +910,12 @@ class Chords(Sketch):
         return pieces
 "#;
 
-const CUTTING_SHEET: &str = r#"from oblique_sketch import Sketch, Shapes, Lines, Stroke, Geometry, np
+const CUTTING_SHEET: &str = r#"from oblique_sketch import Sketch, param, Shapes, Lines, Stroke, Geometry, np
 
 
 class Sheet(Sketch):
+    units = param.units("px")
+    line_width = param.line_width(4.0)
     """One cell per call: offset, inset, or, and, minus, and lines clipped to a ring."""
 
     def generate(self):
