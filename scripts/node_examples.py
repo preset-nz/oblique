@@ -75,6 +75,15 @@ RECIPES: dict[str, tuple[str, Chain]] = {
             )
         ],
     ),
+    "chromatic_aberration": (
+        "Cheap lens",
+        [
+            (
+                "chromatic_aberration",
+                {"mode": "radial", "spread": 36.0, "ghosts": 2},
+            )
+        ],
+    ),
     "cmyk_halftone": (
         "Big riso dots, out of register",
         [

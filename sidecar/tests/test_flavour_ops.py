@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from ops import LUMA_B709, LUMA_G709, LUMA_R709, OPS
 from ops.bloom import bloom
+from ops.chromatic_aberration import chromatic_aberration
 from ops.cmyk_halftone import _screen_channel, _separate, cmyk_halftone
 from ops.colour_crush import colour_crush
 from ops.colourise import colourise
@@ -85,6 +86,7 @@ ALL_OPS = [
             "seed": 7,
         },
     ),
+    (chromatic_aberration, {"red_distance": 3.0, "ghosts": 2}),
 ]
 
 # `test_alpha_untouched` is the only battery test that doesn't apply to
@@ -179,6 +181,7 @@ def test_registry_entry_runs_the_op_it_names(name):
         "bloom",
         "film_burn",
         "jpeg_corrupt",
+        "chromatic_aberration",
     ],
 )
 def test_registered_in_ops_registry(name):

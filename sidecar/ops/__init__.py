@@ -477,6 +477,7 @@ def debug_echo(payload: bytes, params: dict[str, Any]) -> bytes:
 # Imported for registration side effect only — each module calls `@op(...)`
 # at import time. Keep at the bottom so `OPS`/`op`/`P` exist first.
 from ops import bloom as _bloom  # noqa: F401
+from ops import chromatic_aberration as _chromatic_aberration  # noqa: F401
 from ops import cmyk_halftone as _cmyk_halftone  # noqa: F401
 from ops import colour_crush as _colour_crush  # noqa: F401
 from ops import colour_keep as _colour_keep  # noqa: F401
