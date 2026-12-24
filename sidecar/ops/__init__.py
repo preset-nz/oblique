@@ -502,4 +502,5 @@ from ops import smear as _smear  # noqa: F401
 from ops import solid as _solid  # noqa: F401
 from ops import technicolor as _technicolor  # noqa: F401
 from ops import threshold as _threshold  # noqa: F401
+from ops import vhs as _vhs  # noqa: F401
 from ops import xerox as _xerox  # noqa: F401

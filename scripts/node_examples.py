@@ -88,6 +88,10 @@ RECIPES: dict[str, tuple[str, Chain]] = {
         "Broken signal",
         [("glitch_blocks", {"count": 50, "strength": 0.8, "seed": 3})],
     ),
+    "vhs": (
+        "Chewed tape",
+        [("vhs", {"wobble": 0.8, "creases": 4, "tear": 0.8, "bleed": 0.7, "seed": 3})],
+    ),
     "cmyk_halftone": (
         "Big riso dots, out of register",
         [
