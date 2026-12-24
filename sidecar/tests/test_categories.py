@@ -44,7 +44,7 @@ def test_decided_assignments():
         "colour": "colour_crush colour_keep colourise desaturate invert levels recolour",
         "print": "cmyk_halftone hatch ink_starved threshold xerox",
         "film": "bloom film_burn film_stock grain technicolor",
-        "distort": "chromatic_aberration gaussian_blur jpeg_corrupt pixelate smear",
+        "distort": "chromatic_aberration gaussian_blur glitch_blocks jpeg_corrupt pixelate smear",
         "edges": "dilate erode edge_noise",
         "generate": "solid",
     }

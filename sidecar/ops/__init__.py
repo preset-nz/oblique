@@ -489,6 +489,7 @@ from ops import erode as _erode  # noqa: F401
 from ops import film_burn as _film_burn  # noqa: F401
 from ops import film_stock as _film_stock  # noqa: F401
 from ops import gaussian_blur as _gaussian_blur  # noqa: F401
+from ops import glitch_blocks as _glitch_blocks  # noqa: F401
 from ops import grain as _grain  # noqa: F401
 from ops import hatch as _hatch  # noqa: F401
 from ops import ink_starved as _ink_starved  # noqa: F401

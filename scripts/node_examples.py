@@ -84,6 +84,10 @@ RECIPES: dict[str, tuple[str, Chain]] = {
             )
         ],
     ),
+    "glitch_blocks": (
+        "Broken signal",
+        [("glitch_blocks", {"count": 50, "strength": 0.8, "seed": 3})],
+    ),
     "cmyk_halftone": (
         "Big riso dots, out of register",
         [
