@@ -45,35 +45,31 @@ const GOOD: &str = "from oblique_sketch import Sketch, Points\nclass S(Sketch):\
 const BAD: &str = "from oblique_sketch import Sketch, Points\nclass S(Sketch):\n    def generate(self):\n        return Points([[cnt, 0]])\n";
 
 fn scene() -> Scene {
-    Scene {
-        document_size: [64.0, 32.0],
-        background: None,
-        layers: vec![Layer {
-            id: "art".into(),
-            node: NodeId::from_u128(0),
-            label: "Swirl".into(),
-            kind: Kind::Pixel {
-                source: String::new(),
-                source_size: [64.0, 32.0],
-                generator: Some(Generator::Script(ScriptSource {
-                    id: "scr".into(),
-                    file: "sketch.py".into(),
-                    params: json!([]),
-                    seed: None,
-                    units: None,
-                    colour: None,
-                    line_width: None,
-                    palette: None,
-                    sprites: vec![],
-                })),
-            },
-            visible: true,
-            locked: false,
-            transform: None,
-            modifiers: vec![],
-            reads: vec![],
-        }],
-    }
+    common::scene(vec![Layer {
+        id: "art".into(),
+        node: NodeId::from_u128(0),
+        label: "Swirl".into(),
+        kind: Kind::Pixel {
+            source: String::new(),
+            source_size: [64.0, 32.0],
+            generator: Some(Generator::Script(ScriptSource {
+                id: "scr".into(),
+                file: "sketch.py".into(),
+                params: json!([]),
+                seed: None,
+                units: None,
+                colour: None,
+                line_width: None,
+                palette: None,
+                sprites: vec![],
+            })),
+        },
+        visible: true,
+        locked: false,
+        transform: None,
+        modifiers: vec![],
+        reads: vec![],
+    }])
 }
 
 fn rig(name: &str, script: &str, trust: Option<TrustCheck>) -> Rig {

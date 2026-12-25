@@ -1,0 +1,119 @@
+# Window tests for documents and undo: what the menu bar and the title say back. Run with
+# `just smoke`. The fixtures are opened as Finder opens them, from a copy of this folder that
+# `just smoke` makes (the checks write files beside a document, so the committed ones stay
+# clean).
+#
+# Not here, because app-smoke can't answer a dialog while the app is in the background: the
+# close guard, Open…, Save As… (and Save on an untitled document), Revert, Export PNG and
+# Export Proof.
+
+name = "Documents and undo"
+
+[[test]]
+name = "New replaces a clean untitled document"
+covers = "File > New"
+steps = [
+  { window_title = "Untitled-1" },
+  { menu = "File > New" },
+  { window_title = "Untitled-2" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+]
+
+[[test]]
+name = "a document opens from Finder"
+covers = "open, File > Revert to Saved…"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { window_title = "solid-colour.oblique" },
+  { windows = 1 },
+  { expect = "File > Revert to Saved…", enabled = false },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "Edit > #2", title = "Redo", enabled = false },
+]
+
+[[test]]
+name = "opening a second document replaces the first"
+covers = "open another document"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { window_title = "solid-colour.oblique" },
+  { open = "fixtures/blur-radius.oblique" },
+  { window_title = "blur-radius.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+]
+
+[[test]]
+name = "an edit is one named undo step and marks the document unsaved"
+covers = "undo and redo titles"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { window_title = "solid-colour.oblique" },
+  { menu = "Layer > Add > Solid Colour" },
+  { window_title = "solid-colour.oblique *" },
+  { expect = "Edit > #1", enabled = true },
+  { expect = "File > Revert to Saved…", enabled = true },
+  { menu = "Edit > Duplicate" },
+  { expect = "Edit > #1", title = "Undo Duplicate Layer", enabled = true },
+  { menu = "Edit > Undo Duplicate Layer" },
+  { expect = "Edit > #2", title = "Redo Duplicate Layer", enabled = true },
+  { menu = "Edit > Redo Duplicate Layer" },
+  { expect = "Edit > #1", title = "Undo Duplicate Layer" },
+  { expect = "Edit > #2", title = "Redo", enabled = false },
+]
+
+[[test]]
+name = "a layer move is one undo step"
+covers = "undo and redo titles"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { menu = "Layer > Add > Solid Colour" },
+  { menu = "Layer > Send Backward" },
+  { expect = "Edit > #1", title = "Undo Move Layer", enabled = true },
+]
+
+[[test]]
+name = "undoing everything takes the unsaved mark off"
+covers = "undo back to the saved state"
+steps = [
+  { open = "fixtures/solid-colour.oblique" },
+  { menu = "Layer > Add > Solid Colour" },
+  { window_title = "solid-colour.oblique *" },
+  { menu = "Edit > #1" },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "Edit > #2", enabled = true },
+  { window_title = "solid-colour.oblique" },
+  { expect = "File > Revert to Saved…", enabled = false },
+]
+
+[[test]]
+name = "Save writes the document and clears the unsaved mark"
+covers = "File > Save on a document with a file"
+steps = [
+  # A copy of a fixture, so the file written is the copy's.
+  { open = "fixtures/layers-left.oblique" },
+  { window_title = "layers-left.oblique" },
+  { menu = "Layer > Add > Solid Colour" },
+  { window_title = "layers-left.oblique *" },
+  { menu = "File > Save" },
+  { window_title = "layers-left.oblique" },
+  # Saving is not an undo step: the edit can still be undone, and that marks it unsaved.
+  { expect = "Edit > #1", enabled = true },
+  { menu = "Edit > #1" },
+  { window_title = "layers-left.oblique *" },
+]
+
+[[test]]
+name = "a relaunch starts untitled and the document is in Open Recent"
+covers = "relaunch restore, File > Open Recent"
+steps = [
+  { open = "fixtures/text-overflow.oblique" },
+  { window_title = "text-overflow.oblique" },
+  { relaunch = true },
+  { window_title = "Untitled-1" },
+  { windows = 1 },
+  { menu = "File > Open Recent > #1" },
+  { window_title = "text-overflow.oblique" },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+]

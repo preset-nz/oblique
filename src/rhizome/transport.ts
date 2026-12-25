@@ -89,6 +89,8 @@ export interface Opened {
 export interface Saved {
   previous: string | null;
   path: string;
+  /** Source paths this save wrote from memory (a depth map made in an Untitled document). */
+  held?: string[];
 }
 
 /** What `pom_run` answers (rhizome-pom `Ran`, snake_case). */

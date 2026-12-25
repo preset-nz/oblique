@@ -16,6 +16,8 @@ use serde_json::{json, Value as Json};
 use tauri::test::{mock_app, MockRuntime};
 use tauri::Listener as _;
 
+use crate::test_dir::TestDir;
+
 use super::host::{DOCUMENT_OPENED, DOCUMENT_SAVED, HISTORY_STEPPED, NOT_READY};
 use super::{document_resave, Catalogue, DocumentHost, Oblique, Op, OpDriver, OpParam};
 
@@ -722,4 +724,262 @@ fn a_document_with_ai_results_round_trips_unchanged_with_ai_off() {
             "{name} changed on the way through"
         );
     }
+}
+
+// ---- held files: a save puts them beside the project itself (triage 27) ----
+
+const PNG: &[u8] = b"\x89PNG the depth map";
+
+/// A host over real files, with one layer `a` showing the held `pending://<kind>/f1.png`.
+fn holding(kind: &str) -> (DocumentHost, PomHost) {
+    let host = DocumentHost::new();
+    let pom = Pom::<Oblique>::files_in(catalogue()).unwrap();
+    let transport = host.init(pom).expect("first init");
+    add_pending_layer(&transport, "a", &format!("pending://{kind}/f1.png"));
+    (host, transport)
+}
+
+fn add_pending_layer(transport: &PomHost, id: &str, source: &str) {
+    let mut layer = node(id, "pixel");
+    layer["sourcePath"] = json!(source);
+    transport
+        .host()
+        .run("layer.add", &json!({ "node": layer }), None)
+        .unwrap();
+}
+
+#[test]
+fn a_save_writes_held_files_and_names_them_without_the_webview() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, _transport) = holding("depth");
+    host.hold_file("pending://depth/f1.png".into(), PNG.to_vec());
+
+    // the close guard: nothing runs after this
+    let file = dir.path().join("proj.oblique");
+    host.save(app.handle(), &file).unwrap();
+
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("pending://"), "{text}");
+    assert!(text.contains("proj.oblique.depth/f1.png"), "{text}");
+    assert_eq!(
+        std::fs::read(dir.path().join("proj.oblique.depth/f1.png")).unwrap(),
+        PNG
+    );
+    assert!(!host.is_unsaved());
+}
+
+fn source_of(host: &DocumentHost, id: &str) -> String {
+    host.read(|tree, _| {
+        let layer = tree.at(format!("/layers/{id}").as_str()).expect("layer");
+        layer.reference("source").unwrap().file.clone().unwrap()
+    })
+    .unwrap()
+}
+
+/// [`holding`] a depth map whose bytes are in.
+fn holding_depth() -> (DocumentHost, PomHost) {
+    let (host, transport) = holding("depth");
+    host.hold_file("pending://depth/f1.png".into(), PNG.to_vec());
+    (host, transport)
+}
+
+#[test]
+fn a_held_file_that_cannot_be_written_stops_the_save_and_is_kept() {
+    let dir = TestDir::new();
+    let (app, heard) = app_hearing();
+    let (host, _transport) = holding_depth();
+    // a plain file where the folder has to go
+    let blocker = dir.path().join("proj.oblique.depth");
+    std::fs::write(&blocker, "in the way").unwrap();
+    let file = dir.path().join("proj.oblique");
+    let steps = host.undo_labels();
+
+    let error = host.save(app.handle(), &file).unwrap_err();
+
+    assert!(error.contains("Couldn't write the picture"), "{error}");
+    assert!(!file.exists(), "no project naming a file that isn't there");
+    assert_eq!(source_of(&host, "a"), "pending://depth/f1.png");
+    assert!(host.is_unsaved());
+    assert_eq!(host.path(), None);
+    assert_eq!(host.undo_labels(), steps);
+    assert!(!names(&heard).contains(&DOCUMENT_SAVED.to_string()));
+
+    // the bytes are still there for the next try
+    std::fs::remove_file(&blocker).unwrap();
+    host.save(app.handle(), &file).unwrap();
+    assert_eq!(std::fs::read(blocker.join("f1.png")).unwrap(), PNG);
+}
+
+#[test]
+fn a_project_that_cannot_be_written_leaves_the_layers_and_the_history_as_they_were() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, transport) = holding_depth();
+    add_layer(&transport, "b");
+    host.undo(app.handle()).unwrap();
+    let (undo, redo) = (host.undo_labels(), host.redo_labels());
+    // a folder where the project file has to go
+    let file = dir.path().join("proj.oblique");
+    std::fs::create_dir(&file).unwrap();
+
+    host.save(app.handle(), &file).unwrap_err();
+
+    assert_eq!(source_of(&host, "a"), "pending://depth/f1.png");
+    assert_eq!(host.undo_labels(), undo);
+    assert_eq!(host.redo_labels(), redo);
+    assert!(host.is_unsaved());
+    assert_eq!(host.path(), None);
+}
+
+#[test]
+fn a_held_file_that_has_not_arrived_stops_the_save() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, _transport) = holding("depth");
+    let file = dir.path().join("proj.oblique");
+
+    let error = host.save(app.handle(), &file).unwrap_err();
+
+    assert!(error.contains("\u{201c}Layer\u{201d}"), "{error}");
+    assert!(!file.exists());
+    assert!(host.is_unsaved());
+
+    host.hold_file("pending://depth/f1.png".into(), PNG.to_vec());
+    host.save(app.handle(), &file).unwrap();
+    assert!(!host.is_unsaved());
+}
+
+#[test]
+fn a_file_saved_without_its_picture_before_can_still_be_saved() {
+    let dir = TestDir::new();
+    let file = dir.path().join("damaged.oblique");
+    let (app, _heard) = app_hearing();
+    let (host, _transport) = holding_depth();
+    // as a save lost it: the file names the held path and there are no bytes
+    let text = host.snapshot().unwrap().tree.serialise_for("oblique");
+    std::fs::write(&file, text).unwrap();
+    host.new_document(app.handle(), 2).unwrap();
+
+    host.open(app.handle(), &file).unwrap();
+    host.save(app.handle(), &file).unwrap();
+
+    assert_eq!(source_of(&host, "a"), "pending://depth/f1.png");
+    assert!(!dir.path().join("damaged.oblique.depth").exists());
+}
+
+#[test]
+fn a_new_document_drops_the_last_ones_held_files() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, transport) = holding_depth();
+    host.new_document(app.handle(), 2).unwrap();
+    add_pending_layer(&transport, "a", "pending://depth/f1.png");
+
+    assert!(host
+        .save(app.handle(), &dir.path().join("proj.oblique"))
+        .is_err());
+}
+
+#[test]
+fn undoing_the_save_s_repoint_and_saving_elsewhere_writes_the_held_file_again() {
+    let dir = TestDir::new();
+    let (app, heard) = app_hearing();
+    let (host, _transport) = holding_depth();
+    let steps = host.undo_labels().len();
+    host.save(app.handle(), &dir.path().join("proj.oblique"))
+        .unwrap();
+    assert_eq!(
+        payload(&heard, DOCUMENT_SAVED)["held"],
+        json!(["proj.oblique.depth/f1.png"])
+    );
+    // one step, and the document is saved behind it
+    assert_eq!(host.undo_labels().len(), steps + 1);
+    assert_eq!(host.undo_label().as_deref(), Some("Replace Image"));
+
+    host.undo(app.handle()).unwrap();
+    assert_eq!(source_of(&host, "a"), "pending://depth/f1.png");
+    assert!(host.is_unsaved());
+
+    // Save As, into another folder under another name
+    let other = dir.path().join("other");
+    std::fs::create_dir(&other).unwrap();
+    let copy = other.join("copy.oblique");
+    heard.lock().unwrap().clear();
+    host.save(app.handle(), &copy).unwrap();
+
+    assert_eq!(source_of(&host, "a"), "copy.oblique.depth/f1.png");
+    assert_eq!(
+        std::fs::read(other.join("copy.oblique.depth/f1.png")).unwrap(),
+        PNG
+    );
+    assert_eq!(
+        payload(&heard, DOCUMENT_SAVED)["held"],
+        json!(["copy.oblique.depth/f1.png"])
+    );
+    assert!(!host.is_unsaved());
+}
+
+#[test]
+fn a_second_save_writes_no_held_file_and_adds_no_step() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, _transport) = holding_depth();
+    // no extension: the folder is named after the file as it ends up
+    host.save(app.handle(), &dir.path().join("proj")).unwrap();
+    let png = dir.path().join("proj.oblique.depth/f1.png");
+    assert_eq!(std::fs::read(&png).unwrap(), PNG);
+    let steps = host.undo_labels();
+    std::fs::remove_file(&png).unwrap();
+
+    host.save(app.handle(), &dir.path().join("proj.oblique"))
+        .unwrap();
+
+    assert!(!png.exists());
+    assert_eq!(host.undo_labels(), steps);
+}
+
+#[test]
+fn shared_locked_and_other_kinds_of_held_files_all_go_in_one_step() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, transport) = holding_depth();
+    add_pending_layer(&transport, "same", "pending://depth/f1.png");
+    add_pending_layer(&transport, "picture", "pending://images/p.png");
+    host.hold_file("pending://images/p.png".into(), b"picture".to_vec());
+    transport
+        .host()
+        .run(
+            "layer.set_state",
+            &json!({"at": "/layers/a", "state": "locked"}),
+            None,
+        )
+        .unwrap();
+    let steps = host.undo_labels().len();
+
+    host.save(app.handle(), &dir.path().join("proj.oblique"))
+        .unwrap();
+
+    assert_eq!(source_of(&host, "a"), "proj.oblique.depth/f1.png");
+    assert_eq!(source_of(&host, "same"), "proj.oblique.depth/f1.png");
+    assert_eq!(source_of(&host, "picture"), "proj.oblique.images/p.png");
+    assert_eq!(
+        std::fs::read(dir.path().join("proj.oblique.images/p.png")).unwrap(),
+        b"picture"
+    );
+    assert_eq!(host.undo_labels().len(), steps + 1);
+}
+
+#[test]
+fn a_save_during_a_drag_leaves_the_gesture_open() {
+    let dir = TestDir::new();
+    let (app, _heard) = app_hearing();
+    let (host, transport) = holding_depth();
+    let (token, _) = transport.host().begin("Move").unwrap();
+
+    host.save(app.handle(), &dir.path().join("proj.oblique"))
+        .unwrap();
+
+    transport.host().end(token).expect("the drag's own end");
+    assert_eq!(source_of(&host, "a"), "proj.oblique.depth/f1.png");
 }

@@ -3,7 +3,7 @@ import type { Point2D, VectorPath } from './types';
 /**
  * Tight document-space bounding box of a vector node's paths (epic 06
  * README §Decisions, "vector content bounds"): the raster deliberately
- * spans the whole document (vectorRasterize.ts), so anything that should
+ * spans the whole document (`oblique_raster::rasterize_vector`), so anything that should
  * hug the drawn shape — hit-testing, a future transform box, the
  * compositor's rotate/scale pivot — asks this module instead of the raster
  * size. Tight means true curve extrema (cubic derivative roots), not the

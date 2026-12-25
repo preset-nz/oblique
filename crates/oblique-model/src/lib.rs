@@ -39,6 +39,10 @@ pub use rgba::Rgba8;
 
 pub const EXTENSION: &str = "oblique";
 
+/// Starts the source path of a file held in memory until a save gives it a place
+/// (`pending://<kind>/<file>`).
+pub const PENDING_SCHEME: &str = "pending://";
+
 const BLEND: &[&str] = &[
     "normal",
     "multiply",
@@ -782,6 +786,21 @@ impl ObjectModel for Oblique {
             |d, p| {
                 let a: SourceArgs = payload(p)?;
                 let (_, commit) = d.edit("Replace Image", |tx| set_source(tx, &a))?;
+                Ok(commit.into())
+            },
+        );
+        // A save gives a held file its place beside the project, and takes it back if the save
+        // fails. The same picture under another name, so a locked layer takes it too.
+        c.add(
+            "layer.keep_source",
+            |_| "Replace Image".into(),
+            |_, p| {
+                p.get("at").is_some_and(Json::is_string)
+                    && p.get("sourcePath").is_some_and(Json::is_string)
+            },
+            |d, p| {
+                let a: SourceArgs = payload(p)?;
+                let (_, commit) = d.edit("Replace Image", |tx| keep_source(tx, &a))?;
                 Ok(commit.into())
             },
         );
@@ -1838,6 +1857,21 @@ fn kept_in_place(p: Transform2D, shift: [f64; 2]) -> Option<Transform2D> {
         y: p.y + dy,
         ..p
     })
+}
+
+/// `layer.keep_source`: the path alone, and only to or from a held file.
+fn keep_source(tx: &mut Edit<'_>, a: &SourceArgs) -> rhizome_core::Result<()> {
+    let at = layer_at(tx, &a.at)?;
+    let held = |path: &str| path.starts_with(PENDING_SCHEME);
+    let was = tx
+        .at(at)
+        .and_then(|n| n.reference("source"))
+        .and_then(|r| r.file.as_deref())
+        .map(held);
+    if was.is_none_or(|was| was == held(&a.source_path)) {
+        return Err(structural(format!("{} has no held file to move", a.at)));
+    }
+    tx.set_ref(at, "source", Ref::file(&a.source_path))
 }
 
 /// `layer.set_source`: the path always; with a different size, the fit and the mask refits.
