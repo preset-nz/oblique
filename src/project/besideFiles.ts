@@ -1,4 +1,3 @@
-import { getPending } from '@/project/pendingFiles';
 import { filenameOf, resolveSourcePath } from '@/project/resolvePath';
 import { useSceneStore } from '@/scene/store';
 import { beginTransaction, endTransaction } from '@/scene/transaction';
@@ -22,7 +21,8 @@ export const besideRelativePath = (
   fileName: string,
 ): string => `${filenameOf(projectPath)}.${kind}/${fileName}`;
 
-/** The placeholder source path of a file made before the first Save. */
+/** The placeholder source path of a file made before the first Save, which Rust writes out as
+ * part of that save (`src-tauri/src/document/held.rs`). */
 export const pendingPathFor = (kind: BesideKind, fileName: string): string =>
   `pending://${kind}/${fileName}`;
 
@@ -35,32 +35,28 @@ export interface BesideFileDeps {
 
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-const PENDING = /^pending:\/\/(depth|images)\//;
 /** A relative `<name>.depth/<file>.png` or `<name>.images/<file>.png`: what saved layers point at. */
 const BESIDE_SOURCE = /^[^/]+\.(depth|images)\/[^/]+\.png$/;
 
 /**
- * After a save (`projectDocumentEvents().saved`): put every such file where the saved project
- * expects it.
- *
- * - A layer still holding a pending file (made in an Untitled document) gets its bytes written
- *   to `<project>.<kind>/<file>.png` and its `sourcePath` pointed there. The held bytes stay:
- *   undoing that repoint (or the layer's creation) leaves the placeholder path and needs them.
- * - On a Save As that moves the project (another folder or name), each file is copied into the
- *   new `<project>.<kind>/`, so the paths keep working; the old files are left where they are.
+ * After a save (`projectDocumentEvents().saved`): on a Save As that moves the project (another
+ * folder or name), each such file is copied into the new `<project>.<kind>/`, so the paths keep
+ * working; the old files are left where they are. `written` are the source paths this save wrote
+ * from memory: those are in the new folder already, and were never in the old one.
  *
  * Each repoint is a real edit, inside one gesture so all of them are one undo step (as
  * `recheckRelativeSources` is). One file failing doesn't stop the rest. Answers whether any
- * layer was repointed, so the caller writes the document again (a file saved before the repoint
- * still names `pending://`), and the first error, for the caller's toast.
+ * layer was repointed, so the caller writes the document again (the saved file still names the
+ * old folder), and the first error, for the caller's toast.
  */
 export async function settleBesideFiles(
   previous: string | null,
   path: string,
+  written: readonly string[],
   deps: BesideFileDeps,
 ): Promise<{ repointed: boolean; error?: unknown }> {
+  if (previous === null || previous === path) return { repointed: false };
   const nodes = useSceneStore.getState().scene.nodes;
-  const moved = previous !== null && previous !== path;
   const repoints: Array<[id: string, sourcePath: string]> = [];
   let firstError: unknown;
   const made = new Set<BesideKind>();
@@ -74,25 +70,17 @@ export async function settleBesideFiles(
   };
 
   for (const node of nodes) {
-    if (!isPixelNode(node)) continue;
+    if (!isPixelNode(node) || written.includes(node.sourcePath)) continue;
+    const kind = BESIDE_SOURCE.exec(node.sourcePath)?.[1] as BesideKind | undefined;
+    if (!kind) continue;
     try {
-      const pending = PENDING.exec(node.sourcePath)?.[1] as BesideKind | undefined;
-      const beside = BESIDE_SOURCE.exec(node.sourcePath)?.[1] as BesideKind | undefined;
-      if (pending) {
-        const bytes = getPending(node.sourcePath);
-        if (!bytes) continue; // already dropped: the layer stays flagged missing
-        const fileName = lastSegment(node.sourcePath);
-        await writeTo(pending, fileName, bytes);
-        repoints.push([node.id, besideRelativePath(path, pending, fileName)]);
-      } else if (moved && beside) {
-        const fileName = lastSegment(node.sourcePath);
-        const was = resolveSourcePath(node.sourcePath, previous);
-        const next = besideRelativePath(path, beside, fileName);
-        const now = resolveSourcePath(next, path);
-        if (was.kind !== 'file' || now.kind !== 'file' || was.absPath === now.absPath) continue;
-        await writeTo(beside, fileName, await deps.readFile(was.absPath));
-        if (next !== node.sourcePath) repoints.push([node.id, next]);
-      }
+      const fileName = lastSegment(node.sourcePath);
+      const was = resolveSourcePath(node.sourcePath, previous);
+      const next = besideRelativePath(path, kind, fileName);
+      const now = resolveSourcePath(next, path);
+      if (was.kind !== 'file' || now.kind !== 'file' || was.absPath === now.absPath) continue;
+      await writeTo(kind, fileName, await deps.readFile(was.absPath));
+      if (next !== node.sourcePath) repoints.push([node.id, next]);
     } catch (err) {
       firstError ??= err;
     }

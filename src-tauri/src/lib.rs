@@ -11,6 +11,8 @@ mod preview;
 mod script_trust;
 mod script_watch;
 mod sidecar;
+#[cfg(test)]
+mod test_dir;
 mod text_cmd;
 
 use preset_app_kit::platform::Platform;

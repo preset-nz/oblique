@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use rhizome_pom::{Error, Pom};
 
+mod held;
 mod host;
 #[cfg(test)]
 mod tests;
@@ -25,10 +26,9 @@ pub fn document_log(message: String) {
 
 /// Writes the open document to its own file again, through the same `Document::save` that
 /// File > Save and the close guard run, so the webview's `document-saved` follows as for any
-/// save. For the webview that changed the document while handling a save (a depth map made in
-/// an Untitled document is repointed from `pending://` to its file) and must not leave the file
-/// behind it. Answers whether it wrote: `false`, and nothing written, for a document with no
-/// file or nothing unsaved.
+/// save. For the webview that changed the document while handling a save (a Save As copies the
+/// depth maps and repoints their layers) and must not leave the file behind it. Answers whether
+/// it wrote: `false`, and nothing written, for a document with no file or nothing unsaved.
 #[tauri::command]
 pub fn document_resave<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
     use preset_app_kit::Document as _;
