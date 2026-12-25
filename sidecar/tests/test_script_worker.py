@@ -12,6 +12,13 @@ from script.relay import Relay
 
 STARTER = Path(__file__).resolve().parent.parent / "script" / "starter.py"
 
+# a 100 x 100 mm page, as Rust sends it in each of the units a script can work in
+PAGES = {
+    "mm": {"page": [100, 100], "px_per_unit": 11.8},
+    "px": {"page": [1180, 1180], "px_per_unit": 1},
+    "unit": {"page": [1, 1], "px_per_unit": 1180},
+}
+
 
 class Harness:
     def __init__(self):
@@ -41,10 +48,10 @@ class Harness:
     def ask(self, op, **fields):
         return self.wait(self.send(op, **fields))
 
-    def run(self, file, layer="L", params=None, seed=1, timeout_s=30):
+    def run(self, file, layer="L", params=None, seed=1, timeout_s=30, units="mm"):
         return self.ask(
-            "script.run", file=str(file), layer=layer, params=params or {}, seed=seed, units="mm",
-            page=[100, 100], px_per_unit=11.8, timeout_s=timeout_s,
+            "script.run", file=str(file), layer=layer, params=params or {}, seed=seed,
+            units=units, pages=PAGES, timeout_s=timeout_s,
         )  # fmt: skip
 
 
@@ -125,6 +132,7 @@ def test_random_and_numpy_random_are_reseeded_and_print_goes_to_the_log(h, tmp_p
         """
 import random
 class S(Sketch):
+    seed = param.seed()
     def generate(self):
         print("hello from print")
         self.log.info(f"{random.random():.6f} {np.random.random():.6f}")
@@ -256,8 +264,7 @@ def test_a_second_run_for_a_layer_supersedes_the_first_and_another_layer_waits(
         params={},
         seed=0,
         units="mm",
-        page=[1, 1],
-        px_per_unit=1,
+        pages=PAGES,
         timeout_s=60,
     )
     time.sleep(1.5)  # let the worker get into the sleep
@@ -268,8 +275,7 @@ def test_a_second_run_for_a_layer_supersedes_the_first_and_another_layer_waits(
         params={},
         seed=0,
         units="mm",
-        page=[1, 1],
-        px_per_unit=1,
+        pages=PAGES,
         timeout_s=60,
     )
     newer = h.send(
@@ -279,8 +285,7 @@ def test_a_second_run_for_a_layer_supersedes_the_first_and_another_layer_waits(
         params={},
         seed=0,
         units="mm",
-        page=[1, 1],
-        px_per_unit=1,
+        pages=PAGES,
         timeout_s=60,
     )
     old, _ = h.wait(first)
@@ -319,7 +324,7 @@ def test_the_op_loop_stays_responsive_while_a_script_sleeps(tmp_path):
     main._relay = Relay(reply)
     try:
         assert dispatch({"id": "s", "op": "script.run", "file": str(f), "layer": "L", "params": {}, "seed": 0,
-                         "units": "mm", "page": [1, 1], "px_per_unit": 1, "timeout_s": 30}, b"") is None  # fmt: skip
+                         "units": "mm", "pages": PAGES, "timeout_s": 30}, b"") is None  # fmt: skip
         time.sleep(1.0)
         t = time.monotonic()
         header, _ = dispatch({"id": "p", "op": "ping"}, b"")
@@ -428,6 +433,10 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
             "    b: bool = p.bool(True, disabled_when=a.not_equals(2))\n"
             "    c = p.choice('x', ['x', 'y'], description='C')\n"
             "    d = p.colour('#ff8800')\n"
+            "    e = p.ink('#102030', label='E')\n"
+            "    f = p.seed(9)\n"
+            "    g = p.units('px', description='G')\n"
+            "    h = p.line_width(1.5, disabled_when=a.equals(2))\n"
         ),
         (
             "import oblique_sketch as o\n"
@@ -436,6 +445,10 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
             "    b = o.param.bool(True, disabled_when=a.not_equals(2))\n"
             "    c = o.param.choice('x', ['x', 'y'], description='C')\n"
             "    d = o.param.colour('#ff8800')\n"
+            "    e = o.param.ink((0.5, 0.25, 0.0), label='E')\n"
+            "    f = o.param.seed(default=9)\n"
+            "    g = o.param.units(default='px', description='G')\n"
+            "    h = o.param.line_width(disabled_when=a.equals(2))\n"
         ),
         (
             "from oblique_sketch.sketch import *\n"
@@ -444,13 +457,17 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
             "    b = param.bool(True, disabled_when=a.not_equals(2))\n"
             "    c = param.choice('x', ['x', 'y'], description='C')\n"
             "    d = param.colour('#ff8800')\n"
+            "    e = param.ink()\n"
+            "    f = param.seed()\n"
+            "    g = param.units()\n"
+            "    h = param.line_width()\n"
         ),
     ]
     for i, src in enumerate(spellings):
         g = tmp_path / f"spelling{i}.py"
         g.write_text(src)
         static, full = describe(h, g), describe(h, g, trusted=True)
-        assert [p["name"] for p in full["params"]] == ["a", "b", "c", "d"], i
+        assert [p["name"] for p in full["params"]] == list("abcdefgh"), i
         assert static == full and static["description"] == "Doc.", i
 
 
@@ -499,3 +516,99 @@ def test_a_trusted_describe_of_a_file_changed_since_it_was_hashed_reads_statical
     now = hashlib.sha256(f.read_bytes()).hexdigest()
     assert describe(h, f, trusted=True, sha256=now)["imports"]
     assert (tmp_path / "top.ran").exists()
+
+
+# declared controls (sketchbook-declared-controls, story 1)
+
+
+def reading(tmp_path, declarations):
+    """A script that logs what it was run with."""
+    return script(
+        tmp_path,
+        "class S(Sketch):\n" + declarations + "    def generate(self):\n"
+        '        self.log.info(f"{self.rng.seed} {self.page.units} {self.page.size.tolist()}")\n'
+        "        return Points([[0, 0]])\n",
+    )
+
+
+def said(reply):
+    assert reply["ok"], reply
+    return reply["log"][-1][1]
+
+
+def test_the_run_reply_says_what_was_declared(h, tmp_path):
+    nothing, _ = h.run(reading(tmp_path, ""))
+    assert nothing["controls"] == {
+        "units": "mm",
+        "ink": None,
+        "line_width": None,
+        "palette": None,
+        "sprites": False,
+    }
+    f = reading(
+        tmp_path,
+        "    pen = param.ink('#ff0000')\n    w = param.line_width(1.5)\n"
+        "    u = param.units('px')\n",
+    )
+    r, _ = h.run(f, units=None)
+    assert r["controls"] == {
+        "units": "px",
+        "ink": [1.0, 0.0, 0.0],
+        "line_width": 1.5,
+        "palette": None,
+        "sprites": False,
+    }
+
+
+def test_a_declared_default_seed_and_units_apply_when_none_is_stored(h, tmp_path):
+    f = reading(tmp_path, "    s = param.seed(7)\n    u = param.units('px')\n")
+    assert said(h.run(f, seed=None, units=None)[0]) == "7 px [1180.0, 1180.0]"
+    assert said(h.run(f, seed=3, units="unit")[0]) == "3 unit [1.0, 1.0]"
+    # zero is a stored seed, not an unset one
+    assert said(h.run(f, seed=0, units=None)[0]) == "0 px [1180.0, 1180.0]"
+    d = describe_in(h, f, None)
+    assert [p["default"] for p in d["params"]] == [7, "px"]
+
+
+def test_an_undeclared_seed_and_units_are_ignored(h, tmp_path):
+    f = reading(tmp_path, "    reach = param.length(3)\n")
+    assert said(h.run(f, seed=5, units="px")[0]) == "0 mm [100.0, 100.0]"
+    # and the labels say the units the run works in
+    for trusted in (True, False):
+        (length,) = describe_in(h, f, "px", trusted)["params"]
+        assert length["label"] == "Reach (mm)", trusted
+    g = reading(tmp_path, "    reach = param.length(3)\n    u = param.units()\n")
+    for trusted in (True, False):
+        assert describe_in(h, g, "px", trusted)["params"][0]["label"] == "Reach (px)"
+
+
+def describe_in(h, f, units, trusted=True):
+    d, _ = h.ask(
+        "script.describe", file=str(f), units=units, timeout_s=30, trusted=trusted
+    )
+    assert d["ok"] and "error" not in d, d
+    return d
+
+
+def test_declaring_a_kind_twice_is_an_error_read_statically_or_imported(h, tmp_path):
+    f = script(
+        tmp_path,
+        "class S(Sketch):\n    ink = param.ink()\n    trim = param.ink('#ffffff')\n",
+    )
+    message = "param.ink is declared twice (ink, trim): a script has one."
+    assert describe(h, f)["error"]["message"] == message
+    assert describe(h, f, trusted=True)["error"]["message"] == message
+    r, _ = h.run(f)
+    assert not r["ok"] and r["error"] == message
+    # a subclass redefining the same attribute is not a second one
+    (tmp_path / "base.py").write_text(
+        "from oblique_sketch import Sketch, param\n"
+        "class Base(Sketch):\n    ink = param.ink()\n"
+    )
+    g = script(
+        tmp_path,
+        "from base import Base\nclass S(Base):\n    ink = param.ink('#ffffff')\n",
+        "sub.py",
+    )
+    d = describe_in(h, g, None)
+    assert [(p["name"], p["default"]) for p in d["params"]] == [("ink", "#ffffff")]

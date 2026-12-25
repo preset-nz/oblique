@@ -19,8 +19,9 @@ const PX_PER_MM: f64 = 300.0 / 25.4;
 /// (or there is no trust check to ask: the CLI), and `None` when they aren't. Only a trusted
 /// describe may have the worker import the file and its siblings; an untrusted one is read from
 /// the source alone (`sidecar/script/static_describe.py`). The digest lets the worker fall back to
-/// that read if the file changed after it was hashed.
-pub fn describe_request(file: &str, units: &str, trusted_sha256: Option<&str>) -> Json {
+/// that read if the file changed after it was hashed. `units` is what the layer has stored: the
+/// worker resolves the units the labels name, as it does for a run.
+pub fn describe_request(file: &str, units: Option<&str>, trusted_sha256: Option<&str>) -> Json {
     let mut req = json!({"op": "script.describe", "file": file, "units": units, "timeout_s": DESCRIBE_TIMEOUT_S});
     req["trusted"] = json!(trusted_sha256.is_some());
     if let Some(digest) = trusted_sha256 {
@@ -80,21 +81,57 @@ pub fn flatten_params(list: &Json) -> Json {
     Json::Object(out)
 }
 
-/// `script.run`. `size` is the document's size in px.
-#[allow(clippy::too_many_arguments)]
+/// `script.run`. `seed` and `units` are the layer's stored values; which ones apply is the
+/// script's to say, so the page goes in every unit it could pick. `size` is the document's size in
+/// px.
 pub fn run_request(
     layer: &str,
     file: &str,
     params: &Json,
-    seed: i64,
-    units: &str,
+    seed: Option<i64>,
+    units: Option<&str>,
     size: [f64; 2],
 ) -> Json {
-    let (per, page) = page_in(units, size);
+    let pages: Map<String, Json> = ["mm", "px", "unit"]
+        .into_iter()
+        .map(|u| {
+            let (per, page) = page_in(u, size);
+            (u.to_string(), json!({"page": page, "px_per_unit": per}))
+        })
+        .collect();
     json!({
         "op": "script.run", "layer": layer, "file": file, "params": flatten_params(params),
-        "seed": seed, "units": units, "page": page, "px_per_unit": per, "timeout_s": RUN_TIMEOUT_S,
+        "seed": seed, "units": units, "pages": pages, "timeout_s": RUN_TIMEOUT_S,
     })
+}
+
+/// What a `script.run` reply says the script declared (`controls`, `sidecar/script/worker.py`),
+/// as far as the drawing needs it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Controls {
+    /// The units the run used.
+    pub units: String,
+    /// The declared default colour, RGB 0 to 1. `None`: the script declares no ink.
+    pub ink: Option<[f64; 3]>,
+    /// The declared default line width, in `units`. `None`: not declared.
+    pub line_width: Option<f64>,
+}
+
+/// A reply without `controls` reads as nothing declared.
+pub fn decode_controls(header: &Json) -> Controls {
+    let c = header.get("controls");
+    let get = |key: &str| c.and_then(|c| c.get(key));
+    Controls {
+        units: get("units")
+            .and_then(Json::as_str)
+            .unwrap_or("mm")
+            .to_string(),
+        ink: get("ink").and_then(Json::as_array).map(|rgb| {
+            let ch = |i: usize| rgb.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            [ch(0), ch(1), ch(2)]
+        }),
+        line_width: get("line_width").and_then(Json::as_f64),
+    }
 }
 
 /// The failure a `script.run` reply (`ok: false`) carries, as a layer's error.
@@ -576,10 +613,11 @@ mod tests {
         assert_eq!(describe_trust(Some(&yes), bytes), Some(digest.clone()));
         assert_eq!(describe_trust(Some(&no), bytes), None);
 
-        let trusted = describe_request("a.py", "mm", Some(&digest));
+        let trusted = describe_request("a.py", Some("mm"), Some(&digest));
         assert_eq!(trusted["trusted"], true);
         assert_eq!(trusted["sha256"], digest.as_str());
-        let untrusted = describe_request("a.py", "mm", None);
+        let untrusted = describe_request("a.py", None, None);
+        assert_eq!(untrusted["units"], Json::Null);
         assert_eq!(untrusted["trusted"], false);
         assert!(untrusted.get("sha256").is_none());
     }

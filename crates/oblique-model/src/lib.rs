@@ -642,16 +642,25 @@ impl ObjectModel for Oblique {
                 )
                 .described("Params", "The script's own settings, by name.")
                 .int("seed", 0..=i64::from(u32::MAX), 0)
-                .described("Seed", "The script's random seed: the same seed draws the same picture.")
+                .described(
+                    "Seed",
+                    "The script's random seed: the same seed draws the same picture. Shows when the script declares it.",
+                )
                 .choice("units", &["mm", "px", "unit"], "mm")
                 .described(
                     "Units",
-                    "What the script's coordinates mean: millimetres at 300 dpi, document pixels, or 0 to 1 across the page.",
+                    "What the script's coordinates mean: millimetres at 300 dpi, document pixels, or 0 to 1 across the page. Shows when the script declares it.",
                 )
                 .colour("colour", [0.0, 0.0, 0.0, 1.0])
-                .described("Colour", "What a point or line without a colour of its own is drawn in.")
+                .described(
+                    "Colour",
+                    "What a point or line without a colour of its own is drawn in. Shows when the script declares it.",
+                )
                 .float("lineWidth", 0.0..=1000.0, 0.3)
-                .described("Line width", "How wide a line without a width of its own is, in the script's units.")
+                .described(
+                    "Line width",
+                    "How wide a line without a width of its own is, in the script's units. Shows when the script declares it.",
+                )
                 .shaped(
                     "palette",
                     Shape::list(Shape::record([("at", Shape::Float), ("colour", Shape::Colour)])),
@@ -718,7 +727,7 @@ impl ObjectModel for Oblique {
             |d, p| {
                 let a: SetManyArgs = payload(p)?;
                 let label = match a.changes.as_slice() {
-                    [one] => format!("Set {}", one.key),
+                    [one] => values_label(d, one),
                     _ => "Set Values".to_string(),
                 };
                 let (_, commit) = d.edit(&label, |tx| {
@@ -1982,14 +1991,6 @@ fn set_script_file(tx: &mut Edit<'_>, a: &ScriptFileArgs) -> rhizome_core::Resul
     tx.set_ref(script, "file", Ref::file(&a.file))
 }
 
-/// A new script's palette: black at 0 to white at 1.
-fn default_palette() -> Json {
-    json!([
-        {"at": 0.0, "colour": [0.0, 0.0, 0.0, 1.0]},
-        {"at": 1.0, "colour": [1.0, 1.0, 1.0, 1.0]},
-    ])
-}
-
 /// A palette a script's values can be read through: two stops or more, each at 0 to 1, in order.
 /// The shape (a list of `at` and `colour` records) is checked by the value itself.
 fn check_palette(j: &Json) -> rhizome_core::Result<()> {
@@ -2401,6 +2402,25 @@ fn readable(name: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The undo step name of a `values.set` with one change: a script's values by the control's
+/// name, anything else by its key.
+fn values_label(d: &rhizome_pom::Document<Oblique>, ch: &SetArgs) -> String {
+    let script = d
+        .tree()
+        .at(ch.at.as_str())
+        .is_some_and(|n| n.type_name() == SCRIPT);
+    let name = match ch.key.as_str() {
+        "seed" if script => "Seed",
+        "units" if script => "Units",
+        "colour" if script => "Colour",
+        "lineWidth" if script => "Line Width",
+        "palette" if script => "Palette",
+        "params" if script => "Script Setting",
+        key => key,
+    };
+    format!("Set {name}")
+}
+
 /// The undo step name of a `modifier.set`: "Enable Modifier", "Disable Modifier" or
 /// "Set <param label>".
 fn set_label(d: &rhizome_pom::Document<Oblique>, a: &SetArgs) -> String {
@@ -2550,22 +2570,12 @@ fn add_generator(tx: &mut Edit<'_>, layer: NodeId, g: &Json) -> rhizome_core::Re
         .as_str()
         .ok_or_else(|| structural("a generator without an id"))?;
     if g["kind"] == SCRIPT {
-        // `{"id", "kind": "script", "file", "seed"}`: the defaults, the file as a reference
+        // `{"id", "kind": "script", "file", "seed"}`: the file as a reference. No value is
+        // stored until it is set (a payload's `seed` is), so the script's own defaults apply.
         let child = tx.add(layer, SCRIPT, id)?;
-        let defaults: Vec<(String, Value)> = tx
-            .at(child)
-            .and_then(|n| n.node_type().map(|t| t.values().to_vec()))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|s| (s.key, s.default))
-            .collect();
-        for (key, default) in defaults {
-            tx.set_value(child, &key, default)?;
-        }
         if let Some(seed) = g.get("seed").filter(|s| !s.is_null()) {
             set(tx, child, "seed", seed)?;
         }
-        set(tx, child, "palette", &default_palette())?;
         tx.set_ref(child, "file", Ref::file(g["file"].as_str().unwrap_or("")))?;
         return tx.set_ref(layer, "generator", Ref::here(child));
     }

@@ -24,7 +24,7 @@
           2480.0,
           3508.0
         ],
-        "note": "Script layer window check (sketchbook story 1, script-layer). `just fixtures script-layer` writes this file again.\n\n0. Open a fresh copy (`just window-check script-layer`). An A4 page (2480 x 3508) with one layer, Swirl: a script layer reading script-layer.assets/swirl.py, the starter swirl. The layer shows the Run this script? line in Properties, and nothing is drawn: a script from a file you opened has not run on this Mac yet.\na. Click Run in that line. Black specks and trails blow round the middle of the page. The layer's row has no badge.\nb. Properties: Specks, Steps per speck, Eddy size, Wind, Spin, Reach, Speck size, Trails, Dashed trails, then Seed, Units, Colour and Line width. Drag Wind: the page redraws on release, not on every move. Change Seed: a different swirl. Set Seed back: the first one again, the same specks. Undo takes each change back whole.\nc. Tick off Trails: Dashed trails greys out. Change Colour: the specks and trails change colour with no re-run (the log is unchanged).\nd. Give Swirl a Blur modifier: it blurs the drawing. It is an ordinary layer: Opacity, Blend mode and a mask work.\ne. Open script-layer.assets/swirl.py in any editor and change the 3_000 on count to 6_000, save: within a second the page redraws with more specks and the Specks control reads 6000. Break the file (add a line `oops` inside generate) and save: the layer goes blank, its row shows a red badge and Properties shows the error with the file name and line. Mend it and save: the swirl comes back, the badge goes.\nf. Layer > Add > Script: a new layer, Sketch, appears with the same starter written to scripts/sketch.py beside the saved file; it is already trusted and draws at once. Layer > Add > Script from File… picks any .py file.\ng. Duplicate Swirl, change the copy's Seed: both keep their own values and both point at the same file. Save, close and reopen: all as left, and the script asks nothing again (it ran on this Mac).\nh. File > Export PNG, then `oblique render` the saved file: the two agree.",
+        "note": "Script layer window check (sketchbook story 1, script-layer). `just fixtures script-layer` writes this file again.\n\n0. Open a fresh copy (`just window-check script-layer`). An A4 page (2480 x 3508) with one layer, Swirl: a script layer reading script-layer.assets/swirl.py, the starter swirl. The layer shows the Run this script? line in Properties, and nothing is drawn: a script from a file you opened has not run on this Mac yet.\na. Click Run in that line. Black specks and trails blow round the middle of the page. The layer's row has no badge.\nb. Properties: Specks, Steps per speck, Eddy size, Wind, Spin, Reach, Speck size, Trails, Dashed trails, Colour and Seed: what swirl.py declares, in that order, and no Units or Line width. Drag Wind: the page redraws on release, not on every move. Change Seed: a different swirl. Set Seed back: the first one again, the same specks. Undo takes each change back whole.\nc. Tick off Trails: Dashed trails greys out. Change Colour: the specks and trails change colour with no re-run (the log is unchanged). In swirl.py delete the ink line and save: the Colour field goes and the drawing is black. Put the line back: your colour returns.\nd. Give Swirl a Blur modifier: it blurs the drawing. It is an ordinary layer: Opacity, Blend mode and a mask work.\ne. Open script-layer.assets/swirl.py in any editor and change the 3_000 on count to 6_000, save: within a second the page redraws with more specks and the Specks control reads 6000. Break the file (add a line `oops` inside generate) and save: the layer goes blank, its row shows a red badge and Properties shows the error with the file name and line. Mend it and save: the swirl comes back, the badge goes.\nf. Layer > Add > Script: a new layer, Sketch, appears with the same starter written to scripts/sketch.py beside the saved file; it is already trusted and draws at once. Layer > Add > Script from File… picks any .py file.\ng. Duplicate Swirl, change the copy's Seed: both keep their own values and both point at the same file. Save, close and reopen: all as left, and the script asks nothing again (it ran on this Mac).\nh. File > Export PNG, then `oblique render` the saved file: the two agree.",
         "sceneId": "00000000000000000000000005"
       }
     },
@@ -65,38 +65,6 @@
       "path": "/layers/swirl/swirl-script",
       "id": "00000000000000000000000007",
       "type": "script",
-      "values": {
-        "colour": [
-          0.0,
-          0.0,
-          0.0,
-          1.0
-        ],
-        "lineWidth": 0.3,
-        "palette": [
-          {
-            "at": 0.0,
-            "colour": [
-              0.0,
-              0.0,
-              0.0,
-              1.0
-            ]
-          },
-          {
-            "at": 1.0,
-            "colour": [
-              1.0,
-              1.0,
-              1.0,
-              1.0
-            ]
-          }
-        ],
-        "params": [],
-        "seed": 0,
-        "units": "mm"
-      },
       "refs": {
         "file": {
           "file": "script-layer.assets/swirl.py"

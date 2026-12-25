@@ -38,6 +38,15 @@ export interface OpParamSpec {
   disabledWhen?: DisabledWhen;
 }
 
+/** A control a script declares that isn't one of its params (`param.ink()` and friends): its value
+ * is one of the script node's own. Only `script.describe` reports these; an op never does. */
+export interface ScriptControlSpec extends Omit<OpParamSpec, 'type'> {
+  type: 'seed' | 'units' | 'ink' | 'line_width';
+}
+
+/** One entry of `script.describe`'s `params`, in the order the class body declares them. */
+export type ScriptParamSpec = OpParamSpec | ScriptControlSpec;
+
 export interface OpDescriptor {
   name: string;
   backend: 'python' | 'rust';

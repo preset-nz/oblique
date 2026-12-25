@@ -198,10 +198,12 @@ export interface ScriptGenerator {
   id: string;
   file: string;
   params: ScriptParam[];
-  seed: number;
-  units: 'mm' | 'px' | 'unit';
-  colour: [number, number, number, number];
-  lineWidth: number;
+  /** These four are absent until set, and used only when the script declares them; until one is
+   * stored, the script's own default applies. */
+  seed?: number;
+  units?: 'mm' | 'px' | 'unit';
+  colour?: [number, number, number, number];
+  lineWidth?: number;
   /** The gradient a point's `value` is read through when it has no colour (stops by position). */
   palette: PaletteStop[];
   /** The layer's own sprites, in set order: sprite numbers 4 and up (0 to 3 are built in). */

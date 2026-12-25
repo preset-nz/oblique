@@ -16,7 +16,12 @@ import {
   type ScriptGenerator,
   type ScriptParam,
 } from '@/scene/types';
-import type { OpDescriptor, OpParamSpec } from '@/sidecar/opsCache';
+import type {
+  OpDescriptor,
+  OpParamSpec,
+  ScriptControlSpec,
+  ScriptParamSpec,
+} from '@/sidecar/opsCache';
 
 /**
  * `number`/`slider` FieldDefs generated from an `int`-typed `OpParamSpec`
@@ -345,7 +350,7 @@ export function registerModifierScopes(ops: OpDescriptor[]): void {
   }
 }
 
-/** Registry key for one script layer's scope: its declared params, then the node's own values. */
+/** Registry key for one script layer's scope: what its file declares. */
 export function scriptScopeKey(layerId: string): string {
   return `script:${layerId}`;
 }
@@ -402,46 +407,85 @@ function storedParam(spec: OpParamSpec, value: unknown): ScriptParam {
   }
 }
 
-/** The node's own values, as fields: they follow the declared params in the panel. */
-const SCRIPT_NODE_ROWS: FieldDef[] = [
-  { id: 'node.seed', path: 'node.seed', label: 'Seed', kind: 'number', min: 0, step: 1 },
-  {
-    id: 'node.units',
-    path: 'node.units',
-    label: 'Units',
-    kind: 'select',
-    options: [
-      { value: 'mm', label: 'mm' },
-      { value: 'px', label: 'px' },
-      { value: 'unit', label: 'Page width' },
-    ],
-  },
-  { id: 'node.colour', path: 'node.colour', label: 'Colour', kind: 'color' },
-  {
-    id: 'node.lineWidth',
-    path: 'node.lineWidth',
-    label: 'Line width',
-    kind: 'number',
-    min: 0,
-    step: 0.1,
-  },
-];
+function isControl(spec: ScriptParamSpec): spec is ScriptControlSpec {
+  return (
+    spec.type === 'seed' ||
+    spec.type === 'units' ||
+    spec.type === 'ink' ||
+    spec.type === 'line_width'
+  );
+}
+
+/** The field of one declared control; its label, description and greying come from the script. */
+function controlToField(spec: ScriptControlSpec): FieldDef {
+  const base = {
+    id: spec.name,
+    path: spec.name,
+    label: spec.label ?? spec.name,
+    ...(spec.disabledWhen ? { disabledWhen: spec.disabledWhen } : {}),
+    ...(spec.description ? { description: spec.description } : {}),
+  };
+  switch (spec.type) {
+    case 'seed':
+      return {
+        ...base,
+        kind: 'number',
+        min: 0,
+        max: 0xffffffff,
+        step: 1,
+        integerStep: true,
+      } satisfies ModifierNumberFieldDef;
+    case 'units':
+      return {
+        ...base,
+        kind: 'select',
+        options: [
+          { value: 'mm', label: 'mm' },
+          { value: 'px', label: 'px' },
+          { value: 'unit', label: 'Page width' },
+        ],
+      } satisfies ModifierSelectFieldDef;
+    case 'ink':
+      return { ...base, kind: 'color' } satisfies ModifierColorFieldDef;
+    case 'line_width':
+      return { ...base, kind: 'number', min: 0, step: 0.1 } satisfies ModifierNumberFieldDef;
+  }
+}
+
+/** A control's value as the node has it, else the script's declared default. */
+function controlValue(spec: ScriptControlSpec, g: ScriptGenerator | undefined): unknown {
+  switch (spec.type) {
+    case 'seed':
+      return g?.seed ?? spec.default;
+    case 'units':
+      return g?.units ?? spec.default;
+    case 'ink':
+      return g?.colour ? colourToHex(g.colour) : spec.default;
+    case 'line_width':
+      return g?.lineWidth ?? spec.default;
+  }
+}
 
 /**
- * The scope for one script layer (sketchbook story 1): the declared params, built by the same
- * `paramToField` as an op's (the schema is the file's, from `script.describe`, never written in
- * TypeScript), then Seed, Units, Colour and Line width. A write of a param stores the whole
- * `params` list, so a drag is one undo step.
+ * The scope for one script layer (sketchbook story 1): what the file declares, in the order it
+ * declares it, and nothing else (the schema is the file's, from `script.describe`). A param is
+ * built by the same `paramToField` as an op's; a control (seed, units, ink, line width) reads and
+ * writes the script node's own value, showing the declared default while nothing is stored. A
+ * write of a param stores the whole `params` list, so a drag is one undo step.
  */
 export function buildScriptScope(
-  specs: readonly OpParamSpec[],
+  specs: readonly ScriptParamSpec[],
 ): Scope<ModifierSelection, Record<string, unknown>> {
-  const params = [...specs];
+  const params = specs.filter((spec): spec is OpParamSpec => !isControl(spec));
   const schema: PropertySchema = {
     version: 1,
     groups: [
-      { id: 'params', rows: params.map((spec) => paramToField(spec, params)) },
-      { id: 'node', rows: SCRIPT_NODE_ROWS },
+      {
+        id: 'params',
+        rows: specs.map((spec) =>
+          isControl(spec) ? controlToField(spec) : paramToField(spec, params),
+        ),
+      },
     ],
   };
   const generator = (selection: ModifierSelection) => {
@@ -455,31 +499,33 @@ export function buildScriptScope(
     read: (selection) => {
       const g = generator(selection);
       const values: Record<string, unknown> = {};
-      for (const spec of params) {
-        values[spec.name] = storedValue(
-          spec,
-          g?.params.find((p) => p.name === spec.name),
-        );
+      for (const spec of specs) {
+        values[spec.name] = isControl(spec)
+          ? controlValue(spec, g)
+          : storedValue(
+              spec,
+              g?.params.find((p) => p.name === spec.name),
+            );
       }
-      values['node.seed'] = g?.seed ?? 0;
-      values['node.units'] = g?.units ?? 'mm';
-      values['node.colour'] = colourToHex(g?.colour ?? [0, 0, 0, 1]);
-      values['node.lineWidth'] = g?.lineWidth ?? 0.3;
       return values;
     },
     write: (path, value, selection) => {
       const g = generator(selection);
-      if (!g) return;
+      const spec = specs.find((p) => p.name === path);
+      if (!g || !spec) return;
       const set = useSceneStore.getState().setScriptValue;
-      if (path === 'node.seed') return set(selection.nodeId, 'seed', Math.round(Number(value)));
-      if (path === 'node.units')
-        return set(selection.nodeId, 'units', value as ScriptGenerator['units']);
-      if (path === 'node.colour') {
-        return set(selection.nodeId, 'colour', hexToColour(String(value), g.colour[3]));
+      if (isControl(spec)) {
+        switch (spec.type) {
+          case 'seed':
+            return set(selection.nodeId, 'seed', Math.round(Number(value)));
+          case 'units':
+            return set(selection.nodeId, 'units', value as ScriptGenerator['units']);
+          case 'ink':
+            return set(selection.nodeId, 'colour', hexToColour(String(value), g.colour?.[3]));
+          case 'line_width':
+            return set(selection.nodeId, 'lineWidth', Number(value));
+        }
       }
-      if (path === 'node.lineWidth') return set(selection.nodeId, 'lineWidth', Number(value));
-      const spec = params.find((p) => p.name === path);
-      if (!spec) return;
       const next = storedParam(spec, value);
       const rest = g.params.filter((p) => p.name !== path);
       // keep the order the file declares them in
@@ -491,6 +537,6 @@ export function buildScriptScope(
 }
 
 /** Registers a script layer's scope from what `script.describe` reported, so the panel finds it. */
-export function registerScriptScope(layerId: string, specs: readonly OpParamSpec[]): void {
+export function registerScriptScope(layerId: string, specs: readonly ScriptParamSpec[]): void {
   registerScope(scriptScopeKey(layerId), buildScriptScope(specs));
 }

@@ -34,6 +34,8 @@ class Swirl(Sketch):
     dashed = param.bool(
         False, label="Dashed trails", disabled_when=trails.equals(False)
     )
+    ink = param.ink(label="Colour")
+    seed = param.seed()
 
     def generate(self):
         w, h = self.page.size

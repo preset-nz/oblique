@@ -23,10 +23,10 @@ function nameOf(path: string): string {
 }
 
 /**
- * A script layer's source (sketchbook story 1): the class's name, the file it reads, the params
- * the file declares (fields built from `script.describe`, which Rust holds), then Seed, Units,
- * Colour and Line width, the error when there is one and the last run's log. The webview runs and
- * describes nothing: this shows what Rust reported in `script-status`.
+ * A script layer's source (sketchbook story 1): the class's name, the file it reads, the controls
+ * the file declares (fields built from `script.describe`, which Rust holds), the error when there
+ * is one and the last run's log. The webview runs and describes nothing: this shows what Rust
+ * reported in `script-status`.
  */
 export function ScriptInspector({ node }: { node: PixelNode & { generator: ScriptGenerator } }) {
   const locked = stackControlsDisabled(node);

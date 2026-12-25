@@ -486,6 +486,8 @@ pub type TrustCheck = Arc<dyn Fn(&[u8; 32]) -> bool + Send + Sync>;
 pub struct ScriptEntry {
     pub run_key: String,
     pub geometry: Arc<Geometry>,
+    /// What the run said the script declares.
+    pub controls: script::Controls,
     pub log: Vec<(String, String)>,
     pub warnings: u32,
     /// The sibling files the run imported.
@@ -624,7 +626,7 @@ impl Caches {
             })
             .collect();
         format!(
-            "{}|{}|{}|{}|{}|{}x{}",
+            "{}|{}|{}|{:?}|{:?}|{}x{}",
             hex(hash),
             imports.join(","),
             s.params,
@@ -823,6 +825,10 @@ impl Caches {
         self.sources.retain(&used);
     }
 }
+
+/// How wide a line with no width of its own is, in the script's units, when the script declares
+/// no line width.
+const LINE_WIDTH: f64 = 0.3;
 
 /// How many points of a script's geometry a Draft draw aims for: rough while dragging (sketchbook
 /// story 2). A piece with fewer is drawn whole.
@@ -1213,9 +1219,9 @@ impl Run<'_> {
             .scripts
             .get(&layer.id)
             .filter(|e| e.run_key == run_key)
-            .map(|e| Arc::clone(&e.geometry));
-        let geometry = match held {
-            Some(g) => g,
+            .map(|e| (Arc::clone(&e.geometry), e.controls.clone()));
+        let (geometry, controls) = match held {
+            Some(held) => held,
             None => {
                 self.check_cancel()?;
                 let header = script::run_request(
@@ -1223,7 +1229,7 @@ impl Run<'_> {
                     &path.display().to_string(),
                     &s.params,
                     s.seed,
-                    &s.units,
+                    s.units.as_deref(),
                     page_px,
                 );
                 let cancel = self.cooker.cancel.clone();
@@ -1255,6 +1261,7 @@ impl Run<'_> {
                     other => other,
                 })?;
                 let geometry = Arc::new(script::decode_geometry(&reply, &payload)?);
+                let controls = script::decode_controls(&reply);
                 let imports: Vec<PathBuf> = reply
                     .get("imports")
                     .and_then(Json::as_array)
@@ -1284,14 +1291,22 @@ impl Run<'_> {
                     ScriptEntry {
                         run_key,
                         geometry: Arc::clone(&geometry),
+                        controls: controls.clone(),
                         log,
                         warnings: reply.get("warnings").and_then(Json::as_u64).unwrap_or(0) as u32,
                         imports,
                     },
                 );
-                geometry
+                (geometry, controls)
             }
         };
+        // a stored value counts only for a control the script declares; else the built-in one
+        let colour = controls.ink.map_or([0.0; 3], |default| {
+            s.colour.map_or(default, |c| [c[0], c[1], c[2]])
+        });
+        let line_width = controls
+            .line_width
+            .map_or(LINE_WIDTH, |default| s.line_width.unwrap_or(default));
         // everything the drawing reads besides the geometry: the run, the size, the level (which
         // sets the stride), the layer's look and each sprite's source
         let run_key = self.caches.run_key(&layer.id, &hash, s, page_px);
@@ -1300,7 +1315,7 @@ impl Run<'_> {
         });
         let draw_key = format!(
             "{run_key}|{width}x{height}|{factor}|{:?}|{:?}|{}|{:?}|{:?}",
-            level, s.colour, s.line_width, s.palette, sprite_keys
+            level, colour, line_width, s.palette, sprite_keys
         );
         let slot = (layer.id.clone(), level);
         if let Some((key, page)) = self.caches.script_pages.get(&slot) {
@@ -1309,11 +1324,11 @@ impl Run<'_> {
                 return Ok(page.as_ref().clone());
             }
         }
-        let (per_unit, _) = script::page_in(&s.units, doc);
+        let (per_unit, _) = script::page_in(&controls.units, doc);
         let mut canvas = Canvas::new(width, height);
         canvas.scale = (per_unit * factor) as f32;
-        canvas.colour = [s.colour[0] as f32, s.colour[1] as f32, s.colour[2] as f32];
-        canvas.line_width = s.line_width as f32;
+        canvas.colour = colour.map(|c| c as f32);
+        canvas.line_width = line_width as f32;
         canvas.palette = Palette::new(
             s.palette
                 .iter()

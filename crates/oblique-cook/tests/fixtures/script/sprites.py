@@ -1,10 +1,12 @@
 """Specks drawn as sprites: the puff (3), the layer's own first sprite (4) and its file (5), with a
 `value` that runs across the page so a palette picks their colour."""
 
-from oblique_sketch import Points, Sketch
+from oblique_sketch import Points, Sketch, param
 
 
 class Specks(Sketch):
+    units = param.units("px")
+
     def generate(self):
         w, h = self.page.size
         n = 600
