@@ -31,9 +31,12 @@
 //!   the status events that precede it only tell it a replacement is in flight.
 //! - The replaced hooks ([`DocumentHost::on_replaced`]) run first of all, as soon as the swap is
 //!   done and before any of the events above: the cook loop drops its caches there.
-//! - [`DOCUMENT_SAVED`] after a save, after the status events: `{previous, path}`
+//! - [`DOCUMENT_SAVED`] after a save, after the status events: `{previous, path, held}`
 //!   ([`Saved`]), so the webview can write the baked bitmaps beside the file and re-check
 //!   relative sources when the folder changed.
+//!
+//! **Held files** (`held.rs`): what an Untitled document keeps in memory is written by `save`
+//! itself, so the file is complete when it returns, with or without a webview.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -47,7 +50,8 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use super::Oblique;
+use super::held::{self, HeldFiles};
+use super::{Oblique, EXTENSION};
 
 /// An undo or redo changed the document; the payload is a [`Stepped`].
 pub const HISTORY_STEPPED: &str = "history-stepped";
@@ -83,6 +87,10 @@ pub struct Saved {
     pub previous: Option<String>,
     /// The file it has now (a Save As moves it).
     pub path: String,
+    /// The source paths of the files this save wrote from memory, as the layers now have them.
+    /// The webview must not look for them beside `previous`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<String>,
 }
 
 type Hook = Box<dyn Fn() + Send + Sync>;
@@ -114,6 +122,8 @@ pub struct DocumentHost {
     /// An `open` asked for before the `Pom` existed. Checked and filled together with `pom`
     /// (see `init` and `open`): a path must not fall between the two.
     held: Mutex<Option<PathBuf>>,
+    /// The bytes of the files the open document holds in memory.
+    files: Mutex<HeldFiles>,
     /// Which "Untitled N" the document is, while it has no file. app-kit counts and tells us;
     /// the first is 1.
     untitled_number: AtomicU32,
@@ -139,6 +149,7 @@ impl DocumentHost {
         Self {
             pom: OnceLock::new(),
             held: Mutex::new(None),
+            files: Mutex::default(),
             untitled_number: AtomicU32::new(1),
             changed: Hooks::default(),
             status: Hooks::default(),
@@ -153,6 +164,15 @@ impl DocumentHost {
     pub fn read<T>(&self, f: impl FnOnce(&Tree, Option<&Path>) -> T) -> Option<T> {
         let pom = self.pom.get()?;
         Some(pom.read(|d| f(d.tree(), d.path())))
+    }
+
+    /// Takes the bytes of a `pending://` file, for the next save to write.
+    pub fn hold_file(&self, source: String, bytes: Vec<u8>) {
+        self.held_files().hold(source, bytes);
+    }
+
+    fn held_files(&self) -> std::sync::MutexGuard<'_, HeldFiles> {
+        self.files.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Whether the document exists (the op catalogue has arrived).
@@ -335,6 +355,10 @@ impl DocumentHost {
         events: Vec<rhizome_pom::Event>,
         opened: DocumentOpened,
     ) {
+        // the last document's held files are nobody's now
+        if let Some(layers) = self.read(|tree, _| held::held_layers(tree)) {
+            self.held_files().replaced(layers);
+        }
         // after the swap and before the webview hears of it
         run_hooks(&self.replaced_hooks);
         emit(app, events);
@@ -404,7 +428,24 @@ impl Document for DocumentHost {
     fn save<R: Runtime>(&self, app: &AppHandle<R>, path: &Path) -> Result<(), String> {
         let pom = self.pom.get().ok_or(NOT_READY)?;
         let previous = self.path();
-        emit(app, pom.save_as(path).map_err(|e| e.to_string())?);
+        // held files are named after the project file, so settle its name as rhizome will
+        let mut target = path.to_path_buf();
+        if target.extension().is_none() {
+            target.set_extension(EXTENSION);
+        }
+        let layers = pom.read(|d| held::held_layers(d.tree()));
+        let placed = self.held_files().place(layers, &target)?;
+        if placed.is_empty() {
+            emit(app, pom.save_as(path).map_err(|e| e.to_string())?);
+        } else {
+            // the files first: the project never names one that isn't there
+            held::write(&placed)?;
+            let (events, saved) = held::save_repointed(pom, &target, &placed);
+            emit(app, events);
+            saved?;
+            // the cook may have read the new names while the document had the old path
+            run_hooks(&self.changed);
+        }
         // the file as rhizome names it, which is not always the one asked for
         let now = self.path().unwrap_or_else(|| path.to_path_buf());
         let _ = app.emit(
@@ -412,6 +453,7 @@ impl Document for DocumentHost {
             Saved {
                 previous: previous.map(|p| p.to_string_lossy().into_owned()),
                 path: now.to_string_lossy().into_owned(),
+                held: placed.into_iter().map(|p| p.relative).collect(),
             },
         );
         Ok(())

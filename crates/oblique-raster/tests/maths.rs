@@ -1,7 +1,6 @@
-//! The pure maths against what the TypeScript gives: `boxBlurMask` on planes the TypeScript
-//! blurred (`tests/golden/box-blur.json`, made by running `boxBlurMask` from
-//! `src/scene/maskRasterize.ts` under Node on a pseudo-random plane per case). Byte for byte.
-//! The matrix, colour, path-command and plane cases of the TypeScript tests sit in the modules.
+//! The box blur against planes the TypeScript it was ported from blurred
+//! (`tests/golden/box-blur.json`, made by running that blur under Node on a pseudo-random plane
+//! per case). Byte for byte. The matrix, colour, path-command and plane tests sit in the modules.
 
 use oblique_raster::box_blur_mask;
 use serde_json::Value;

@@ -1,24 +1,24 @@
 //! Oblique's path, mask and text rasterisers on `zeno` and `tiny-skia`, without Tauri or a GPU (Epic 29
-//! story 3, guidance `features/29-render-cli/raster-crate.md`). The four functions the cook
-//! injects as `CookDeps` in `src/cook/cook.ts`, with the same arguments and the same output shape:
+//! story 3, guidance `features/29-render-cli/raster-crate.md`). The cook (`oblique-cook`) calls
+//! these four:
 //!
-//! | today (TypeScript, Canvas 2D) | here | gives |
-//! |---|---|---|
-//! | `rasterizeVector` (`src/scene/vectorRasterize.ts`) | [`rasterize_vector`] | [`Rgba8`], white in every pixel, alpha is coverage |
-//! | `rasterizeText` (`src/scene/textRasterize.ts`) | [`rasterize_text`] | [`Rgba8`] |
-//! | `rasterizeVectorMask` (`src/scene/maskRasterize.ts`) | [`rasterize_vector_mask`] | [`Plane`], one byte per pixel |
-//! | `rasterizePixelMask` (same file) | [`rasterize_pixel_mask`] | [`Plane`] |
+//! | call | gives |
+//! |---|---|
+//! | [`rasterize_vector`] | [`Rgba8`], white in every pixel, alpha is coverage |
+//! | [`rasterize_text`] | [`Rgba8`] |
+//! | [`rasterize_vector_mask`] | [`Plane`], one byte per pixel |
+//! | [`rasterize_pixel_mask`] | [`Plane`] |
 //!
-//! The pure maths those use is ported exactly (`pathCommandsFor`, the matrices, `boxBlurMask`,
-//! `invertMask`, `pixelMaskPlane`) and tested with the TypeScript tests' cases. The fills
-//! themselves are held to today's by tolerance (`tests/parity.rs`). Coverage is `zeno`'s exact
-//! area, as CoreGraphics computes it, with strokes made into outlines before they are filled;
-//! `tiny-skia` holds the pixels, composites and draws the pixel mask's bilinear sample.
+//! They were ported from the webview's Canvas 2D rasterisers. The pure maths (path commands, the
+//! matrices, the box blur, invert, the pixel mask's plane) is exact and tested with known values.
+//! The fills themselves are held to the pinned Canvas 2D output by tolerance (`tests/parity.rs`).
+//! Coverage is `zeno`'s exact area, as CoreGraphics computes it, with strokes made into outlines
+//! before they are filled; `tiny-skia` holds the pixels, composites and draws the pixel mask's
+//! bilinear sample.
 //!
-//! Inputs are plain structs that mirror the TypeScript arguments and deserialise from the scene's
-//! camelCase JSON, so a cook (story 5a) can fill them from the document and a recorded call
-//! reads straight into them. Text outlines come in as [`VectorPath`]s, as the cook passes them
-//! today; nothing here shapes text or decodes images. Nothing in the app uses this yet.
+//! Inputs are plain structs that deserialise from the scene's camelCase JSON, so a cook can fill
+//! them from the document and a recorded call reads straight into them. Text outlines come in as
+//! [`VectorPath`]s; nothing here shapes text or decodes images.
 
 mod colour;
 mod mask;

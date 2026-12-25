@@ -1,25 +1,12 @@
-import type { RasterRect } from './rasterRect';
 import type { AnchorPoint, Point2D, VectorPath } from './types';
 
 /**
- * Vector rasterisation (vector-node-model.md): a `VectorNode`'s `paths`
- * become its *source pixels* entering the normal cook path, the same role a
- * decoded file plays for `PixelNode` (architecture.md §Cook scheduler).
- * White fill, shape in alpha only: R, G and B are 255 in *every* pixel, covered
- * or not (`flattenToFillColour`). Canvas 2D hands back RGB 0 behind zero alpha,
- * which an op that pushes alpha outward (Edge Noise, triage #23) would uncover
- * as black; with the fill colour already there, a grown edge stays white.
- * `output` decides image-vs-mask interpretation later (mask-span-scoping.md);
- * the raster itself never changes.
+ * Vector paths as `Path2D` commands (vector-node-model.md), for what the webview draws and
+ * hit-tests itself: the pen preview, the path editor, the selection outline and the Smart Select
+ * outline prompt. A cook's vector raster is Rust's (`oblique_raster::rasterize_vector`), which
+ * fills the same command list (`path_commands_for`, the port of `pathCommandsFor`).
  *
- * Split like `maskRasterize.ts`: the pure path-command derivation
- * (`pathCommandsFor`) is unit-tested here — it's the only place this
- * module's own code could introduce non-determinism (Path2D fill itself is
- * deterministic by browser contract, so byte-identical output for identical
- * commands isn't this module's to prove). `rasterizeVector`, the
- * OffscreenCanvas/Path2D composition, is production-only and injected
- * through `CookDeps.rasterizeVector` (cook.ts) — cook tests stub it, never
- * need a canvas.
+ * `pathCommandsFor` is pure and unit-tested; `buildPath2D` needs a DOM.
  */
 
 /** One segment of a flattened path, in the order `Path2D` calls happen. */
@@ -33,7 +20,7 @@ export type PathCommand =
  * A corner anchor (no `handleOut`/next anchor's `handleIn`) draws a straight
  * segment; drawing it as a degenerate cubic (control points pinned to the
  * segment's own endpoints) would be equivalent but `lineTo` says exactly
- * what's happening and matches `maskRasterize.ts`'s lasso convention.
+ * what's happening.
  */
 function segmentCommand(from: AnchorPoint, to: AnchorPoint): PathCommand {
   const c1 = from.handleOut ?? from.point;
@@ -68,10 +55,8 @@ export function pathCommandsFor(paths: VectorPath[]): PathCommand[] {
 }
 
 /**
- * Build a `Path2D` from pre-flattened commands — the only DOM-touching step
- * in the split. Exported so `maskRasterize.ts`'s vector-reference rasteriser
- * (vector-modifier-masks.md) can build the same `Path2D` a vector node's own
- * output raster uses, rather than re-deriving it.
+ * Build a `Path2D` from pre-flattened commands, the only DOM-touching step here. Exported so the
+ * path editor's hit-test and the outline prompt fill the same shape the commands describe.
  */
 export function buildPath2D(commands: PathCommand[]): Path2D {
   const path = new Path2D();
@@ -92,58 +77,4 @@ export function buildPath2D(commands: PathCommand[]): Path2D {
     }
   }
   return path;
-}
-
-/** The fill `rasterizeVector` paints, and so the RGB of every pixel it returns. */
-export const VECTOR_FILL_RGB = [255, 255, 255] as const;
-
-/**
- * Canvas 2D's read-back, rewritten in place so the shape lives in alpha alone: R, G and B
- * become the fill colour in every pixel, alpha is left as it is. `getImageData` gives RGB 0
- * behind zero alpha (and, at partial coverage, whatever the premultiplied round trip left),
- * so it is the bytes that are corrected, not the canvas. Pure and deterministic.
- */
-export function flattenToFillColour(
-  rgba: Uint8ClampedArray | Uint8Array,
-  fill: readonly [number, number, number] = VECTOR_FILL_RGB,
-): void {
-  for (let i = 0; i < rgba.length; i += 4) {
-    rgba[i] = fill[0];
-    rgba[i + 1] = fill[1];
-    rgba[i + 2] = fill[2];
-  }
-}
-
-/**
- * Rasterise `paths` over `rect` (the node's raster rect: the page, grown where
- * the shape crosses it, layer-overflow.md) at the cook target `width`×`height`
- * (= the rect's size × level factor), so a document-space point `p` lands at
- * target pixel `(p - rect origin) × factor`. Production-only (needs OffscreenCanvas/Path2D) — cook tests inject
- * a fake via `CookDeps.rasterizeVector`. Returns RGBA8 bytes (white in RGB everywhere,
- * alpha carries coverage) — same shape `CookDeps.downscale` returns, so the
- * vector cook branch slots into the same pipeline stage a pixel node's
- * decoded-source downscale would.
- */
-export function rasterizeVector(
-  paths: VectorPath[],
-  fillRule: 'nonzero' | 'evenodd',
-  rect: RasterRect,
-  width: number,
-  height: number,
-  factor: number,
-): Uint8Array {
-  const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('OffscreenCanvas 2d context unavailable');
-
-  ctx.setTransform(factor, 0, 0, factor, 0, 0);
-  // Skipped at the origin, so a layer on the page draws exactly the calls it always did.
-  if (rect.x !== 0 || rect.y !== 0) ctx.translate(-rect.x, -rect.y);
-  const path2d = buildPath2D(pathCommandsFor(paths));
-  ctx.fillStyle = '#fff';
-  ctx.fill(path2d, fillRule);
-
-  const image = ctx.getImageData(0, 0, width, height);
-  flattenToFillColour(image.data);
-  return new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
 }

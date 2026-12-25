@@ -10,9 +10,10 @@ import { commandsToPathD } from './svgPath';
  * screen-constant stroke widths/handle radii, same idiom as
  * `MarqueeBox.tsx`/`LassoMarquee.tsx`.
  *
- * Committed segments are built from the SAME `pathCommandsFor` the
- * rasteriser uses (vectorRasterize.ts) — the preview can never drift from
- * what will actually be filled once the path commits. The rubber-band
+ * Committed segments are built from `pathCommandsFor` (vectorRasterize.ts),
+ * the segment rules the cook's rasteriser ports (`oblique-raster`'s
+ * `path_commands_for`), so the preview shows what will be filled once the path
+ * commits. The rubber-band
  * segment from the last anchor to the live cursor is deliberately a
  * straight line even for a smooth last anchor (story: "rubber-band
  * curvature preview of the incoming handle drag" is out of scope) —

@@ -1148,38 +1148,43 @@ describe('depth maps and the document they belong to (Epic 17 story 5)', () => {
     expect(writeFile).not.toHaveBeenCalled();
   });
 
-  it('the first Save writes the held PNG beside the project and points the layer at it', async () => {
+  /** A saved project at `/a/old.oblique` whose layer `n1` shows `old.oblique.depth/f1.png`. */
+  const openWithDepth = async () => {
+    putFile('/a/old.oblique', {
+      ...sampleScene(),
+      nodes: sampleScene().nodes.map((n) => ({ ...n, sourcePath: 'old.oblique.depth/f1.png' })),
+    });
+    await loadProject('/a/old.oblique', use(makeDeps()));
+  };
+
+  // Rust writes the held PNG and repoints the layer inside the save (`document/held.rs`, tested
+  // there). Here: what the window does when it hears of it.
+  it('the window follows the repoint a first Save makes, and undo shows the held bytes', async () => {
     await arrange(sampleScene());
     const id = await makeDepthLayer(null);
     const writeFile = vi.fn(async () => {});
-    const mkdir = vi.fn(async () => {});
+    const decode = vi.fn(async () => ({ width: 200, height: 100, close: vi.fn() }));
+    use(makeDeps({ writeFile, decode }));
 
-    await saveProject('/x/proj.oblique', use(makeDeps({ writeFile, mkdir })));
-    await vi.waitFor(() => expect(sourcePathOf(id)).toBe('proj.oblique.depth/f1.png'));
-
-    expect(mkdir).toHaveBeenCalledWith('/x/proj.oblique.depth', { recursive: true });
-    expect(writeFile).toHaveBeenCalledWith('/x/proj.oblique.depth/f1.png', PNG);
-    expect(host.runs.find((r) => r.id === 'layer.set_source')?.payload).toEqual({
+    await host.run('layer.set_source', {
       at: `/layers/${id}`,
       sourcePath: 'proj.oblique.depth/f1.png',
     });
-    expect(notify).toHaveBeenCalledTimes(1); // the saved toast, no error beside it
-  });
-
-  it('the saved file never ends a save naming a placeholder: it is written again once the layer is repointed', async () => {
-    await arrange(sampleScene());
-    await makeDepthLayer(null);
-
-    await saveProject('/x/proj.oblique', use(makeDeps()));
+    await saveProject('/x/proj.oblique', use(makeDeps({ writeFile, decode })));
     await settle();
 
-    const file = host.disk.get('/x/proj.oblique') as string;
-    expect(file).not.toContain('pending://');
-    expect(file).toContain('proj.oblique.depth/f1.png');
-    // written twice: the save itself, then once more behind the repoint
-    expect(host.trace.filter((t) => t === 'save:/x/proj.oblique')).toHaveLength(2);
+    expect(sourcePathOf(id)).toBe('proj.oblique.depth/f1.png');
+    expect(sources.isSourceMissing(id)).toBe(false);
+    expect(writeFile).not.toHaveBeenCalled(); // the PNG is Rust's to write
     expect(host.unsaved).toBe(false);
-    expect(notify).toHaveBeenCalledTimes(1); // one "Saved" for the pair
+    expect(notify).toHaveBeenCalledTimes(1); // the saved toast, no error beside it
+
+    decode.mockClear();
+    await host.step(true);
+    await settle();
+    expect(sourcePathOf(id)).toBe('pending://depth/f1.png');
+    expect(decode).toHaveBeenCalledWith(PNG);
+    expect(sources.isSourceMissing(id)).toBe(false);
   });
 
   it('a save with nothing to repoint is written once', async () => {
@@ -1189,33 +1194,45 @@ describe('depth maps and the document they belong to (Epic 17 story 5)', () => {
     expect(host.trace.filter((t) => t.startsWith('save:'))).toHaveLength(1);
   });
 
-  it('Save As of a saved document with depth maps ends with no placeholder, and the baked images and re-check still run once', async () => {
-    await arrange(sampleScene());
-    await makeDepthLayer(null);
-    await saveProject('/x/proj.oblique', use(makeDeps()));
-    await settle();
-    vi.mocked(notify).mockClear();
+  it('a Save As under another name is written again behind the copies, with one toast', async () => {
+    await openWithDepth();
 
-    const readFile = vi.fn(async () => PNG);
-    await saveProject('/y/copy.oblique', use(makeDeps({ readFile })));
+    await saveProject('/b/copy.oblique', use(makeDeps()));
     await settle();
 
-    expect(host.disk.get('/y/copy.oblique')).toContain('copy.oblique.depth/f1.png');
-    expect(host.disk.get('/y/copy.oblique')).not.toContain('pending://');
+    expect(host.disk.get('/b/copy.oblique')).toContain('copy.oblique.depth/f1.png');
+    expect(host.trace.filter((t) => t === 'save:/b/copy.oblique')).toHaveLength(2);
+    expect(host.unsaved).toBe(false);
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it('if writing again fails the baked images and the toast still happen, with the error', async () => {
-    await arrange(sampleScene());
-    await makeDepthLayer(null);
+    await openWithDepth();
     vi.spyOn(host, 'save').mockRejectedValueOnce(new Error('disk full'));
 
-    await saveProject('/x/proj.oblique', use(makeDeps()));
+    await saveProject('/b/copy.oblique', use(makeDeps()));
     await settle();
 
     expect(notify).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'error', description: 'disk full' }),
     );
+  });
+
+  it('a Save As does not look in the old folder for what the save wrote from memory', async () => {
+    putFile('/a/old.oblique', {
+      ...sampleScene(),
+      nodes: sampleScene().nodes.map((n) => ({ ...n, sourcePath: 'new.oblique.depth/f1.png' })),
+    });
+    await loadProject('/a/old.oblique', use(makeDeps()));
+    const readFile = vi.fn(async () => PNG);
+    const writeFile = vi.fn(async () => {});
+    use(makeDeps({ readFile, writeFile }));
+
+    await host.saveFile('/b/new.oblique', ['new.oblique.depth/f1.png']);
+    await settle();
+
+    expect(readFile).not.toHaveBeenCalledWith('/a/new.oblique.depth/f1.png');
+    expect(writeFile).not.toHaveBeenCalled();
   });
 
   it('undo and redo before the first Save keep the bytes: redo shows the layer again', async () => {
