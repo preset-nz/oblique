@@ -64,11 +64,10 @@ const PATH_BODY_STROKE_SCREEN_PX = 8;
 
 /**
  * A throwaway 2d context used only for `Path2D.isPointInPath`/`isPointInStroke`
- * hit-testing (move-path-within-node.md) — never drawn to, never sized,
- * exactly the "production-only, DOM/Canvas-only" split `vectorRasterize.ts`
- * already uses for `rasterizeVector`/`buildPath2D`. Lazily created and
- * memoised at module scope: cheap, and pointerdown-rate calls don't warrant a
- * fresh canvas every drag start.
+ * hit-testing (move-path-within-node.md) — never drawn to, never sized, and
+ * production-only (needs a DOM canvas). Lazily created and memoised at module
+ * scope: cheap, and pointerdown-rate calls don't warrant a fresh canvas every
+ * drag start.
  */
 let hitTestCtx: CanvasRenderingContext2D | null = null;
 function getHitTestCtx(): CanvasRenderingContext2D {

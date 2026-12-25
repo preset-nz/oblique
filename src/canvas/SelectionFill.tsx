@@ -28,12 +28,13 @@ export function useSelectionFillInputs(): Pick<SelectionFillProps, 'params' | 'd
   return { params, documentSize };
 }
 
-/** Same threshold as `rasterizeVectorMask`, which skips a feather that rounds to under 1px. */
+/** Same threshold as Rust's `rasterize_vector_mask`: a feather that rounds to under 1px is skipped. */
 const MIN_FEATHER_PX = 0.5;
 
 /**
- * Standard deviation of the preview blur. `boxBlurMask`'s three box passes come out at sigma ~
- * radius (measured 0.96-0.99 x radius for 4-30px), so the filter takes `featherPx` as is.
+ * Standard deviation of the preview blur. The mask's three box passes (Rust's `box_blur_mask`)
+ * come out at sigma ~ radius (measured 0.96-0.99 x radius for 4-30px), so the filter takes
+ * `featherPx` as is.
  */
 export function featherSigma(featherPx: number): number {
   return featherPx >= MIN_FEATHER_PX ? featherPx : 0;
@@ -51,7 +52,7 @@ export function paramsChangeFill(params: MarqueeParams | undefined): boolean {
  * so it never catches a click. Renders nothing while View -> Show Selection Fill is off.
  *
  * With Feather, Expand or Invert set (selection-fill-params.md) it previews the mask "Mask from
- * selection" will make, in `rasterizeVectorMask`'s order: fill, expand stroke (round join and
+ * selection" will make, in `rasterize_vector_mask`'s order (Rust): fill, expand stroke (round join and
  * cap, `2 x |expand|` wide; a negative expand cuts it out through an SVG mask), feather
  * (`feGaussianBlur`), invert (the document rectangle minus the blurred shape), then a clip to the
  * document. The layers are drawn opaque and the 18% applies once to the group, so a stroke
