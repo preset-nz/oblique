@@ -9,8 +9,8 @@ publish = false
 
 [dependencies]
 oblique-model = { path = "../oblique-model" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-moxcms = "0.8"
+# The family's one reader of PNG and JPEG files (`src/decode.rs`).
+preset-image = { version = "0.1", features = ["png-jpeg"] }
 
 [dev-dependencies]
 # `tests/baseline.rs` holds the pinned parity dumps by their SHA-256. Nothing ships.

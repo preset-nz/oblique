@@ -6,11 +6,11 @@ version = 1
 [[inputs]]
 path = "Cargo.lock"
 ecosystem = "cargo"
-sha256 = "37083bdbafa7080dd64764c5f18c7233c601c441dae70e9ecb0233a3a2c33c57"
+sha256 = "88571f8de3acafef037770b98add915e1312dfa86a5e37ae69ba06042124ac74"
 
 [[inputs]]
 path = "Cargo.toml"
-sha256 = "5e97f0c7d78d10abf23f4ce9b9916d1b5a4dc6638b3bb1dfc48194ac0551b771"
+sha256 = "2d929d2ae94a0ca81371025950562fcd0f6ccb691fb6b1ac245ef948a3958ca8"
 
 [[inputs]]
 path = "crates/oblique-cli/Cargo.toml"
@@ -22,7 +22,7 @@ sha256 = "95b336d7b39b157e257e1b120b14c0521778a4489de65a224e4e645da2669733"
 
 [[inputs]]
 path = "crates/oblique-image/Cargo.toml"
-sha256 = "d249cc130dfcfd39c5589bb5f6e3184dc6eaaf6ed7c60f67b7cdad2c06b432ff"
+sha256 = "dee352afe43d1e23b02548544c0fe730bfa5af916ef48881e743ff959c81d47f"
 
 [[inputs]]
 path = "crates/oblique-model/Cargo.toml"
@@ -334,6 +334,14 @@ name = "bit-vec"
 version = "0.8.0"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "bit_field"
+version = "0.10.4"
+source = "registry"
+declared = "MIT OR Apache-2.0"
 scope = "shipped"
 
 [[packages]]
@@ -1062,6 +1070,14 @@ name = "event-listener-strategy"
 version = "0.5.4"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "exr"
+version = "1.74.3"
+source = "registry"
+declared = "BSD-3-Clause"
 scope = "shipped"
 
 [[packages]]
@@ -1994,6 +2010,14 @@ scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
+name = "lebe"
+version = "0.5.3"
+source = "registry"
+declared = "BSD-3-Clause"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
 name = "libappindicator"
 version = "0.10.0"
 source = "registry"
@@ -2215,6 +2239,22 @@ version = "0.22.2"
 source = "registry"
 declared = "Apache-2.0 OR MIT"
 scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "multiversion"
+version = "0.8.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "multiversion-macros"
+version = "0.8.1"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "build"
 
 [[packages]]
 ecosystem = "cargo"
@@ -2821,6 +2861,14 @@ ecosystem = "cargo"
 name = "preset-geometry"
 version = "0.3.0"
 source = "registry"
+declared = "MIT"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "preset-image"
+version = "0.1.0"
+source = "path"
 declared = "MIT"
 scope = "shipped"
 
@@ -3639,6 +3687,14 @@ version = "0.1.4"
 source = "registry"
 declared = "MIT OR Apache-2.0"
 scope = "build"
+
+[[packages]]
+ecosystem = "cargo"
+name = "target-features"
+version = "0.1.6"
+source = "registry"
+declared = "MIT OR Apache-2.0"
+scope = "shipped"
 
 [[packages]]
 ecosystem = "cargo"
@@ -4932,6 +4988,14 @@ scope = "shipped"
 ecosystem = "cargo"
 name = "zune-core"
 version = "0.5.4"
+source = "registry"
+declared = "MIT OR Apache-2.0 OR Zlib"
+scope = "shipped"
+
+[[packages]]
+ecosystem = "cargo"
+name = "zune-inflate"
+version = "0.2.56"
 source = "registry"
 declared = "MIT OR Apache-2.0 OR Zlib"
 scope = "shipped"
