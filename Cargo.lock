@@ -3043,10 +3043,12 @@ version = "0.2.3"
 dependencies = [
  "notify",
  "oblique-cook",
+ "oblique-image",
  "oblique-model",
  "oblique-render",
  "oblique-text",
  "preset-app-kit",
+ "preset-image",
  "rhizome-core",
  "rhizome-pom",
  "rhizome-pom-tauri",
@@ -3058,6 +3060,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
  "tauri-plugin-opener",
+ "tempfile",
 ]
 
 [[package]]
