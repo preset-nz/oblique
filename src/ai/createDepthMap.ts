@@ -165,7 +165,7 @@ export async function createDepthMap(
     const projectPath = deps.projectPath();
     if (projectPath === null) {
       // Untitled: nowhere to write yet. The bytes are held, named by a placeholder path, and the
-      // first Save writes them and repoints the layer (`project/depthFiles.ts`).
+      // first Save writes them and repoints the layer (`src-tauri/src/document/held.rs`).
       relativePath = pendingDepthPath(fileName);
       deps.keepPending(relativePath, result.png);
     } else {

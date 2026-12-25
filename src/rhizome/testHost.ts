@@ -267,11 +267,11 @@ export class FakeHost implements RhizomeBackend {
    * File > Save and Save As…: app-kit asks the host to write `path` (it has added the extension).
    * The status events go first, then `document-saved` with the file the document had before.
    */
-  async saveFile(path: string): Promise<void> {
+  async saveFile(path: string, held?: string[]): Promise<void> {
     this.trace.push(`save:${path}`);
     const previous = this.path;
     this.write(path);
-    await Promise.all(this.onSaved.map((f) => f({ previous, path })));
+    await Promise.all(this.onSaved.map((f) => f({ previous, path, ...(held ? { held } : {}) })));
   }
   /** `Document::save` on the document's own path, when there is one and something is unsaved. */
   async save(): Promise<boolean> {
