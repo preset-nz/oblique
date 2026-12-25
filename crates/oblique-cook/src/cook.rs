@@ -497,6 +497,9 @@ struct Stored {
     key: CookKey,
     generation: u64,
     placed: Option<Arc<Placed>>,
+    /// A locked layer's bake ([`Caches::put`]), as against a cook that landed at BAKED (the
+    /// settle pass).
+    bake: bool,
 }
 
 impl Caches {
@@ -508,6 +511,7 @@ impl Caches {
         level: Level,
         key: CookKey,
         placed: Option<Arc<Placed>>,
+        bake: bool,
     ) -> u64 {
         self.generation += 1;
         let generation = self.generation;
@@ -517,6 +521,7 @@ impl Caches {
                 key,
                 generation,
                 placed,
+                bake,
             },
         );
         generation
@@ -525,7 +530,27 @@ impl Caches {
     /// Files a bitmap made elsewhere (a locked layer's bake read from disk) so consumers read it
     /// as a driver. Returns its generation.
     pub fn put(&mut self, layer: &str, level: Level, key: CookKey, placed: Arc<Placed>) -> u64 {
-        self.file(layer, level, key, Some(placed))
+        self.file(layer, level, key, Some(placed), true)
+    }
+
+    /// Files a bitmap the cook made itself without the sidecar (a script layer's blank, after its
+    /// run failed) as a cook at `level`: it is not a bake, whatever the level.
+    pub fn put_cooked(
+        &mut self,
+        layer: &str,
+        level: Level,
+        key: CookKey,
+        placed: Arc<Placed>,
+    ) -> u64 {
+        self.file(layer, level, key, Some(placed), false)
+    }
+
+    /// Whether a bake was put for the layer ([`put`](Caches::put)): a bitmap cooked at BAKED
+    /// by the settle pass is not one, and a layer locked after it still needs its own.
+    pub fn has_bake(&self, layer: &str) -> bool {
+        self.cooked
+            .get(&(layer.to_string(), Level::Baked))
+            .is_some_and(|s| s.bake && s.placed.is_some())
     }
 
     /// The generation of the bitmap held for a layer at a level: `None` when there is none
@@ -715,7 +740,8 @@ impl Caches {
 
     /// Lets go of what a document that has changed no longer needs: layers that have gone, the
     /// bake of a layer that isn't locked (an unlock leaves it behind, and it would be read ahead
-    /// of the other preview level), and the pictures no layer reads.
+    /// of the other preview level; a BAKED the settle pass cooked stays, its key says if it is
+    /// stale), and the pictures no layer reads.
     pub fn retain_layers(&mut self, scene: &Scene, project: Option<&Path>) {
         let gone: Vec<String> = self
             .cooked
@@ -733,7 +759,9 @@ impl Caches {
             }
         }
         for layer in scene.layers.iter().filter(|l| !l.locked) {
-            self.forget(&layer.id, Level::Baked);
+            if self.has_bake(&layer.id) {
+                self.forget(&layer.id, Level::Baked);
+            }
         }
         self.retain_sources(scene, project);
     }
@@ -1123,6 +1151,7 @@ impl Run<'_> {
             level,
             done.key.clone(),
             keep.then(|| Arc::clone(&placed)),
+            false,
         );
         Ok(LayerCook {
             placed,
