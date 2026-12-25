@@ -152,14 +152,10 @@ fn scene(mark_size: f64, palette: Vec<(f64, [f64; 3])>, file: &str) -> Scene {
         },
     ]);
     s.palette = palette;
-    Scene {
-        document_size: [64.0, 32.0],
-        background: None,
-        layers: vec![
-            pixel("mark", "mark.png", [mark_size, mark_size], &[], None),
-            pixel("art", "", [64.0, 32.0], &["mark"], Some(s)),
-        ],
-    }
+    common::scene(vec![
+        pixel("mark", "mark.png", [mark_size, mark_size], &[], None),
+        pixel("art", "", [64.0, 32.0], &["mark"], Some(s)),
+    ])
 }
 
 fn warm() -> Vec<(f64, [f64; 3])> {
@@ -444,11 +440,10 @@ fn the_sprites_script_cooks_through_the_real_workers_and_renders_the_same_twice(
     s.palette = warm();
     let scene = Scene {
         document_size: [200.0, 100.0],
-        background: None,
-        layers: vec![
+        ..common::scene(vec![
             pixel("mark", "mark.png", [16.0, 16.0], &[], None),
             pixel("art", "", [200.0, 100.0], &["mark"], Some(s)),
-        ],
+        ])
     };
     let project = dir.join("doc.oblique");
     let render = |level| {

@@ -180,12 +180,27 @@ mod tests {
     use super::*;
     use std::io::BufWriter;
 
-    fn scratch(name: &str) -> PathBuf {
+    /// A folder of a test's own, gone when the test ends, also when it fails.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn join(&self, name: &str) -> PathBuf {
+            self.0.join(name)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn scratch(name: &str) -> Scratch {
         let dir =
             std::env::temp_dir().join(format!("oblique-sources-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        Scratch(dir)
     }
 
     fn png_bytes(w: u32, h: u32, seed: u8) -> Vec<u8> {

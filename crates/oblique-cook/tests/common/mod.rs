@@ -13,6 +13,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use oblique_cook::scene::{Layer, Scene};
 use oblique_cook::sidecar::Launch;
 use oblique_cook::Cooker;
 use oblique_model::{Catalogue, Oblique, Rgba8};
@@ -28,6 +29,15 @@ pub fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// A scene of these layers, bottom first, on a 64 x 32 page with no background.
+pub fn scene(layers: Vec<Layer>) -> Scene {
+    Scene {
+        document_size: [64.0, 32.0],
+        background: None,
+        layers,
+    }
 }
 
 pub fn cooker() -> Cooker {
