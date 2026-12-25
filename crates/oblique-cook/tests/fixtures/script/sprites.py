@@ -6,6 +6,8 @@ from oblique_sketch import Points, Sketch, param
 
 class Specks(Sketch):
     units = param.units("px")
+    tones = param.palette()
+    marks = param.sprites()
 
     def generate(self):
         w, h = self.page.size

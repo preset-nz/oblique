@@ -39,9 +39,10 @@ export interface OpParamSpec {
 }
 
 /** A control a script declares that isn't one of its params (`param.ink()` and friends): its value
- * is one of the script node's own. Only `script.describe` reports these; an op never does. */
+ * is the script node's own (its sprites are the node's children). Only `script.describe` reports
+ * these; an op never does. */
 export interface ScriptControlSpec extends Omit<OpParamSpec, 'type'> {
-  type: 'seed' | 'units' | 'ink' | 'line_width';
+  type: 'seed' | 'units' | 'ink' | 'line_width' | 'palette' | 'sprites';
 }
 
 /** One entry of `script.describe`'s `params`, in the order the class body declares them. */

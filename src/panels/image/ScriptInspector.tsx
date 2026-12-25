@@ -12,10 +12,11 @@ import type { PixelNode, ScriptGenerator } from '@/scene/types';
 import { scriptTrust } from '@/scripts/scriptIpc';
 import { type ScriptError, useScriptStatusStore } from '@/scripts/scriptStatus';
 import { useImageSectionStore } from './imageSectionCollapse';
-import { PaletteSection, SpritesSection } from './ScriptSprites';
+import { registerScriptFieldRenderers } from './ScriptSprites';
+
+registerScriptFieldRenderers();
 
 const NO_PARAMS: never[] = [];
-const NO_LOG: [string, string][] = [];
 
 /** The file's name, for a sentence. */
 function nameOf(path: string): string {
@@ -109,8 +110,6 @@ export function ScriptInspector({ node }: { node: PixelNode & { generator: Scrip
             readOnly={locked}
             emptyState={null}
           />
-          <SpritesSection node={node} locked={locked} log={status?.log ?? NO_LOG} />
-          <PaletteSection node={node} locked={locked} />
           {status && status.log.length > 0 && (
             <div className="px-3">
               <button

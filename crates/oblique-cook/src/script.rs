@@ -115,22 +115,36 @@ pub struct Controls {
     pub ink: Option<[f64; 3]>,
     /// The declared default line width, in `units`. `None`: not declared.
     pub line_width: Option<f64>,
+    /// The declared default palette: stops by position with RGB. `None`: not declared.
+    pub palette: Option<Vec<(f64, [f64; 3])>>,
+    /// Whether the script declares the layer's sprite list.
+    pub sprites: bool,
 }
 
 /// A reply without `controls` reads as nothing declared.
 pub fn decode_controls(header: &Json) -> Controls {
     let c = header.get("controls");
     let get = |key: &str| c.and_then(|c| c.get(key));
+    let rgb = |v: &Json| {
+        v.as_array().map(|rgb| {
+            let ch = |i: usize| rgb.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+            [ch(0), ch(1), ch(2)]
+        })
+    };
     Controls {
         units: get("units")
             .and_then(Json::as_str)
             .unwrap_or("mm")
             .to_string(),
-        ink: get("ink").and_then(Json::as_array).map(|rgb| {
-            let ch = |i: usize| rgb.get(i).and_then(Json::as_f64).unwrap_or(0.0);
-            [ch(0), ch(1), ch(2)]
-        }),
+        ink: get("ink").and_then(rgb),
         line_width: get("line_width").and_then(Json::as_f64),
+        palette: get("palette").and_then(Json::as_array).map(|stops| {
+            stops
+                .iter()
+                .filter_map(|s| Some((s.get(0)?.as_f64()?, rgb(s.get(1)?)?)))
+                .collect()
+        }),
+        sprites: get("sprites").and_then(Json::as_bool).unwrap_or(false),
     }
 }
 
