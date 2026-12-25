@@ -1,7 +1,7 @@
 /**
  * Files a layer made in an Untitled document keeps in memory until the first Save gives them a
- * place to live (Create Depth Map, Epic 17 story 5). A pending file is named by a placeholder
- * source path, `pending://<kind>/<file>`, which is the layer's `sourcePath` until then.
+ * place to live (Create Depth Map, Epic 17 story 5; an imported EXR). A pending file is named by
+ * a placeholder source path, `pending://<kind>/<file>`, which is the layer's `sourcePath` until then.
  * `scene/sources.ts` decodes the bytes where a path would be read, so display, undo and redo
  * need nothing more.
  *

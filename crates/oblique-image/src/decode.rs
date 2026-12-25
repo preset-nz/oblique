@@ -39,7 +39,7 @@ fn image_error(e: FileError) -> ImageError {
 /// what alpha can carry (`(c * a + 127) / 255`) and comes back as `(p * 255 + a / 2) / a`. Fully
 /// transparent pixels come out as zeros. Measured against the webview on a table of every colour
 /// value at alpha 1 to 32: all of it exact.
-fn round_trip_premultiplied(data: &mut [u8]) {
+pub(crate) fn round_trip_premultiplied(data: &mut [u8]) {
     for px in data.chunks_exact_mut(4) {
         let a = px[3] as u32;
         if a == 255 {
