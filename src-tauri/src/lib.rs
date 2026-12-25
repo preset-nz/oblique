@@ -40,6 +40,7 @@ pub fn run() {
             sidecar::sidecar_send,
             sidecar::sidecar_subscribe,
             cook::cook_subscribe,
+            cook::set_view_scale,
             cook::cook_pending_put,
             cook::cook_layer_full,
             cook::cook_layer_bitmap,

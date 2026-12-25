@@ -274,6 +274,19 @@ pub fn cook_subscribe(
     Ok(())
 }
 
+/// The webview's zoom changed: `scale` is its zoom times the device pixel ratio, the screen pixels
+/// one document pixel takes. The preview thread makes its frame the size the view shows
+/// (`preview::frame_size`) and composites again; nothing is cooked. The webview debounces, so
+/// this is one call per pause in zooming, never per wheel tick, and pan sends nothing.
+#[tauri::command]
+pub fn set_view_scale(state: State<CookState>, scale: f64) -> Result<(), String> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(format!("{scale} isn't a view scale"));
+    }
+    state.preview.send(Msg::View { scale });
+    Ok(())
+}
+
 /// The bytes of a `pending://` file (Create Depth Map in an Untitled document), which the
 /// webview made. One raw body: a frame whose header is `{path}` and whose payload is the PNG.
 #[tauri::command]

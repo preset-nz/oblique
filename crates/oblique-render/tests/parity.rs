@@ -5,6 +5,8 @@
 //! `just render-parity`.
 
 mod common;
+#[path = "../../oblique-cook/tests/common/shrunk.rs"]
+mod shrunk;
 
 use std::time::Instant;
 
@@ -86,7 +88,12 @@ fn every_dump_matches_todays_compositor_within_its_limits() {
             over16,
             over16_premultiplied,
             max,
-        } = dump::diff(&got, &d.expected);
+        } = dump::diff_outside(
+            &got,
+            &d.expected,
+            // the shrunk stripe layers of render-parity: see `shrunk.rs`
+            &shrunk::shrunk_stripes(name, &d.plan, got.width, got.height),
+        );
         eprintln!(
             "{:<18} {:>9} {:>8.3} {:>10.3} {:>9.3} {:>5} {:>7.1}ms",
             d.name,
@@ -108,4 +115,16 @@ fn every_dump_matches_todays_compositor_within_its_limits() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// What the layers left out of the comparison above are now (`shrunk.rs`: Georg, 2026-12-22).
+#[test]
+fn the_shrunk_stripes_of_render_parity_are_their_averaged_tone() {
+    let Some(mut renderer) = common::renderer() else {
+        return;
+    };
+    let d = dump::load("render-parity").expect("the render-parity dump loads");
+    let line = shrunk::pins_the_average(&mut renderer, &d.plan, &d.layers, Level::Working)
+        .unwrap_or_else(|e| panic!("{e}"));
+    eprintln!("{line}");
 }

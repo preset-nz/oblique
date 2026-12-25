@@ -33,15 +33,14 @@ struct Uniforms {
 }
 
 /// What one composite is drawing: which level each node asks `Layers` for, how much the document
-/// is scaled into the frame, and whether layers drawn smaller than their bitmap are area
-/// averaged (a mip chain) rather than sampled bilinear.
+/// is scaled into the frame. A layer drawn smaller than its bitmap is area averaged (a mip chain)
+/// rather than sampled bilinear, in every composite.
 #[derive(Clone, Copy)]
 struct Target {
     /// Passed to [`request_level`]: the level a node walks down from.
     pick: Level,
     /// Frame pixels per document pixel.
     scale: f64,
-    minify: bool,
 }
 
 /// The textures a composite draws through.
@@ -553,7 +552,7 @@ impl Renderer {
                 let layer = self.upload(&p.entry.bitmap, p.entry.generation)?;
                 self.textures.insert(key.clone(), layer);
             }
-            if target.minify && node.visible {
+            if node.visible {
                 let dest = plan.dest_size_at(node, target.scale);
                 let node_m = node_aff(node, target.scale, dest);
                 let size = (p.entry.bitmap.width, p.entry.bitmap.height);
@@ -571,16 +570,14 @@ impl Renderer {
             (Some((bitmap, g)), _) => self.background = Some(self.upload(bitmap, *g)?),
             (None, _) => self.background = None,
         }
-        if target.minify {
-            if let (Some(Background::Image { source_size, .. }), Some(mut bg)) =
-                (&plan.background, self.background.take())
-            {
-                let m = background_aff(source_size, target.scale, bg.size);
-                if minification(&m) > 1.0 {
-                    self.ensure_mips(&mut bg);
-                }
-                self.background = Some(bg);
+        if let (Some(Background::Image { source_size, .. }), Some(mut bg)) =
+            (&plan.background, self.background.take())
+        {
+            let m = background_aff(source_size, target.scale, bg.size);
+            if minification(&m) > 1.0 {
+                self.ensure_mips(&mut bg);
             }
+            self.background = Some(bg);
         }
         Ok(())
     }
@@ -656,8 +653,10 @@ impl Renderer {
     }
 
     /// Composites `plan` over `layers` at `level` and reads the frame back as straight-alpha
-    /// RGBA8: `buffer_size(plan.document_size, level)` pixels, the bytes `getImageData` gives on
-    /// today's buffer. Layers upload on first use and stay.
+    /// RGBA8: `buffer_size(plan.document_size, level)` pixels. A layer drawn smaller than its
+    /// bitmap is area averaged, as in [`Renderer::composite_at`]; at one bitmap pixel per frame
+    /// pixel or more it samples bilinear, as the webview's Canvas 2D did. Layers upload on first
+    /// use and stay.
     pub fn composite(
         &mut self,
         plan: &Plan,
@@ -668,8 +667,6 @@ impl Renderer {
         let target = Target {
             pick: level,
             scale: level.factor(),
-            // the bytes export, `oblique render` and the parity baselines pin: bilinear, as ever
-            minify: false,
         };
         self.guarded(plan, layers, target, size)
     }
@@ -686,16 +683,6 @@ impl Renderer {
         layers: &Layers,
         size: (u32, u32),
     ) -> Result<Rgba8, RenderError> {
-        self.composite_at_sampling(plan, layers, size, true)
-    }
-
-    fn composite_at_sampling(
-        &mut self,
-        plan: &Plan,
-        layers: &Layers,
-        size: (u32, u32),
-        minify: bool,
-    ) -> Result<Rgba8, RenderError> {
         let [doc_w, _] = plan.document_size;
         let target = Target {
             pick: Level::Baked,
@@ -704,7 +691,6 @@ impl Renderer {
             } else {
                 1.0
             },
-            minify,
         };
         self.guarded(plan, layers, target, size)
     }
@@ -1130,7 +1116,7 @@ impl Frame<'_> {
         let id = blend.shader_id();
         // a layer drawn smaller than its bitmap samples the mip level its footprint matches
         let rho = minification(m);
-        let lod = if self.target.minify && gl.mipped && rho > 1.0 {
+        let lod = if gl.mipped && rho > 1.0 {
             rho.log2() as f32
         } else {
             0.0
