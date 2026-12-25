@@ -3,6 +3,7 @@ mod document;
 // For the docs crate (docs/gen, `just docs`), which builds the registry without a window.
 pub use document::{sidecar_catalogue, Catalogue, Oblique};
 mod export;
+mod exr_import;
 mod fonts;
 mod menu;
 mod models;
@@ -46,6 +47,7 @@ pub fn run() {
             script_watch::script_status_all,
             export::export_run,
             export::export_cancel,
+            exr_import::exr_split,
             document::document_init,
             document::document_resave,
             document::document_log,

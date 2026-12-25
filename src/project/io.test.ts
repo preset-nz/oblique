@@ -37,6 +37,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
 
 import { notify } from '@preset.nz/ux-kit';
 import * as cache from '@/scene/cache';
+import { useSelectionStore } from '@/scene/selection';
 import * as importModule from './import';
 import type { ProjectIoDeps } from './io';
 import {
@@ -978,6 +979,10 @@ describe('writeBakedSidecar', () => {
 });
 
 describe('importImagesDialog (roadmap: split Open vs Import, 2026-07-05)', () => {
+  afterEach(() => {
+    vi.spyOn(importModule, 'importFiles').mockRestore();
+  });
+
   it('importImagesDialog adds node(s) via importFiles and never replaces the project', async () => {
     const { open } = await import('@tauri-apps/plugin-dialog');
     (open as ReturnType<typeof vi.fn>).mockResolvedValue(['/pics/a.png']);
@@ -989,7 +994,7 @@ describe('importImagesDialog (roadmap: split Open vs Import, 2026-07-05)', () =>
 
     expect(open).toHaveBeenCalledWith(
       expect.objectContaining({
-        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }],
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'exr'] }],
       }),
     );
     expect(importFilesSpy).toHaveBeenCalledWith(['/pics/a.png'], importModule.tauriImportDeps);
@@ -1272,5 +1277,219 @@ describe('depth maps and the document they belong to (Epic 17 story 5)', () => {
     putFile('/x/other.oblique', sampleScene());
     await loadProject('/x/other.oblique', use(makeDeps()));
     expect(getPending('pending://depth/f1.png')).toBeUndefined();
+  });
+});
+
+describe('an imported EXR (one file from Fault: picture, mask and depth)', () => {
+  type Plane = 'picture' | 'mask' | 'depth';
+  const PNGS: Record<Plane, Uint8Array> = {
+    picture: new Uint8Array([137, 80, 78, 71, 1]),
+    mask: new Uint8Array([137, 80, 78, 71, 2]),
+    depth: new Uint8Array([137, 80, 78, 71, 3]),
+  };
+
+  /** The files on the fake disk, and deps that read and write them. */
+  let files: Map<string, Uint8Array>;
+  let written: ProjectIoDeps;
+  const disk = (): ProjectIoDeps =>
+    makeDeps({
+      readFile: vi.fn(async (path: string) => {
+        const bytes = files.get(path);
+        if (!bytes) throw new Error(`no file at ${path}`);
+        return bytes;
+      }),
+      writeFile: vi.fn(async (path: string, bytes: Uint8Array) => {
+        files.set(path, bytes);
+      }),
+      // a bitmap that remembers which PNG it was decoded from
+      decode: vi.fn(async (bytes: Uint8Array) => ({
+        width: 64,
+        height: 48,
+        bytes,
+        close: vi.fn(),
+      })),
+    });
+
+  /** Import of `/in/crab.exr`, which holds the given planes. */
+  const importCrab = async (planes: Plane[] = ['picture', 'mask', 'depth']) => {
+    let n = 0;
+    const deps: importModule.ImportDeps = {
+      readFile: written.readFile,
+      decode: written.decode,
+      exr: {
+        split: async () => ({
+          width: 64,
+          height: 48,
+          planes: planes.map((plane) => ({ plane, png: PNGS[plane] })),
+        }),
+        projectPath: () => useProjectMetaStore.getState().path,
+        mkdir: written.mkdir,
+        writeFile: written.writeFile,
+        keepPending: setPending,
+        newId: () => `f${++n}`,
+      },
+    };
+    const outcomes = await importModule.importFiles(['/in/crab.exr'], deps);
+    await settle();
+    return outcomes;
+  };
+
+  /** Top of the stack first. */
+  const layers = () =>
+    sceneNow().nodes.map((n) => ({
+      label: n.label,
+      visible: n.visible,
+      sourcePath: (n as { sourcePath?: string }).sourcePath,
+    }));
+  const idOf = (label: string) => sceneNow().nodes.find((n) => n.label === label)?.id as string;
+  const pictureOf = (label: string) =>
+    (sources.get(idOf(label)) as unknown as { bytes: Uint8Array } | undefined)?.bytes;
+
+  beforeEach(() => {
+    clearPending();
+    files = new Map();
+    written = disk();
+    use(written);
+  });
+
+  it('is the picture, selected and visible, under its hidden mask and depth', async () => {
+    await importCrab();
+
+    expect(layers()).toEqual([
+      { label: 'crab.exr mask', visible: false, sourcePath: 'pending://images/f2.png' },
+      { label: 'crab.exr depth', visible: false, sourcePath: 'pending://depth/f3.png' },
+      { label: 'crab.exr', visible: true, sourcePath: 'pending://images/f1.png' },
+    ]);
+    expect(pictureOf('crab.exr')).toBe(PNGS.picture);
+    expect(pictureOf('crab.exr mask')).toBe(PNGS.mask);
+    expect(pictureOf('crab.exr depth')).toBe(PNGS.depth);
+    expect(useSelectionStore.getState().selection).toMatchObject({ nodeId: idOf('crab.exr') });
+  });
+
+  it('gives an empty document its size', async () => {
+    await importCrab();
+    expect(sceneNow().documentSize).toEqual([64, 48]);
+  });
+
+  it('is one undo step called Import Image', async () => {
+    await importCrab();
+    expect(host.trace.filter((t) => t.startsWith('begin:'))).toEqual(['begin:Import Image']);
+
+    await host.step(true);
+    await settle();
+    expect(layers()).toEqual([]);
+    expect(sceneNow().documentSize).toEqual([0, 0]);
+
+    await host.step(false);
+    await settle();
+    expect(layers().map((l) => l.label)).toEqual(['crab.exr mask', 'crab.exr depth', 'crab.exr']);
+    expect(pictureOf('crab.exr')).toBe(PNGS.picture);
+  });
+
+  it('in a saved project writes its PNGs beside it: depth with the depth maps', async () => {
+    await saveProject('/x/proj.oblique', written);
+    await settle();
+    await importCrab();
+
+    expect(layers().map((l) => l.sourcePath)).toEqual([
+      'proj.oblique.images/f2.png',
+      'proj.oblique.depth/f3.png',
+      'proj.oblique.images/f1.png',
+    ]);
+    expect(files.get('/x/proj.oblique.images/f1.png')).toBe(PNGS.picture);
+    expect(files.get('/x/proj.oblique.images/f2.png')).toBe(PNGS.mask);
+    expect(files.get('/x/proj.oblique.depth/f3.png')).toBe(PNGS.depth);
+  });
+
+  it('opens again after the first Save, with every layer read from beside the project', async () => {
+    await importCrab();
+    await saveProject('/x/proj.oblique', written);
+    await settle();
+
+    expect(host.disk.get('/x/proj.oblique')).not.toContain('pending://');
+    clearPending(); // as after a quit
+    sources.clearAll();
+    await loadProject('/x/proj.oblique', written);
+    await settle();
+
+    expect(pictureOf('crab.exr')).toBe(PNGS.picture);
+    expect(pictureOf('crab.exr mask')).toBe(PNGS.mask);
+    expect(pictureOf('crab.exr depth')).toBe(PNGS.depth);
+    expect(layers().map((l) => l.visible)).toEqual([false, false, true]);
+  });
+
+  it('keeps working after a Save As into another folder', async () => {
+    await importCrab();
+    await saveProject('/x/proj.oblique', written);
+    await settle();
+    await saveProject('/y/copy.oblique', written);
+    await settle();
+
+    expect(layers().map((l) => l.sourcePath)).toEqual([
+      'copy.oblique.images/f2.png',
+      'copy.oblique.depth/f3.png',
+      'copy.oblique.images/f1.png',
+    ]);
+    expect(files.get('/y/copy.oblique.images/f1.png')).toBe(PNGS.picture);
+    expect(files.get('/y/copy.oblique.images/f2.png')).toBe(PNGS.mask);
+    expect(files.get('/y/copy.oblique.depth/f3.png')).toBe(PNGS.depth);
+  });
+
+  it('with no picture shows the mask, and keeps the depth hidden', async () => {
+    await importCrab(['mask', 'depth']);
+
+    expect(layers().map((l) => [l.label, l.visible])).toEqual([
+      ['crab.exr depth', false],
+      ['crab.exr mask', true],
+    ]);
+  });
+
+  it('with only depth shows it', async () => {
+    await importCrab(['depth']);
+    expect(layers().map((l) => [l.label, l.visible])).toEqual([['crab.exr depth', true]]);
+  });
+
+  it('that cannot be read adds nothing and says so', async () => {
+    const outcomes = await importModule.importFiles(['/in/broken.exr'], {
+      readFile: written.readFile,
+      decode: written.decode,
+      exr: {
+        split: async () => {
+          throw new Error('not a readable EXR file: cut short');
+        },
+        projectPath: () => null,
+        mkdir: written.mkdir,
+        writeFile: written.writeFile,
+        keepPending: setPending,
+        newId: () => 'f1',
+      },
+    });
+    await settle();
+
+    expect(outcomes[0]?.error).toBe('not a readable EXR file: cut short');
+    expect(notify).toHaveBeenCalledWith({
+      message: "Couldn't import broken.exr",
+      kind: 'error',
+      description: 'not a readable EXR file: cut short',
+    });
+    expect(layers()).toEqual([]);
+    expect(host.trace.filter((t) => t.startsWith('begin:'))).toEqual([]);
+  });
+
+  it('adds nothing when one of its PNGs cannot be kept', async () => {
+    await saveProject('/x/proj.oblique', written);
+    await settle();
+    let calls = 0;
+    written = makeDeps({
+      writeFile: vi.fn(async () => {
+        calls += 1;
+        if (calls === 3) throw new Error('disk full');
+      }),
+    });
+    const [outcome] = await importCrab();
+
+    expect(outcome?.error).toBe('disk full');
+    expect(layers()).toEqual([]);
+    expect(sceneNow().documentSize).toEqual([0, 0]);
   });
 });

@@ -3,7 +3,7 @@ import { notify } from '@preset.nz/ux-kit';
 import { mkdir, writeFile } from '@tauri-apps/plugin-fs';
 import { cookLayerBitmap, cookLayerFull } from '@/app/cookFeed';
 import { readBitmap } from '@/canvas/selectShared/payload';
-import { depthDir, depthRelativePath, pendingDepthPath } from '@/project/depthFiles';
+import { besideDir, besideRelativePath, pendingPathFor } from '@/project/besideFiles';
 import { tauriImportDeps } from '@/project/import';
 import { setPending } from '@/project/pendingFiles';
 import { useProjectMetaStore } from '@/project/projectMeta';
@@ -165,13 +165,13 @@ export async function createDepthMap(
     const projectPath = deps.projectPath();
     if (projectPath === null) {
       // Untitled: nowhere to write yet. The bytes are held, named by a placeholder path, and the
-      // first Save writes them and repoints the layer (`project/depthFiles.ts`).
-      relativePath = pendingDepthPath(fileName);
+      // first Save writes them and repoints the layer (`project/besideFiles.ts`).
+      relativePath = pendingPathFor('depth', fileName);
       deps.keepPending(relativePath, result.png);
     } else {
-      await deps.mkdir(depthDir(projectPath), { recursive: true });
-      await deps.writeFile(`${depthDir(projectPath)}/${fileName}`, result.png);
-      relativePath = depthRelativePath(projectPath, fileName);
+      await deps.mkdir(besideDir(projectPath, 'depth'), { recursive: true });
+      await deps.writeFile(`${besideDir(projectPath, 'depth')}/${fileName}`, result.png);
+      relativePath = besideRelativePath(projectPath, 'depth', fileName);
     }
     bitmap = await deps.decode(result.png);
   } catch (err) {

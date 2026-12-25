@@ -15,7 +15,7 @@ import * as sources from '@/scene/sources';
 import { useSceneStore } from '@/scene/store';
 import type { Scene } from '@/scene/types';
 import { isPixelNode } from '@/scene/types';
-import { settleDepthFiles } from './depthFiles';
+import { settleBesideFiles } from './besideFiles';
 import { filenameOf, type ImportDeps, importFiles, tauriImportDeps } from './import';
 import { clearPending } from './pendingFiles';
 import { useProjectMetaStore } from './projectMeta';
@@ -24,8 +24,10 @@ import { homeDirOnce, SavedToastPath } from './SavedToastPath';
 
 export { useProjectMetaStore };
 
-/** The image-type open-dialog filter shared by Import, Choose image… and Replace Image…. */
+/** The image-type open-dialog filter shared by Choose image… and Replace Image…. */
 const IMAGE_FILTERS = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }];
+/** Import also takes an EXR, which comes in as layers (`importExr.ts`). */
+const IMPORT_FILTERS = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'exr'] }];
 
 /**
  * Projects are rhizome documents (Epic 21 story 1) and the file commands are app-kit's (Epic 22
@@ -316,7 +318,7 @@ export function projectDocumentEvents(deps: ProjectIoDeps = tauriProjectIoDeps):
           previous = followUp.previous;
           followUp = null;
         } else {
-          const settled = await settleDepthFiles(previous, path, deps);
+          const settled = await settleBesideFiles(previous, path, deps);
           failure = settled.error;
           if (settled.repointed) {
             // The file Rust just wrote still names `pending://` for a depth map made in an
@@ -367,7 +369,7 @@ export function projectDocumentEvents(deps: ProjectIoDeps = tauriProjectIoDeps):
 export async function importImagesDialog(): Promise<void> {
   const selected = await openDialog({
     multiple: true,
-    filters: IMAGE_FILTERS,
+    filters: IMPORT_FILTERS,
   });
   if (!selected) return;
   const paths = Array.isArray(selected) ? selected : [selected];

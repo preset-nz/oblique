@@ -9,6 +9,12 @@
  * - anything else       -> relative to the folder holding the saved project file.
  */
 
+/** The last segment of a path, as a layer's label and a notification say it. */
+export function filenameOf(path: string): string {
+  const normalised = path.split('\\').join('/');
+  return normalised.slice(normalised.lastIndexOf('/') + 1) || normalised;
+}
+
 export type UnresolvableReason = 'relative-unsaved' | 'unsupported-scheme';
 
 export type Resolved =

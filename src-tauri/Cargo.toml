@@ -29,6 +29,8 @@ tauri-plugin-fs = "2.5.1"
 oblique-model = { path = "../crates/oblique-model" }
 # The sidecar's process side, shared with the headless cook (Epic 29): no Tauri in it.
 oblique-cook = { path = "../crates/oblique-cook" }
+# The import of an EXR, as PNGs (`src/exr_import.rs`).
+oblique-image = { path = "../crates/oblique-image" }
 # The export's cook, compositor and PNG (Epic 29 story 7). Tauri-free; wgpu and the render crate
 # are not in the webview's path.
 oblique-render = { path = "../crates/oblique-render" }
@@ -49,3 +51,6 @@ sha2 = "0.10"
 [dev-dependencies]
 # A mock app, so the host's emitted events can be heard in tests.
 tauri = { version = "2", features = ["test"] }
+# The EXR import's test writes its own file.
+preset-image = "0.1"
+tempfile = "3"
