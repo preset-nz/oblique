@@ -71,6 +71,7 @@ title: Oblique nodes
 | | Node | What it does |
 |---|---|---|
 | ![CMYK Halftone](img/cmyk_halftone-thumb.webp) | [CMYK Halftone](op.cmyk_halftone.md) | Prints the picture as the four dot screens of CMYK, at the classic angles, with optional misregistration and inks you can swap for spot-colour and riso looks. |
+| ![Contour](img/contour-thumb.webp) | [Contour](op.contour.md) | Draw a pen line where the picture jumps: round a figure's outline, along edges in its tone, or where a layer it follows steps. Stack two for a heavy outline over fine inner lines. |
 | ![Hatch](img/hatch-thumb.webp) | [Hatch](op.hatch.md) | Redraw tone as pen marks — hatched lines, dashes, crosses or stipple dots whose density follows the image's darkness. Layers stack crosshatch; one layer engraves. |
 | ![Ink Starved](img/ink_starved-thumb.webp) | [Ink Starved](op.ink_starved.md) | The printer running dry: ink coverage fades along one axis, with worn-roller banding. |
 | ![Threshold](img/threshold-thumb.webp) | [Threshold](op.threshold.md) | Hard (or smoothstepped) luminance cut to pure black and white. |

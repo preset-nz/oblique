@@ -27,18 +27,18 @@ def test_registration_is_a_generate_op_that_writes_alpha():
     assert (opacity.min, opacity.max) == (0.0, 1.0)
 
 
-def test_opacity_is_hard_capped_and_the_flag_is_on_the_wire_only_there():
+def test_opacity_is_hard_capped_and_the_flag_is_on_the_wire_only_where_declared():
     # the op clamps opacity at 1, so the document must refuse more (not treat 1 as a slider end)
     wire = {p["name"]: p for p in OPS["solid"].to_dict()["params"]}
     assert wire["opacity"]["hard_max"] is True
     assert "hard_max" not in wire["colour"]
-    # every other op's params are unchanged on the wire
-    assert not any(
-        "hard_max" in p
+    # every other op's params are unchanged on the wire, bar Contour's width
+    assert {
+        (name, p["name"])
         for name, entry in OPS.items()
-        if name != "solid"
         for p in entry.to_dict()["params"]
-    )
+        if "hard_max" in p
+    } == {("solid", "opacity"), ("contour", "width")}
 
 
 def test_defaults_fill_the_page_with_opaque_black_at_the_input_size():
