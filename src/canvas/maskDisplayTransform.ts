@@ -11,7 +11,7 @@ import { localToWorld, type NodeExtent, type Point, worldToLocal } from './trans
  * Where a node-pinned mask is DRAWN and EDITED (features/05-selection/
  * mask-follows-node.md). A selection node's paths stay document-space as
  * authored; a node-pinned ref reads them through the consumer's attach-time
- * frame (`maskRasterize.ts` inverts `attachTransform`), and the consumer's
+ * frame (Rust's `rasterize_vector_mask` inverts `attachTransform`), and the consumer's
  * pixels have since been composited at its CURRENT transform. So the mask
  * visibly sits at `current ∘ inverse(attachTransform)` of the stored
  * geometry: this delta. `toDisplay` maps stored document-space points to the

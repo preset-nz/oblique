@@ -1,6 +1,6 @@
-//! The four rasterisers the cook injects (`CookDeps`, `src/cook/cook.ts`).
+//! The four rasterisers the cook calls.
 //!
-//! Each builds the same matrix chain the TypeScript builds on its canvas context (in f64, with
+//! Each builds its matrix chain as calls on a Canvas 2D context would (in f64, with
 //! [`multiply_matrix`] standing in for `ctx.transform`'s append-on-the-right), turns it into one
 //! transform at the end, and fills or strokes the path under it, so a stroke's width is in path
 //! space and scales with the matrix, as `lineWidth` does on a canvas.
@@ -191,7 +191,7 @@ fn factor_and_rect(factor: f64, rect: &RasterRect) -> Matrix2D {
 
 // ---------------------------------------------------------------- vector layers
 
-/// `rasterizeVector`'s arguments (`src/scene/vectorRasterize.ts`): `paths` over `rect` (the
+/// [`rasterize_vector`]'s arguments: `paths` over `rect` (the
 /// node's raster rect) at the cook target `width` x `height` (the rect's size times the level
 /// factor), so a document-space point `p` lands at target pixel `(p - rect origin) * factor`.
 #[derive(Clone, Debug, Deserialize)]
@@ -262,7 +262,7 @@ pub struct TextStyle {
     pub position: Point,
 }
 
-/// `rasterizeText`'s arguments (`src/scene/textRasterize.ts`). `paths` are `geometry.paths`, in
+/// [`rasterize_text`]'s arguments. `paths` are `geometry.paths`, in
 /// anchor space (origin at the align anchor on the first line's baseline), so `node.position` is
 /// applied here: moving text never needs the text engine.
 #[derive(Clone, Debug, Deserialize)]
@@ -341,7 +341,8 @@ pub enum MaskSpace {
     Node,
 }
 
-/// The parts of a `VectorMaskRef` the plane reads.
+/// The parts of a `VectorMaskRef` the plane reads. They are the reference's, not the shape's, so
+/// one vector layer can be soft on one modifier and hard and inverted on another.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VectorMaskRef {
@@ -355,11 +356,16 @@ pub struct VectorMaskRef {
     pub attach_transform: Option<Transform2D>,
 }
 
-/// `rasterizeVectorMask`'s arguments (`src/scene/maskRasterize.ts`). The shape is a vector (or
+/// [`rasterize_vector_mask`]'s arguments. The shape is a vector (or
 /// text) layer's paths and fill rule, authored in document space; `vector_transform2d` is that
 /// layer's own placement over `document_size` (its raster frame); the consumer is the layer whose
 /// modifier is masked, `consumer_source_size` its logical frame (the pivot) and `consumer_origin`
 /// the origin of its raster rect, which shifts consumer-local space only.
+///
+/// The shape's own placement counts, so the mask reads the shape where it shows: without it a
+/// moved shape painted in its new place and masked from its authored one (dogfood 2026-07-06).
+/// Both transforms are read fresh each cook. A node-pinned ref reads the consumer's attach
+/// transform instead, so the mask travels with the consumer's pixels (mask-follows-node.md).
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VectorMask {
@@ -379,7 +385,8 @@ pub struct VectorMask {
 }
 
 /// The shape's alpha, filled, expanded (a round-join round-cap stroke of width `2 |expand|`,
-/// knocked out with destination-out when negative: a stroke-based offset, as Canvas does it),
+/// knocked out with destination-out when negative), a stroke-based offset because exact polygon
+/// offsetting is not worth a dependency for a feathered selection edge. Then
 /// feathered by `featherPx * factor` when that is at least 0.5, then inverted if asked.
 pub fn rasterize_vector_mask(input: &VectorMask) -> Result<Plane, RasterError> {
     let mut pixmap = new_pixmap(input.width, input.height)?;
@@ -462,7 +469,7 @@ pub fn rasterize_vector_mask(input: &VectorMask) -> Result<Plane, RasterError> {
 
 // ---------------------------------------------------------------- pixel masks
 
-/// `rasterizePixelMask`'s arguments (`src/scene/maskRasterize.ts`), less the driver's raster
+/// [`rasterize_pixel_mask`]'s arguments, less the driver's raster
 /// (which is bytes, and passed beside). A pixel driver is always document-space: its placement
 /// into the document, then the document into the consumer's local frame.
 #[derive(Clone, Debug, Deserialize)]

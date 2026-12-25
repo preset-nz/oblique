@@ -5,6 +5,7 @@
 
 mod common;
 
+use common::scene;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -216,14 +217,6 @@ fn pixel(id: &str, source: &Path, modifiers: Vec<Modifier>) -> Layer {
         },
         modifiers,
     )
-}
-
-fn scene(layers: Vec<Layer>) -> Scene {
-    Scene {
-        document_size: [64.0, 32.0],
-        background: None,
-        layers,
-    }
 }
 
 /// `p` with modifiers whose `k`s are `ks`, named `m1`, `m2`, ...

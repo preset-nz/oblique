@@ -9,9 +9,9 @@ import { IDENTITY_TRANSFORM_2D, type Point2D, type Transform2D } from '@/scene/t
  * select landed (colour-range-select.md) so `colourSelect/` importing it
  * doesn't reach into `smartSelect/`'s own folder for generic plumbing.
  * Per segment-to-vector.md's "the client maps document <-> buffer through
- * the node's transform2d and the cook level's factor" — same maths
- * `maskRasterize.ts` and `cook.ts` already use, reused rather than
- * reimplemented per the story's instruction: `docToLocalMatrix` maps
+ * the node's transform2d and the cook level's factor" — the matrices of
+ * `maskRasterize.ts`, reused rather than reimplemented per the story's
+ * instruction: `docToLocalMatrix` maps
  * document space into the target node's own LOCAL pixel space (its
  * `sourceSize`, or `documentSize` for a vector node), and the cook target
  * buffer is that local space scaled by the resolution factor.

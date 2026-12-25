@@ -287,16 +287,28 @@ pub fn set_view_scale(state: State<CookState>, scale: f64) -> Result<(), String>
     Ok(())
 }
 
-/// The bytes of a `pending://` file (Create Depth Map in an Untitled document), which only the
-/// webview holds. One raw body: a frame whose header is `{path}` and whose payload is the PNG.
+/// The bytes of a `pending://` file (Create Depth Map in an Untitled document), which the
+/// webview made. One raw body: a frame whose header is `{path}` and whose payload is the PNG.
 #[tauri::command]
-pub fn cook_pending_put(state: State<CookState>, request: IpcRequest<'_>) -> Result<(), String> {
+pub fn cook_pending_put(
+    state: State<CookState>,
+    host: State<DocumentHost>,
+    request: IpcRequest<'_>,
+) -> Result<(), String> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("cook_pending_put expects a raw byte body".to_string());
     };
-    let (path, payload) = decode_pending(bytes)?;
+    let (path, payload) = take_pending(&host, bytes)?;
     state.cook.put_pending(path, payload);
     Ok(())
+}
+
+/// Decodes a put and gives the document host its copy, which a save writes
+/// (`document/held.rs`); what it returns is the cook's.
+fn take_pending(host: &DocumentHost, bytes: &[u8]) -> Result<(String, Vec<u8>), String> {
+    let (path, payload) = decode_pending(bytes)?;
+    host.hold_file(path.clone(), payload.clone());
+    Ok((path, payload))
 }
 
 /// The `path` and PNG bytes of a `cook_pending_put` body.
@@ -653,6 +665,34 @@ mod tests {
         let (path, bytes) = decode_pending(&body).unwrap();
         assert_eq!(path, "pending://depth/x.png");
         assert_eq!(bytes, b"\x89PNG....");
+    }
+
+    #[test]
+    fn a_pending_put_reaches_the_document_so_a_save_can_write_it() {
+        use preset_app_kit::Document as _;
+        let dir = crate::test_dir::TestDir::new();
+        let app = tauri::test::mock_app();
+        let host = DocumentHost::new();
+        let pom = rhizome_pom::Pom::<crate::document::Oblique>::files_in(Default::default());
+        let transport = host.init(pom.unwrap()).unwrap();
+        let layer = json!({"id": "a", "type": "pixel", "label": "A", "state": "active",
+            "output": "image", "visible": true, "blendMode": "normal", "opacity": 1.0,
+            "modifiers": [], "sourcePath": "pending://depth/x.png", "sourceSize": [1.0, 1.0]});
+        rhizome_pom::Host::run(
+            &**transport.host(),
+            "layer.add",
+            &json!({"node": layer}),
+            None,
+        )
+        .unwrap();
+
+        let body = encode_frame(&json!({"path": "pending://depth/x.png"}), b"png-bytes");
+        take_pending(&host, &body).unwrap();
+        host.save(app.handle(), &dir.path().join("p.oblique"))
+            .unwrap();
+
+        let written = std::fs::read(dir.path().join("p.oblique.depth/x.png")).unwrap();
+        assert_eq!(written, b"png-bytes");
     }
 
     #[test]

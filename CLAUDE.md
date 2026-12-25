@@ -14,6 +14,7 @@ Family rules (one story per commit, `just check`, subagents don't commit) are in
 
 - Story docs' "Components touched" file paths are contractual.
 - A change Georg hasn't seen in the window gets a fixture: `just fixtures <name>` writes `tests/window/fixtures/<name>.oblique` with the steps to check in its Notes. Georg opens it with `just window-check <name>` (a fresh copy on his Desktop); give him that command.
+- `just smoke` runs the window tests in `tests/window/*.toml` (`app-smoke`, docs in `~/rhizomatic-preset/guidance/projects/app-smoke/README.md`) against a debug bundle in `target/smoke`, driving the menu bar with the app in the background, on copies of the fixtures. It needs `app-smoke` installed and a logged-in session, so it isn't part of `just check`, and **Oblique must be closed** (the app and `just run`): it refuses to start beside one. It keeps and restores the app's recent documents, window state and panel state around the run. Dialogs (Open, Save As, Export, the close guard) and anything inside the page are beyond it; those stay for a person.
 - `just run` (`pnpm tauri dev`): Vite HMR reloads the webview only, and the Python sidecar is spawned once at app start. Restart `just run` after Python sidecar changes; `src-tauri` changes are rebuilt by tauri dev.
 
 ## Hard rules

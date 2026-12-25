@@ -226,9 +226,10 @@ export async function subscribeCookFeed(): Promise<void> {
 }
 
 /**
- * The bytes of a `pending://` file, which only the webview holds (Create Depth Map in an Untitled
- * document), to Rust's cook: one raw frame, header `{path}`, payload the PNG. Not awaited by the
- * caller: the loop cooks nothing from the layer until it has them, and says nothing.
+ * The bytes of a `pending://` file, which the webview made (Create Depth Map in an Untitled
+ * document), to Rust, for the cook and for the next save: one raw frame, header `{path}`, payload
+ * the PNG. Not awaited by the caller: the loop cooks nothing from the layer until it has them,
+ * and says nothing.
  */
 export async function putPendingFile(path: string, bytes: Uint8Array): Promise<void> {
   await invoke('cook_pending_put', encodeFrame({ path }, bytes));
