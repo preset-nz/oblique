@@ -316,11 +316,11 @@ export function projectDocumentEvents(deps: ProjectIoDeps = tauriProjectIoDeps):
           previous = followUp.previous;
           followUp = null;
         } else {
-          const settled = await settleDepthFiles(previous, path, deps);
+          const settled = await settleDepthFiles(previous, path, event.held ?? [], deps);
           failure = settled.error;
           if (settled.repointed) {
-            // The file Rust just wrote still names `pending://` for a depth map made in an
-            // Untitled document. The repoints are edits, so the document is unsaved again: write
+            // The file Rust just wrote still names the old project's depth folder. The repoints
+            // are edits, so the document is unsaved again: write
             // it once more, behind them, through the save File > Save and the close guard use.
             // Everything else (baked images, re-check, toast) is left to that save's own event.
             followUp = { previous };
