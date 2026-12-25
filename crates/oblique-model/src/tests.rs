@@ -5277,6 +5277,32 @@ fn set_size_keeps_a_generator_layer_page_sized_in_one_undo_step() {
 }
 
 #[test]
+fn keep_source_moves_a_held_file_on_a_locked_layer_and_no_other() {
+    let mut d = doc();
+    let mut held = node("h", "pixel");
+    held["sourcePath"] = json!("pending://depth/a.png");
+    add(&mut d, held).unwrap();
+    add(&mut d, node("a", "pixel")).unwrap();
+    for at in ["/layers/h", "/layers/a"] {
+        run(
+            &mut d,
+            "layer.set_state",
+            json!({"at": at, "state": "locked"}),
+        )
+        .unwrap();
+    }
+    let mut keep =
+        |at: &str, path: &str| d.run("layer.keep_source", &json!({"at": at, "sourcePath": path}));
+
+    assert!(keep("/layers/h", "p.oblique.depth/a.png").is_ok());
+    // and back, for a save that failed
+    assert!(keep("/layers/h", "pending://depth/a.png").is_ok());
+    // it is no way round the lock for another picture
+    assert!(keep("/layers/a", "other.png").is_err());
+    assert!(keep("/layers/h", "pending://depth/b.png").is_err());
+}
+
+#[test]
 fn a_generator_layer_has_no_image_to_replace() {
     let mut d = doc();
     add(&mut d, generated("fill", "gen")).unwrap();

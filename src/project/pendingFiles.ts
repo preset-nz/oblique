@@ -3,7 +3,7 @@
  * place to live (Create Depth Map, Epic 17 story 5). A pending file is named by a placeholder
  * source path, `pending://<kind>/<file>`, which is the layer's `sourcePath` until then.
  * `scene/sources.ts` decodes the bytes where a path would be read, so display, undo and redo
- * need nothing more; `project/depthFiles.ts` writes them out on save and repoints the layer.
+ * need nothing more.
  *
  * Module scope, outside the scene, like the source bitmaps: bytes never go in the scene object.
  *
@@ -11,8 +11,9 @@
  * Save, needs the bytes again. They are dropped only when a document is opened, which includes
  * New and closing to a new one (`project/io.ts`, `opened`).
  *
- * Rust's cook also reads them (Epic 29 story 5b): `setPending` sends the bytes to the cook loop,
- * which drops its copies itself when a document is opened (`CookLoop::reset`).
+ * `setPending` also sends the bytes to Rust, which the cook reads (Epic 29 story 5b) and which
+ * writes them out as part of a save and repoints the layer (`src-tauri/src/document/held.rs`).
+ * Rust drops its copies itself when a document is opened.
  */
 import { putPendingFile } from '@/app/cookFeed';
 
@@ -25,9 +26,9 @@ export const isPendingPath = (path: string): boolean => path.startsWith(PENDING_
 
 export function setPending(path: string, bytes: Uint8Array): void {
   files.set(path, bytes);
-  // The cook loop can't read a `pending://` path itself.
+  // Rust can't read a `pending://` path itself. A save refuses a layer whose bytes it lacks.
   putPendingFile(path, bytes).catch((err) =>
-    console.error('[pending] the cook loop did not take', path, err),
+    console.error('[pending] Rust did not take', path, err),
   );
 }
 

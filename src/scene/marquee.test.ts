@@ -167,14 +167,12 @@ describe('marqueeToVectorPaths', () => {
   });
 
   /**
-   * Acceptance's "rasterised alpha differs < 2% of pixels" can't run
-   * headlessly — this repo's vitest has no DOM/OffscreenCanvas (no jsdom
-   * dependency, no `environment` config), so `rasterizeVectorMask`
-   * (`OffscreenCanvas`-only, production-only per its doc comment) can't
-   * execute here. Standing in with the analytic
-   * claim the story itself makes: the 4-cubic approximation is within
-   * 0.03% radial error of the true ellipse. If that holds, a Canvas 2D fill
-   * of the two shapes cannot meaningfully differ in rasterised pixels.
+   * Acceptance's "rasterised alpha differs < 2% of pixels" is about the
+   * rasteriser, which is Rust's (`oblique_raster::rasterize_vector_mask`), so
+   * no test here fills the shapes. Standing in with the analytic claim the
+   * story itself makes: the 4-cubic approximation is within 0.03% radial
+   * error of the true ellipse. If that holds, a fill of the two shapes cannot
+   * meaningfully differ in rasterised pixels.
    */
   it('the 4-cubic approximation stays within 0.03% radial error of the true ellipse', () => {
     const rect = { x: 0, y: 0, w: 200, h: 120 };
