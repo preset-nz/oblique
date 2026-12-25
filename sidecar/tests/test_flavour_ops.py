@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from ops import LUMA_B709, LUMA_G709, LUMA_R709, OPS
 from ops.bloom import bloom
+from ops.chromatic_aberration import chromatic_aberration
 from ops.cmyk_halftone import _screen_channel, _separate, cmyk_halftone
 from ops.colour_crush import colour_crush
 from ops.colourise import colourise
@@ -17,12 +18,14 @@ from ops.dilate import dilate
 from ops.edge_noise import edge_noise
 from ops.erode import erode
 from ops.film_burn import _smoothstep, film_burn
+from ops.glitch_blocks import glitch_blocks
 from ops.hatch import hatch
 from ops.ink_starved import ink_starved
 from ops.jpeg_corrupt import jpeg_corrupt
 from ops.pixelate import pixelate
 from ops.recolour import recolour
 from ops.smear import smear
+from ops.vhs import vhs
 from ops.xerox import xerox
 
 ALL_OPS = [
@@ -85,6 +88,9 @@ ALL_OPS = [
             "seed": 7,
         },
     ),
+    (chromatic_aberration, {"red_distance": 3.0, "ghosts": 2}),
+    (glitch_blocks, {"count": 12, "strength": 1.0}),
+    (vhs, {"wobble": 1.0, "creases": 3}),
 ]
 
 # `test_alpha_untouched` is the only battery test that doesn't apply to
@@ -179,6 +185,9 @@ def test_registry_entry_runs_the_op_it_names(name):
         "bloom",
         "film_burn",
         "jpeg_corrupt",
+        "chromatic_aberration",
+        "glitch_blocks",
+        "vhs",
     ],
 )
 def test_registered_in_ops_registry(name):

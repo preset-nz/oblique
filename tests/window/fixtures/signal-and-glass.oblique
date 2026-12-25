@@ -1,0 +1,206 @@
+{
+  "rhizome": 1,
+  "nodes": [
+    {
+      "path": "/",
+      "id": "00000000000000000000000001",
+      "type": "root"
+    },
+    {
+      "path": "/document",
+      "id": "00000000000000000000000003",
+      "type": "category"
+    },
+    {
+      "path": "/document/document",
+      "id": "00000000000000000000000005",
+      "type": "document",
+      "values": {
+        "documentSize": [
+          1920.0,
+          480.0
+        ],
+        "note": "Signal and glass window check (Epic 28). `just fixtures signal-and-glass` writes this file again.\n\nOne picture three times, each with one modifier at its defaults. Left, Chromatic Aberration: red sits to the right of green and blue to the left. Middle, Glitch Blocks: mostly wide, thin rectangles slid sideways, some with their colours swapped or in coarse pixels. Right, Worn Tape: wobbling rows with flat grey where they have slid, streaked creases, colour smeared to the right and a band of static at the foot.\n\nTry Phase on Worn Tape, stepping it by 1: the same tape a moment later. Try Mode Radial on Chromatic Aberration: the other mode's settings grey out.",
+        "sceneId": "00000000000000000000000005"
+      }
+    },
+    {
+      "path": "/layers",
+      "id": "00000000000000000000000004",
+      "type": "category",
+      "orders": {
+        "stack": [
+          "0000000000000000000000000A",
+          "00000000000000000000000008",
+          "00000000000000000000000006"
+        ]
+      }
+    },
+    {
+      "path": "/layers/chromatic_aberration",
+      "id": "00000000000000000000000006",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Chromatic Aberration",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          640.0,
+          480.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          0.0,
+          0.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "signal-and-glass.assets/photo.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "00000000000000000000000007"
+        ]
+      }
+    },
+    {
+      "path": "/layers/chromatic_aberration/chromatic_aberration-1",
+      "id": "00000000000000000000000007",
+      "type": "op.chromatic_aberration",
+      "values": {
+        "enabled": true,
+        "params.blue_angle": 180.0,
+        "params.blue_distance": 6.0,
+        "params.centre_x": 0.5,
+        "params.centre_y": 0.5,
+        "params.ghost_fade": 0.5,
+        "params.ghosts": 0,
+        "params.green_angle": 90.0,
+        "params.green_distance": 0.0,
+        "params.mode": "shift",
+        "params.red_angle": 0.0,
+        "params.red_distance": 6.0,
+        "params.spread": 12.0
+      }
+    },
+    {
+      "path": "/layers/glitch_blocks",
+      "id": "00000000000000000000000008",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Glitch Blocks",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          640.0,
+          480.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          640.0,
+          0.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "signal-and-glass.assets/photo.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "00000000000000000000000009"
+        ]
+      }
+    },
+    {
+      "path": "/layers/glitch_blocks/glitch_blocks-1",
+      "id": "00000000000000000000000009",
+      "type": "op.glitch_blocks",
+      "values": {
+        "enabled": true,
+        "params.colour": 0.2,
+        "params.count": 32,
+        "params.crush": 0.2,
+        "params.horizontal": 0.85,
+        "params.max_size": 0.5,
+        "params.min_size": 0.06,
+        "params.seed": 0,
+        "params.strength": 0.5
+      }
+    },
+    {
+      "path": "/layers/vhs",
+      "id": "0000000000000000000000000A",
+      "type": "pixel",
+      "values": {
+        "blendMode": "normal",
+        "label": "Worn Tape",
+        "opacity": 1.0,
+        "output": "image",
+        "sourceSize": [
+          640.0,
+          480.0
+        ],
+        "state": "active",
+        "transform2d.position": [
+          1280.0,
+          0.0
+        ],
+        "transform2d.rotation": 0.0,
+        "transform2d.scale": [
+          1.0,
+          1.0
+        ],
+        "visible": true
+      },
+      "refs": {
+        "source": {
+          "file": "signal-and-glass.assets/photo.png"
+        }
+      },
+      "orders": {
+        "modifiers": [
+          "0000000000000000000000000B"
+        ]
+      }
+    },
+    {
+      "path": "/layers/vhs/vhs-1",
+      "id": "0000000000000000000000000B",
+      "type": "op.vhs",
+      "values": {
+        "enabled": true,
+        "params.amount": 1.0,
+        "params.beat": 0.25,
+        "params.bleed": 0.5,
+        "params.creases": 2,
+        "params.head_switch": 0.5,
+        "params.phase": 0.0,
+        "params.seed": 0,
+        "params.tear": 0.5,
+        "params.wobble": 0.4
+      }
+    },
+    {
+      "path": "/presets",
+      "id": "00000000000000000000000002",
+      "type": "category"
+    }
+  ]
+}

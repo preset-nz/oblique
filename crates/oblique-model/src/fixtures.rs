@@ -22,6 +22,7 @@
 //! - `layers-left`: thirty layers, with the layer list on the left and the properties on the right
 //!   (Epic 04, layers-left).
 //! - `jpeg-corrupt`: an infection that only grows as Progress rises, with its damage or its map on a layer of its own (Epic 28, jpeg-corrupt, jpeg-corrupt-show).
+//! - `signal-and-glass`: Chromatic Aberration, Glitch Blocks and Worn Tape side by side (Epic 28).
 //! - `solid-colour`: Layer > Add > Solid Colour, a layer whose source is an op and not a file (Epic 30,
 //!   solid-colour).
 //! - `script-layer`: a script layer, the starter swirl on an A4 page (sketchbook story 1,
@@ -853,6 +854,187 @@ fn jpeg_corrupt_fixture() {
     );
 }
 
+// ---- signal and glass ----
+
+const SIGNAL_NOTES: &str = "\
+Signal and glass window check (Epic 28). `just fixtures signal-and-glass` writes this file again.
+
+One picture three times, each with one modifier at its defaults. Left, Chromatic Aberration: red sits to the right of green and blue to the left. Middle, Glitch Blocks: mostly wide, thin rectangles slid sideways, some with their colours swapped or in coarse pixels. Right, Worn Tape: wobbling rows with flat grey where they have slid, streaked creases, colour smeared to the right and a band of static at the foot.
+
+Try Phase on Worn Tape, stepping it by 1: the same tape a moment later. Try Mode Radial on Chromatic Aberration: the other mode's settings grey out.";
+
+/// The three ops as `list_ops` declares them (sidecar/ops/<name>.py), and their default values.
+fn signal_ops() -> Vec<(Op, Json)> {
+    let op = |name: &str, label: &str, params: &[(&str, &str, Json, f64, f64)]| {
+        let values: serde_json::Map<String, Json> = params
+            .iter()
+            .map(|(name, _, default, _, _)| (name.to_string(), default.clone()))
+            .collect();
+        let params = params
+            .iter()
+            .map(|(name, label, default, min, max)| OpParam {
+                name: name.to_string(),
+                label: Some(label.to_string()),
+                description: None,
+                kind: if default.is_i64() { "int" } else { "float" }.into(),
+                default: default.clone(),
+                min: Some(*min),
+                max: Some(*max),
+                choices: vec![],
+                choice_labels: Default::default(),
+                scale: Some(
+                    if name.ends_with("_distance") || *name == "spread" {
+                        "spatial"
+                    } else {
+                        "none"
+                    }
+                    .into(),
+                ),
+                hard_max: false,
+            })
+            .collect();
+        let op = Op {
+            name: name.into(),
+            label: Some(label.into()),
+            description: None,
+            category: Some("distort".into()),
+            drivers: vec![],
+            backend: "python".into(),
+            histogram: false,
+            params,
+        };
+        (op, Json::Object(values))
+    };
+    let seed = f64::from(i32::MAX);
+
+    let (mut split, mut split_values) = op(
+        "chromatic_aberration",
+        "Chromatic Aberration",
+        &[
+            ("red_distance", "Red distance", json!(6.0), 0.0, 64.0),
+            ("red_angle", "Red angle", json!(0.0), 0.0, 360.0),
+            ("green_distance", "Green distance", json!(0.0), 0.0, 64.0),
+            ("green_angle", "Green angle", json!(90.0), 0.0, 360.0),
+            ("blue_distance", "Blue distance", json!(6.0), 0.0, 64.0),
+            ("blue_angle", "Blue angle", json!(180.0), 0.0, 360.0),
+            ("spread", "Spread", json!(12.0), 0.0, 128.0),
+            ("centre_x", "Centre across", json!(0.5), 0.0, 1.0),
+            ("centre_y", "Centre down", json!(0.5), 0.0, 1.0),
+            ("ghosts", "Ghosts", json!(0), 0.0, 4.0),
+            ("ghost_fade", "Ghost strength", json!(0.5), 0.0, 1.0),
+        ],
+    );
+    split.params.insert(
+        0,
+        OpParam {
+            name: "mode".into(),
+            label: Some("Mode".into()),
+            description: None,
+            kind: "enum".into(),
+            default: json!("shift"),
+            min: None,
+            max: None,
+            choices: vec!["shift".into(), "radial".into()],
+            choice_labels: [("shift", "Shift"), ("radial", "Radial")]
+                .into_iter()
+                .map(|(c, l)| (c.to_string(), l.to_string()))
+                .collect(),
+            scale: Some("none".into()),
+            hard_max: false,
+        },
+    );
+    split_values["mode"] = json!("shift");
+
+    let blocks = op(
+        "glitch_blocks",
+        "Glitch Blocks",
+        &[
+            ("count", "Blocks", json!(32), 0.0, 120.0),
+            ("min_size", "Smallest block", json!(0.06), 0.01, 1.0),
+            ("max_size", "Largest block", json!(0.5), 0.01, 1.0),
+            ("horizontal", "Horizontal", json!(0.85), 0.0, 1.0),
+            ("strength", "Strength", json!(0.5), 0.0, 1.0),
+            ("colour", "Colour swaps", json!(0.2), 0.0, 1.0),
+            ("crush", "Crushed", json!(0.2), 0.0, 1.0),
+            ("seed", "Seed", json!(0), 0.0, seed),
+        ],
+    );
+    let tape = op(
+        "vhs",
+        "Worn Tape",
+        &[
+            ("amount", "Amount", json!(1.0), 0.0, 1.0),
+            ("wobble", "Wobble", json!(0.4), 0.0, 1.0),
+            ("creases", "Creases", json!(2), 0.0, 6.0),
+            ("tear", "Tear", json!(0.5), 0.0, 1.0),
+            ("head_switch", "Bottom noise", json!(0.5), 0.0, 1.0),
+            ("bleed", "Colour bleed", json!(0.5), 0.0, 1.0),
+            ("beat", "Brightness beat", json!(0.25), 0.0, 1.0),
+            ("phase", "Phase", json!(0.0), 0.0, 100.0),
+            ("seed", "Seed", json!(0), 0.0, seed),
+        ],
+    );
+    vec![(split, split_values), blocks, tape]
+}
+
+fn signal_project() -> String {
+    let ops = signal_ops();
+    let catalogue = Catalogue(ops.iter().map(|(op, _)| op.clone()).collect());
+    let mut d = Document::<Oblique>::new_in(
+        Arc::new(catalogue),
+        MemoryStore::default(),
+        IdSource::sequential(),
+    )
+    .unwrap();
+    d.run(
+        "document.set_size",
+        &json!({"size": [3.0 * SIZE.0 as f64, SIZE.1 as f64]}),
+    )
+    .unwrap();
+    d.run("document.set_note", &json!({"note": SIGNAL_NOTES}))
+        .unwrap();
+    for (i, (op, values)) in ops.iter().enumerate() {
+        let label = op.label.as_deref().unwrap();
+        let mut copy = layer_at(
+            &op.name,
+            label,
+            "signal-and-glass.assets/photo.png",
+            true,
+            i as f64 * SIZE.0 as f64,
+        );
+        copy["modifiers"] = json!([
+            {"id": format!("{}-1", op.name), "type": op.name, "enabled": true, "params": values}
+        ]);
+        d.run("layer.add", &json!({ "node": copy })).unwrap();
+    }
+    d.tree().serialise()
+}
+
+fn write_signal_pictures() {
+    encode(
+        &fixtures_dir().join("signal-and-glass.assets/photo.png"),
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &photo(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn signal_and_glass_fixture() {
+    let text = signal_project();
+    check_or_write("signal-and-glass", &text);
+    if wanted("signal-and-glass") {
+        write_signal_pictures();
+    }
+    assert!(
+        fixtures_dir()
+            .join("signal-and-glass.assets/photo.png")
+            .is_file(),
+        "tests/window/fixtures/signal-and-glass.assets/photo.png is missing: write it with `just fixtures signal-and-glass`"
+    );
+}
+
 // ---- solid colour ----
 
 const SOLID_COLOUR_NOTES: &str = "\
@@ -1199,6 +1381,7 @@ fn the_fixtures_are_built_the_same_every_time() {
     assert_eq!(levels_curve_project(), levels_curve_project());
     assert_eq!(jpeg_corrupt_project(), jpeg_corrupt_project());
     assert_eq!(solid_colour_project(), solid_colour_project());
+    assert_eq!(signal_project(), signal_project());
     assert_eq!(text_overflow_project(), text_overflow_project());
     assert_eq!(layers_left_project(), layers_left_project());
 }

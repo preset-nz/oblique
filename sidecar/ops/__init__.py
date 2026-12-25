@@ -477,6 +477,7 @@ def debug_echo(payload: bytes, params: dict[str, Any]) -> bytes:
 # Imported for registration side effect only — each module calls `@op(...)`
 # at import time. Keep at the bottom so `OPS`/`op`/`P` exist first.
 from ops import bloom as _bloom  # noqa: F401
+from ops import chromatic_aberration as _chromatic_aberration  # noqa: F401
 from ops import cmyk_halftone as _cmyk_halftone  # noqa: F401
 from ops import colour_crush as _colour_crush  # noqa: F401
 from ops import colour_keep as _colour_keep  # noqa: F401
@@ -488,6 +489,7 @@ from ops import erode as _erode  # noqa: F401
 from ops import film_burn as _film_burn  # noqa: F401
 from ops import film_stock as _film_stock  # noqa: F401
 from ops import gaussian_blur as _gaussian_blur  # noqa: F401
+from ops import glitch_blocks as _glitch_blocks  # noqa: F401
 from ops import grain as _grain  # noqa: F401
 from ops import hatch as _hatch  # noqa: F401
 from ops import ink_starved as _ink_starved  # noqa: F401
@@ -500,4 +502,5 @@ from ops import smear as _smear  # noqa: F401
 from ops import solid as _solid  # noqa: F401
 from ops import technicolor as _technicolor  # noqa: F401
 from ops import threshold as _threshold  # noqa: F401
+from ops import vhs as _vhs  # noqa: F401
 from ops import xerox as _xerox  # noqa: F401

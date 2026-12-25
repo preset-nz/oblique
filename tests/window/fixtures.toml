@@ -46,6 +46,19 @@ steps = [
 ]
 
 [[test]]
+name = "signal-and-glass opens"
+covers = "signal-and-glass window check"
+steps = [
+  { open = "fixtures/signal-and-glass.oblique" },
+  { window_title = "signal-and-glass.oblique" },
+  { windows = 1 },
+  { expect = "Edit > #1", title = "Undo", enabled = false },
+  { expect = "File > Revert to Saved…", enabled = false },
+  # the sidecar is still up with the document open
+  { expect = "Layer > Add > Solid Colour", enabled = true },
+]
+
+[[test]]
 name = "layer-as-driver opens"
 covers = "layer-as-driver window check, step 0; app-cook-in-rust, drivers"
 steps = [
