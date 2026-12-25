@@ -9,6 +9,7 @@
 
 mod common;
 
+use common::scene;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver};
@@ -254,14 +255,6 @@ fn pixel(id: &str, source: &str, modifiers: Vec<Modifier>) -> Layer {
         transform: None,
         modifiers,
         reads: vec![],
-    }
-}
-
-fn scene(layers: Vec<Layer>) -> Scene {
-    Scene {
-        document_size: [64.0, 32.0],
-        background: None,
-        layers,
     }
 }
 
