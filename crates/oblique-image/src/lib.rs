@@ -7,11 +7,10 @@
 //! | `createImageBitmap`, then a draw at natural size and `getImageData` | [`decode`] | [`Rgba8`], straight alpha, oriented |
 //! | `realDownscale` (`src/cook/cook.ts`): `drawImage` at a size, `getImageData` | [`resize`] | [`Rgba8`] |
 //!
-//! PNG and JPEG only, the two formats the app imports. Nothing in the app uses this yet.
+//! PNG and JPEG only, the two formats the app imports. The files are read by `preset-image`, the
+//! reader the family's apps share; [`decode`] adds what Oblique's canvas does to the pixels.
 
 mod decode;
-mod gamma;
-mod png_meta;
 mod resize;
 
 use std::fmt;
@@ -31,7 +30,7 @@ pub enum ImageError {
     Cmyk,
     /// A PNG or JPEG that is damaged or uses something the decoder doesn't read.
     Corrupt(String),
-    /// A picture of no pixels, or too big to hold.
+    /// A picture of more than 268 million pixels (16384 x 16384).
     Size { width: u32, height: u32 },
 }
 
