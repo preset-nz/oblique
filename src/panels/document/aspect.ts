@@ -79,6 +79,33 @@ export function nextDocumentSize(
   return computeDocumentSize(longEdgeOf(currentSize), preset.ratio, orientation);
 }
 
+/** The page turned to `orientation`: its edges swap, so a size that matches no preset keeps its shape. */
+export function turnedSize(
+  currentSize: [number, number],
+  orientation: Orientation,
+): [number, number] {
+  const [w, h] = currentSize;
+  if (w <= 0 || h <= 0) return nextDocumentSize(currentSize, ASPECT_PRESETS[0], orientation);
+  const long = Math.max(w, h);
+  const short = Math.min(w, h);
+  return orientation === 'landscape' ? [long, short] : [short, long];
+}
+
+/**
+ * The page resized to a new longest side. A preset aspect is applied exactly; any other page keeps
+ * the ratio it has.
+ */
+export function resizedToLongEdge(
+  currentSize: [number, number],
+  longEdge: number,
+): [number, number] {
+  const { presetId, orientation } = describeDocumentSize(currentSize);
+  const preset = ASPECT_PRESETS.find((p) => p.id === presetId);
+  const [w, h] = currentSize;
+  const own = w > 0 && h > 0 ? Math.max(w, h) / Math.min(w, h) : ASPECT_PRESETS[0].ratio;
+  return computeDocumentSize(longEdge, preset?.ratio ?? own, orientation);
+}
+
 /** Which preset (by id) and orientation best describe a given document size — for UI display. */
 export function describeDocumentSize(documentSize: [number, number]): {
   presetId: string | null;
