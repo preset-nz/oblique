@@ -3524,6 +3524,8 @@ dependencies = [
 [[package]]
 name = "preset-image"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9f1c38c8b680acfd696493a0388e82fedbb4ac6f61341da8272de4ec2f9fee2"
 dependencies = [
  "exr",
  "image",

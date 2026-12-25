@@ -7,10 +7,6 @@ resolver = "2"
 members = ["crates/oblique-cli", "crates/oblique-cook", "crates/oblique-image", "crates/oblique-model", "crates/oblique-raster", "crates/oblique-render", "crates/oblique-text", "src-tauri"]
 exclude = ["docs/gen", "sidecar/kernels"]
 
-# Goes once preset-image is released on crates.io.
-[patch.crates-io]
-preset-image = { path = "../../packages/main/image" }
-
 # `just render`: the CLI at full speed. A plain `--release` build has no debug assertions, and
 # `Launch::locate` picks the frozen sidecar over uv on `cfg!(debug_assertions)`, so it would need a
 # PyInstaller build to find its sidecar. An unoptimised build fills paths, decodes and resizes at
