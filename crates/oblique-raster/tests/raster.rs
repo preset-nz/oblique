@@ -1,7 +1,6 @@
-//! The four rasterisers on tiny shapes with known answers, and the TypeScript's own
-//! `rasterizeVectorMask` cases (node-pinned against document-pinned, a raster rect that starts
-//! left of the page) run through the real fill. The match with today's Canvas 2D output is
-//! `tests/parity.rs`.
+//! The four rasterisers on tiny shapes with known answers, among them a vector mask node-pinned
+//! against document-pinned and on a raster rect that starts left of the page. The match with the
+//! pinned Canvas 2D output is `tests/parity.rs`.
 
 use oblique_raster::{
     rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask, Anchor,
@@ -391,7 +390,7 @@ fn a_feather_of_half_a_pixel_or_more_softens_the_edge_and_less_leaves_it_hard() 
     assert_eq!(at(&soft, 45, 45), 255);
 }
 
-// The cases of rasterizeVectorMask's node-pinned describe in src/scene/maskRasterize.test.ts.
+// Node-pinned against document-pinned (mask-follows-node.md).
 
 #[test]
 fn node_pinned_after_the_consumer_moves_is_byte_identical_to_document_pinned_at_the_attach() {
