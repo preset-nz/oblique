@@ -63,7 +63,7 @@ export interface OutlinePromptDeps {
    * Rasterise mask-plane-space paths (already mapped through
    * `bufferToMaskPlane`) into a 256x256 u8 coarse mask (0/255) — the one
    * canvas-touching step, injected so this module needs no OffscreenCanvas
-   * in tests (mirrors `cook.ts`'s injected `rasterizeVector`).
+   * in tests.
    */
   rasterize: (paths: VectorPath[], fillRule: 'nonzero' | 'evenodd') => Uint8Array;
 }

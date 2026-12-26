@@ -1,7 +1,7 @@
 //! Golden renders: rasterised coverage checks for the text engine (Epic 20, golden-renders).
 //!
-//! `rasterise` is a deliberately tiny test helper that mirrors `vectorRasterize.ts`
-//! (`pathCommandsFor` + a nonzero fill). It is not a product feature, but it is the seed of the
+//! `rasterise` is a deliberately tiny test helper that mirrors `oblique-raster`'s vector fill
+//! (`path_commands_for` + a nonzero fill). It is not a product feature, but it is the seed of the
 //! headless rasteriser (design/headless-processing.md, option c). The assertions are coverage
 //! facts, not image diffs, so a macOS font update can't break them. Each one skips with a note
 //! when its font is missing. Set `OBLIQUE_WRITE_GOLDENS=1` to write PNGs to the workspace's `target/goldens/`.

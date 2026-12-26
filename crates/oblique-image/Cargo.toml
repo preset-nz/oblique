@@ -9,15 +9,16 @@ publish = false
 
 [dependencies]
 oblique-model = { path = "../oblique-model" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-moxcms = "0.8"
+# The family's one reader of PNG and JPEG files (`src/decode.rs`).
+preset-image = { version = "0.1.0", features = ["png-jpeg"] }
+# Writes the PNGs an imported EXR becomes (`src/exr.rs`).
+png = "0.17"
 
 [dev-dependencies]
 # `tests/baseline.rs` holds the pinned parity dumps by their SHA-256. Nothing ships.
 sha2 = "0.10"
-# The parity dumps and renders are PNG files; the generated document is built through the object
-# model. Nothing ships.
-png = "0.17"
+# The parity dumps and renders are PNG files (`png` above); the generated document is built
+# through the object model. Nothing ships.
 serde_json = "1"
 rhizome-core = "0.2.0"
 rhizome-pom = "0.2.0"

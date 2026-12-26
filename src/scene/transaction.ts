@@ -15,7 +15,7 @@
 
 /** What rhizome supplies: a gesture around the writes that follow. */
 export interface TransactionBackend {
-  begin: () => void;
+  begin: (label?: string) => void;
   end: () => void;
   cancel: () => void;
 }
@@ -37,11 +37,11 @@ export function setTransactionBackend(next: TransactionBackend | null): void {
  * Marks the start of one coalesced undo step (a scrub-drag, a text edit). Every write until
  * `endTransaction` collapses into that one step. An unmatched earlier begin (a pointer-cancel
  * that never reached its end) is closed first by the backend, so a missed release can never
- * wedge history shut.
+ * wedge history shut. `label` names the step in the Edit menu.
  */
-export function beginTransaction(): void {
+export function beginTransaction(label?: string): void {
   generation += 1;
-  backend?.begin();
+  backend?.begin(label);
 }
 
 /** Marks the end of a coalesced undo step. No-op if none is open. */

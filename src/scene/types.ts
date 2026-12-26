@@ -303,7 +303,7 @@ export interface VectorPath {
 
 /**
  * A vector shape node (vector-node-model.md): `paths` rasterise to the
- * node's *source pixels* at cook time (vectorRasterize.ts) — same role a
+ * node's *source pixels* at cook time (Rust's `rasterize_vector`) — same role a
  * decoded file plays for `PixelNode`. No `sourcePath`/`sourceSize`: the
  * raster always spans `Scene.documentSize` at the cook target's resolution
  * factor (cheap and correct for masks; bounding-box tightness is a later

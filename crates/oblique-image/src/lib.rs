@@ -7,23 +7,25 @@
 //! | `createImageBitmap`, then a draw at natural size and `getImageData` | [`decode`] | [`Rgba8`], straight alpha, oriented |
 //! | `realDownscale` (`src/cook/cook.ts`): `drawImage` at a size, `getImageData` | [`resize`] | [`Rgba8`] |
 //!
-//! PNG and JPEG only, the two formats the app imports. Nothing in the app uses this yet.
+//! PNG and JPEG only. The files are read by `preset-image`, the reader the family's apps share;
+//! [`decode`] adds what Oblique's canvas does to the pixels. The third format the app imports, EXR,
+//! is turned into PNGs on the way in ([`split_exr`]).
 
 mod decode;
-mod gamma;
-mod png_meta;
+mod exr;
 mod resize;
 
 use std::fmt;
 
 pub use decode::decode;
+pub use exr::{split_exr, ExrPlane, ExrPngs};
 pub use oblique_model::Rgba8;
 pub use resize::resize;
 
 /// Why a file couldn't be decoded. The messages name the reason, as the import toast does.
 #[derive(Debug, PartialEq)]
 pub enum ImageError {
-    /// Not a PNG or a JPEG (the formats the app imports).
+    /// Not a PNG or a JPEG.
     UnsupportedFormat,
     /// A PNG or JPEG that stops before its pixels do.
     Truncated,
@@ -31,7 +33,7 @@ pub enum ImageError {
     Cmyk,
     /// A PNG or JPEG that is damaged or uses something the decoder doesn't read.
     Corrupt(String),
-    /// A picture of no pixels, or too big to hold.
+    /// A picture of more than 268 million pixels (16384 x 16384).
     Size { width: u32, height: u32 },
 }
 

@@ -75,7 +75,7 @@ import { panBy, screenToDoc, useViewTransformStore, type ViewTransform } from '.
 /** Screen-space drag threshold that tells a smart-select click (a point) apart from a drag (a box) — segment-to-vector.md's "drag >= 4px = box". */
 const SMART_SELECT_DRAG_SCREEN_PX = 4;
 
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg']);
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'exr']);
 
 /** Screen-space "snap closed" radius for the lasso's return-to-start check — converted to a document-space threshold via the live view scale so it feels constant at any zoom (marqueeGeometry.ts's `isNearStart` itself is pure document-space). */
 const LASSO_CLOSE_SCREEN_PX = 8;
