@@ -481,6 +481,7 @@ from ops import cmyk_halftone as _cmyk_halftone  # noqa: F401
 from ops import colour_crush as _colour_crush  # noqa: F401
 from ops import colour_keep as _colour_keep  # noqa: F401
 from ops import colourise as _colourise  # noqa: F401
+from ops import contour as _contour  # noqa: F401
 from ops import desaturate as _desaturate  # noqa: F401
 from ops import dilate as _dilate  # noqa: F401
 from ops import edge_noise as _edge_noise  # noqa: F401

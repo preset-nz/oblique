@@ -46,7 +46,7 @@ MOBILE_SAM = Path.home() / "Library/Application Support/rhizomatic/models/mobile
 STACK_BOX = {"x0": 170, "y0": 172, "x1": 620, "y1": 590}
 
 # Ops that act on a shape's outline run on the cut-out, not the whole frame.
-OUTLINE_OPS = {"dilate", "erode", "edge_noise"}
+OUTLINE_OPS = {"contour", "dilate", "erode", "edge_noise"}
 
 # The thumbnail: a crop of the recipe image at the stack's top right corner,
 # so it holds layers, the crack and an outline against the backdrop, halved.
@@ -114,6 +114,13 @@ RECIPES: dict[str, tuple[str, Chain]] = {
         [
             ("levels", {"black": 40.0, "white": 215.0}),
             ("colourise", {"colour": "#1f3a8a", "preserve_luma": False}),
+        ],
+    ),
+    "contour": (
+        "Inked figure",
+        [
+            ("hatch", {"spacing": 7.0, "pen": 0.7, "gamma": 1.6}),
+            ("contour", {"width": 6.0}),
         ],
     ),
     "desaturate": (

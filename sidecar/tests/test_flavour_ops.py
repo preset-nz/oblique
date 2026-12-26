@@ -12,6 +12,7 @@ from ops.bloom import bloom
 from ops.cmyk_halftone import _screen_channel, _separate, cmyk_halftone
 from ops.colour_crush import colour_crush
 from ops.colourise import colourise
+from ops.contour import contour
 from ops.desaturate import desaturate
 from ops.dilate import dilate
 from ops.edge_noise import edge_noise
@@ -34,6 +35,7 @@ ALL_OPS = [
     (xerox, {"generations": 3, "skew": 0.3, "seed": 7}),
     (ink_starved, {"direction": "h", "starvation": 0.4, "banding": 0.2, "seed": 7}),
     (desaturate, {"amount": 0.6}),
+    (contour, {"source": "tone", "width": 3.0}),
     (pixelate, {"cell_size": 4}),
     (colourise, {"colour": "#7a5c3a", "amount": 0.6, "preserve_luma": True}),
     (

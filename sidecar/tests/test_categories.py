@@ -42,7 +42,7 @@ def test_categories_are_declared_in_picker_order_with_capitalised_labels():
 def test_decided_assignments():
     expected = {
         "colour": "colour_crush colour_keep colourise desaturate invert levels recolour",
-        "print": "cmyk_halftone hatch ink_starved threshold xerox",
+        "print": "cmyk_halftone contour hatch ink_starved threshold xerox",
         "film": "bloom film_burn film_stock grain technicolor",
         "distort": "gaussian_blur jpeg_corrupt pixelate smear",
         "edges": "dilate erode edge_noise",
