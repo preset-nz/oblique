@@ -122,9 +122,9 @@ interface SceneState {
 
   /**
    * Layer > Add > Script (sketchbook story 1): a page-sized layer whose source is the Python file
-   * `file` (as typed: absolute, or relative to the saved document), on top of the stack. Its
-   * values start as the node's defaults; the params are described by Rust, and only their values
-   * are stored. Returns the new node id.
+   * `file` (as typed: absolute, or relative to the saved document), on top of the stack. It
+   * stores no control value: the controls are described by Rust from the file, and only what is
+   * changed is stored. Returns the new node id.
    */
   addScriptLayer: (file: string, label?: string) => string;
 
@@ -733,10 +733,6 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
           id: crypto.randomUUID(),
           file,
           params: [],
-          seed: 0,
-          units: 'mm',
-          colour: [0, 0, 0, 1],
-          lineWidth: 0.3,
           palette: DEFAULT_PALETTE.map((st) => ({ ...st })),
           sprites: [],
         },

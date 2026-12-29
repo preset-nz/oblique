@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useSceneStore } from '@/scene/store';
 import { isScriptNode } from '@/scene/types';
 import { badgeOf, firstLine } from '@/scripts/scriptStatus';
-import type { OpParamSpec } from '@/sidecar/opsCache';
+import type { OpParamSpec, ScriptParamSpec } from '@/sidecar/opsCache';
 import { buildScriptScope, colourToHex, hexToColour } from './modifierScope';
 
 const specs: OpParamSpec[] = [
@@ -10,6 +10,15 @@ const specs: OpParamSpec[] = [
   { name: 'on', type: 'bool', default: true, scale: 'none' },
   { name: 'mode', type: 'enum', default: 'a', choices: ['a', 'b'], scale: 'none' },
   { name: 'ink', type: 'color', default: '#ff0080', scale: 'none' },
+];
+
+/** The four controls as `script.describe` reports them, under attribute names of the script's. */
+const controls: ScriptParamSpec[] = [
+  { name: 'pen', type: 'ink', default: '#102030', scale: 'none', label: 'Colour' },
+  { name: 'count', type: 'int', default: 100, min: 1, max: 500, scale: 'none', label: 'Count' },
+  { name: 'seed', type: 'seed', default: 7, scale: 'none', label: 'Seed' },
+  { name: 'units', type: 'units', default: 'px', scale: 'none', label: 'Units' },
+  { name: 'width', type: 'line_width', default: 1.5, scale: 'none', label: 'Line width (px)' },
 ];
 
 function scripted() {
@@ -29,16 +38,13 @@ const generatorOf = (id: string) => {
 describe('a script layer in the scene', () => {
   beforeEach(() => useSceneStore.getState().resetScene());
 
-  it('starts with the node defaults and the file as given', () => {
+  it('starts with no control value stored and the file as given', () => {
     const { id } = scripted();
-    expect(generatorOf(id)).toMatchObject({
-      kind: 'script',
-      file: 'scripts/sketch.py',
-      params: [],
-      seed: 0,
-      units: 'mm',
-      lineWidth: 0.3,
-    });
+    const generator = generatorOf(id);
+    expect(generator).toMatchObject({ kind: 'script', file: 'scripts/sketch.py', params: [] });
+    for (const key of ['seed', 'units', 'colour', 'lineWidth']) {
+      expect(generator).not.toHaveProperty(key);
+    }
   });
 });
 
@@ -72,15 +78,50 @@ describe('relinking a script layer (setScriptFile)', () => {
 describe('the script scope', () => {
   beforeEach(() => useSceneStore.getState().resetScene());
 
-  it('reads the declared defaults, then the stored values, and the node values after them', () => {
+  it('reads the declared defaults, then the stored values', () => {
     const { id, modId } = scripted();
     const scope = buildScriptScope(specs);
-    expect(scope.schema.groups.map((g) => g.id)).toEqual(['params', 'node']);
     const first = scope.read({ nodeId: id, modId }, {});
-    expect(first).toMatchObject({ count: 100, on: true, mode: 'a', ink: '#ff0080' });
-    expect(first['node.units']).toBe('mm');
+    expect(first).toEqual({ count: 100, on: true, mode: 'a', ink: '#ff0080' });
     useSceneStore.getState().setScriptValue(id, 'params', [{ name: 'count', number: 7 }]);
     expect(scope.read({ nodeId: id, modId }, {}).count).toBe(7);
+  });
+
+  it('builds rows from the declarations alone, in order', () => {
+    const rows = buildScriptScope(controls).schema.groups.flatMap((g) => g.rows);
+    expect(rows.map((r) => ('path' in r ? [r.path, r.kind, r.label] : r))).toEqual([
+      ['pen', 'color', 'Colour'],
+      ['count', 'number', 'Count'],
+      ['seed', 'number', 'Seed'],
+      ['units', 'select', 'Units'],
+      ['width', 'number', 'Line width (px)'],
+    ]);
+    expect(buildScriptScope([]).schema.groups.flatMap((g) => g.rows)).toEqual([]);
+  });
+
+  it('writes ink to the node colour', () => {
+    const { id, modId } = scripted();
+    const scope = buildScriptScope(controls);
+    scope.write?.('pen', '#ff0000', { nodeId: id, modId }, {});
+    expect(generatorOf(id).colour).toEqual([1, 0, 0, 1]);
+    expect(generatorOf(id).params).toEqual([]);
+    expect(scope.read({ nodeId: id, modId }, {}).pen).toBe('#ff0000');
+  });
+
+  it('shows the declared default while nothing is stored', () => {
+    const { id, modId } = scripted();
+    const scope = buildScriptScope(controls);
+    expect(scope.read({ nodeId: id, modId }, {})).toEqual({
+      pen: '#102030',
+      count: 100,
+      seed: 7,
+      units: 'px',
+      width: 1.5,
+    });
+    // a stored value wins, and only what was written is stored
+    scope.write?.('seed', 4.4, { nodeId: id, modId }, {});
+    expect(scope.read({ nodeId: id, modId }, {})).toMatchObject({ seed: 4, units: 'px' });
+    expect(generatorOf(id)).not.toHaveProperty('units');
   });
 
   it('writes the whole params list in the order the file declares them', () => {
@@ -100,12 +141,12 @@ describe('the script scope', () => {
 
   it("writes the node's own values and keeps the colour's alpha", () => {
     const { id, modId } = scripted();
-    const scope = buildScriptScope(specs);
+    const scope = buildScriptScope(controls);
     useSceneStore.getState().setScriptValue(id, 'colour', [0, 0, 0, 0.5]);
-    scope.write?.('node.colour', '#ff0000', { nodeId: id, modId }, {});
-    scope.write?.('node.seed', 4.4, { nodeId: id, modId }, {});
-    scope.write?.('node.units', 'px', { nodeId: id, modId }, {});
-    scope.write?.('node.lineWidth', 1.5, { nodeId: id, modId }, {});
+    scope.write?.('pen', '#ff0000', { nodeId: id, modId }, {});
+    scope.write?.('seed', 4.4, { nodeId: id, modId }, {});
+    scope.write?.('units', 'px', { nodeId: id, modId }, {});
+    scope.write?.('width', 1.5, { nodeId: id, modId }, {});
     expect(generatorOf(id)).toMatchObject({
       colour: [1, 0, 0, 0.5],
       seed: 4,
@@ -123,7 +164,7 @@ describe('the script scope', () => {
       },
     }));
     useSceneStore.getState().setScriptValue(id, 'seed', 9);
-    expect(generatorOf(id).seed).toBe(0);
+    expect(generatorOf(id).seed).toBeUndefined();
   });
 });
 

@@ -49,12 +49,14 @@ pub struct ScriptSource {
     pub file: String,
     /// The stored `params` list, as JSON.
     pub params: Json,
-    pub seed: i64,
-    pub units: String,
+    // The four stored control values, `None` when unset. One is used only when the script
+    // declares its control (the run says); unset, the declared default applies.
+    pub seed: Option<i64>,
+    pub units: Option<String>,
     /// RGBA 0 to 1: what a point or line with no colour is drawn in.
-    pub colour: [f64; 4],
+    pub colour: Option<[f64; 4]>,
     /// In the script's units.
-    pub line_width: f64,
+    pub line_width: Option<f64>,
     /// What a point's `value` is read through: stops by position (0 to 1) with straight RGB.
     /// Never fewer than two: a missing or short stored palette reads as black to white.
     pub palette: Vec<(f64, [f64; 3])>,
@@ -456,10 +458,7 @@ fn generator_of(g: &Node<'_>) -> Generator {
     if g.type_name() != oblique_model::SCRIPT {
         return Generator::Op(modifier_of(g));
     }
-    let colour = match g.value("colour") {
-        Some(Value::Colour(c)) => c,
-        _ => [0.0, 0.0, 0.0, 1.0],
-    };
+    let stored = |key: &str| g.is_set(key).then(|| g.value(key)).flatten();
     Generator::Script(ScriptSource {
         id: g.name().to_string(),
         file: g
@@ -470,18 +469,21 @@ fn generator_of(g: &Node<'_>) -> Generator {
             Some(Value::Shaped(j)) => j,
             _ => Json::Array(vec![]),
         },
-        seed: match g.value("seed") {
-            Some(Value::Int(i)) => i,
-            _ => 0,
+        seed: match stored("seed") {
+            Some(Value::Int(i)) => Some(i),
+            _ => None,
         },
-        units: match g.value("units") {
-            Some(Value::Choice(c)) => c,
-            _ => "mm".into(),
+        units: match stored("units") {
+            Some(Value::Choice(c)) => Some(c),
+            _ => None,
         },
-        colour,
-        line_width: match g.value("lineWidth") {
-            Some(Value::Float(f)) => f,
-            _ => 0.3,
+        colour: match stored("colour") {
+            Some(Value::Colour(c)) => Some(c),
+            _ => None,
+        },
+        line_width: match stored("lineWidth") {
+            Some(Value::Float(f)) => Some(f),
+            _ => None,
         },
         palette: palette_of(g),
         sprites: sprites_of(g),
