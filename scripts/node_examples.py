@@ -75,6 +75,23 @@ RECIPES: dict[str, tuple[str, Chain]] = {
             )
         ],
     ),
+    "chromatic_aberration": (
+        "Cheap lens",
+        [
+            (
+                "chromatic_aberration",
+                {"mode": "radial", "spread": 36.0, "ghosts": 2},
+            )
+        ],
+    ),
+    "glitch_blocks": (
+        "Broken signal",
+        [("glitch_blocks", {"count": 50, "strength": 0.8, "seed": 3})],
+    ),
+    "vhs": (
+        "Chewed tape",
+        [("vhs", {"wobble": 0.8, "creases": 4, "tear": 0.8, "bleed": 0.7, "seed": 3})],
+    ),
     "cmyk_halftone": (
         "Big riso dots, out of register",
         [
