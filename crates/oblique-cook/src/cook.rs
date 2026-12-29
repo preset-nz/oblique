@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use oblique_image::decode;
-use oblique_model::{Catalogue, Level, Oblique, Op, Rgba8};
+use oblique_model::{Catalogue, Level, Oblique, Op, Rgba8, Transform2D};
 use oblique_raster::{
     raster_rect_for, rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask,
     PixelMask, Point, RasterRect, RectNode, TextRaster, TextStyle, VectorMask, VectorPath,
@@ -499,6 +499,9 @@ struct Stored {
     key: CookKey,
     generation: u64,
     placed: Option<Arc<Placed>>,
+    /// A locked layer's bake ([`Caches::put`]), as against a cook that landed at BAKED (the
+    /// settle pass).
+    bake: bool,
 }
 
 impl Caches {
@@ -510,6 +513,7 @@ impl Caches {
         level: Level,
         key: CookKey,
         placed: Option<Arc<Placed>>,
+        bake: bool,
     ) -> u64 {
         self.generation += 1;
         let generation = self.generation;
@@ -519,6 +523,7 @@ impl Caches {
                 key,
                 generation,
                 placed,
+                bake,
             },
         );
         generation
@@ -527,7 +532,27 @@ impl Caches {
     /// Files a bitmap made elsewhere (a locked layer's bake read from disk) so consumers read it
     /// as a driver. Returns its generation.
     pub fn put(&mut self, layer: &str, level: Level, key: CookKey, placed: Arc<Placed>) -> u64 {
-        self.file(layer, level, key, Some(placed))
+        self.file(layer, level, key, Some(placed), true)
+    }
+
+    /// Files a bitmap the cook made itself without the sidecar (a script layer's blank, after its
+    /// run failed) as a cook at `level`: it is not a bake, whatever the level.
+    pub fn put_cooked(
+        &mut self,
+        layer: &str,
+        level: Level,
+        key: CookKey,
+        placed: Arc<Placed>,
+    ) -> u64 {
+        self.file(layer, level, key, Some(placed), false)
+    }
+
+    /// Whether a bake was put for the layer ([`put`](Caches::put)): a bitmap cooked at BAKED
+    /// by the settle pass is not one, and a layer locked after it still needs its own.
+    pub fn has_bake(&self, layer: &str) -> bool {
+        self.cooked
+            .get(&(layer.to_string(), Level::Baked))
+            .is_some_and(|s| s.bake && s.placed.is_some())
     }
 
     /// The generation of the bitmap held for a layer at a level: `None` when there is none
@@ -717,7 +742,8 @@ impl Caches {
 
     /// Lets go of what a document that has changed no longer needs: layers that have gone, the
     /// bake of a layer that isn't locked (an unlock leaves it behind, and it would be read ahead
-    /// of the other preview level), and the pictures no layer reads.
+    /// of the other preview level; a BAKED the settle pass cooked stays, its key says if it is
+    /// stale), and the pictures no layer reads.
     pub fn retain_layers(&mut self, scene: &Scene, project: Option<&Path>) {
         let gone: Vec<String> = self
             .cooked
@@ -735,7 +761,9 @@ impl Caches {
             }
         }
         for layer in scene.layers.iter().filter(|l| !l.locked) {
-            self.forget(&layer.id, Level::Baked);
+            if self.has_bake(&layer.id) {
+                self.forget(&layer.id, Level::Baked);
+            }
         }
         self.retain_sources(scene, project);
     }
@@ -902,8 +930,9 @@ struct Run<'a> {
     keep_prefix: bool,
 }
 
-/// A modifier's stored params for the request: a `spatial` param is multiplied by the level's
-/// factor (`buildCookModifiers`). An op the catalogue lacks is sent unscaled.
+/// A modifier's stored params for the request: a `spatial` param is multiplied by `factor`, the
+/// level's factor with the layer's scale folded in (`spatial_factor`), so it means document
+/// pixels on the page. An op the catalogue lacks is sent unscaled.
 fn scaled_params(
     descriptor: Option<&Op>,
     params: &[(String, Json)],
@@ -923,6 +952,23 @@ fn scaled_params(
         out.insert(k.clone(), v);
     }
     out
+}
+
+/// The factor a `spatial` param is multiplied by: the level's factor over the layer's scale, so
+/// the param means document pixels on the page whatever the layer's scale (Epic 32 story 1). The
+/// scale is `sqrt(|sx * sy|)`: one number can't carry a non-uniform stretch, and a squashed
+/// layer's marks squash with its pixels. No transform, or a zero or non-finite scale, divides by
+/// 1: the level's factor alone.
+pub(crate) fn spatial_factor(level_factor: f64, transform: Option<&Transform2D>) -> f64 {
+    level_factor / layer_scale(transform)
+}
+
+/// `sqrt(|sx * sy|)` of a layer's transform; 1 when there is none or it isn't a usable number.
+pub(crate) fn layer_scale(transform: Option<&Transform2D>) -> f64 {
+    transform
+        .map(|t| (t.scale_x * t.scale_y).abs().sqrt())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0)
 }
 
 /// Source size x factor, rounded half up, at least 1 px a side (`computeTargetSize`).
@@ -1129,6 +1175,7 @@ impl Run<'_> {
             level,
             done.key.clone(),
             keep.then(|| Arc::clone(&placed)),
+            false,
         );
         Ok(LayerCook {
             placed,
@@ -1488,6 +1535,8 @@ impl Run<'_> {
         want_histograms: bool,
     ) -> Result<Fresh, CookError> {
         let factor = level.factor();
+        // what a spatial param is multiplied by: the level's factor over the layer's scale
+        let spatial = spatial_factor(factor, layer.transform.as_ref());
         let doc = self.scene.document_size;
         let extent = layer.extent(doc);
         let shaped = match &layer.kind {
@@ -1593,7 +1642,7 @@ impl Run<'_> {
                     id: m.id.clone(),
                     op: m.op.clone(),
                     backend,
-                    params: scaled_params(descriptor.as_ref(), &m.params, factor),
+                    params: scaled_params(descriptor.as_ref(), &m.params, spatial),
                     mask: None,
                     driver: None,
                     histogram,
@@ -1630,7 +1679,7 @@ impl Run<'_> {
                 id: m.id.clone(),
                 op: m.op.clone(),
                 backend,
-                params: scaled_params(Some(&d), &m.params, factor),
+                params: scaled_params(Some(&d), &m.params, spatial),
                 mask,
                 driver,
                 histogram,
@@ -2029,5 +2078,111 @@ mod stride_tests {
         assert_eq!(draft_stride(Level::Draft, &points(20_000)), 1);
         assert_eq!(draft_stride(Level::Draft, &points(0)), 1);
         assert_eq!(draft_stride(Level::Working, &points(50_000)), 1);
+    }
+}
+
+#[cfg(test)]
+mod document_pixel_tests {
+    use super::*;
+    use oblique_model::OpParam;
+
+    fn param(name: &str, spatial: bool) -> OpParam {
+        OpParam {
+            name: name.into(),
+            label: None,
+            description: None,
+            kind: "float".into(),
+            default: json!(0.0),
+            min: None,
+            max: None,
+            choices: vec![],
+            choice_labels: Default::default(),
+            scale: spatial.then(|| "spatial".to_string()),
+            hard_max: false,
+        }
+    }
+
+    fn hatch() -> Op {
+        Op {
+            name: "hatch".into(),
+            label: None,
+            description: None,
+            category: None,
+            params: vec![param("spacing", true), param("angle", false)],
+            drivers: vec![],
+            backend: "python".into(),
+            histogram: false,
+        }
+    }
+
+    fn at_scale(scale: [f64; 2]) -> Transform2D {
+        Transform2D {
+            x: 0.0,
+            y: 0.0,
+            scale_x: scale[0],
+            scale_y: scale[1],
+            rotation: 0.0,
+        }
+    }
+
+    /// What a hatch with `spacing` 8 and `angle` 45 is sent as, on a layer with this transform
+    /// at this level.
+    fn sent(transform: Option<Transform2D>, level: Level) -> Map<String, Json> {
+        let params = vec![
+            ("spacing".to_string(), json!(8)),
+            ("angle".into(), json!(45)),
+        ];
+        let factor = spatial_factor(level.factor(), transform.as_ref());
+        scaled_params(Some(&hatch()), &params, factor)
+    }
+
+    #[test]
+    fn a_layer_at_scale_two_sends_half_the_spacing_at_each_level() {
+        let t = Some(at_scale([2.0, 2.0]));
+        assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 4);
+        assert_eq!(
+            js_json(&Json::Object(sent(t, Level::Working)))["spacing"],
+            2
+        );
+        // a param that isn't spatial is sent as stored
+        assert_eq!(sent(t, Level::Baked)["angle"], 45);
+    }
+
+    #[test]
+    fn a_layer_at_scale_one_or_with_no_transform_sends_what_it_did_before() {
+        for t in [Some(at_scale([1.0, 1.0])), None] {
+            assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 8);
+            assert_eq!(
+                js_json(&Json::Object(sent(t, Level::Working)))["spacing"],
+                4
+            );
+        }
+    }
+
+    #[test]
+    fn a_stretch_is_one_number_the_geometric_mean_of_its_scales() {
+        // [2, 0.5] squashes the picture but its area is unchanged: s = 1
+        let t = Some(at_scale([2.0, 0.5]));
+        assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 8);
+        // a flip is a scale of the same size
+        let t = Some(at_scale([-2.0, 2.0]));
+        assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 4);
+    }
+
+    #[test]
+    fn a_scale_that_cant_divide_sends_the_value_the_level_gives() {
+        for s in [
+            [0.0, 2.0],
+            [0.0, 0.0],
+            [f64::NAN, 1.0],
+            [f64::INFINITY, 1.0],
+        ] {
+            let t = Some(at_scale(s));
+            assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 8);
+            assert_eq!(
+                js_json(&Json::Object(sent(t, Level::Working)))["spacing"],
+                4
+            );
+        }
     }
 }

@@ -4,7 +4,11 @@
 //!
 //! 1. **Requests, exactly.** At BAKED, the distinct sidecar `cook` headers the crate sends equal the
 //!    distinct ones the app sent. No tolerance: it is the plumbing (the catalogue, scaling, runs,
-//!    packing, which layers and drivers get cooked), and it doesn't depend on the ops.
+//!    packing, which layers and drivers get cooked), and it doesn't depend on the ops. One
+//!    intended difference: the app sent a `spatial` param in the layer's picture pixels, the crate
+//!    sends it in document pixels (Epic 32 story 1), so a scaled layer's params are multiplied by
+//!    its scale again before the two are compared (`in_picture_pixels`). The pinned dumps stay as
+//!    they were.
 //! 2. **Layers, by tolerance.** Each layer at both levels: size and rect exactly, pixels by the mean
 //!    channel difference and the share of pixels off by more than 16 of 255. Plus the exact cases.
 //! 3. **End to end.** The cooked layers through `oblique_render::Renderer::composite` at the same
@@ -113,6 +117,56 @@ struct Cooking {
     calls: usize,
 }
 
+/// `sqrt(|sx * sy|)` of each layer's transform, as the cook divides a spatial param by it.
+fn layer_scales(doc: &Document<Oblique>) -> HashMap<String, f64> {
+    let scene = read_scene(doc.tree()).expect("the document reads");
+    scene
+        .layers
+        .iter()
+        .filter_map(|l| {
+            let t = l.transform?;
+            let s = (t.scale_x * t.scale_y).abs().sqrt();
+            (s.is_finite() && s > 0.0).then(|| (l.id.clone(), s))
+        })
+        .collect()
+}
+
+/// A request header with each spatial param multiplied by the layer's scale `s`: the number the
+/// app sent before spatial params were document pixels. Rounded to nine places, so what the
+/// division left in the last bits doesn't read as a different request.
+fn in_picture_pixels(header: &Value, s: f64, catalogue: &oblique_model::Catalogue) -> Value {
+    if s == 1.0 {
+        return header.clone();
+    }
+    let mut out = header.clone();
+    let Some(mods) = out.get_mut("modifiers").and_then(Value::as_array_mut) else {
+        return out;
+    };
+    for m in mods {
+        let spatial: Vec<&str> = catalogue
+            .0
+            .iter()
+            .find(|o| Some(o.name.as_str()) == m["type"].as_str())
+            .map(|o| {
+                o.params
+                    .iter()
+                    .filter(|p| p.scale.as_deref() == Some("spatial"))
+                    .map(|p| p.name.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(params) = m.get_mut("params").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for name in spatial {
+            if let Some(n) = params.get(name).and_then(Value::as_f64) {
+                params.insert(name.into(), serde_json::json!((n * s * 1e9).round() / 1e9));
+            }
+        }
+    }
+    js_json(&out)
+}
+
 fn cook(
     cooker: &mut Cooker,
     path: &Path,
@@ -139,13 +193,29 @@ fn cook(
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let ms = t.elapsed().as_secs_f64() * 1000.0;
     cooker.set_tap(None);
-    let hashes = sent
+    // the pinned requests are the app's, whose spatial params were in picture pixels; the crate's
+    // are in document pixels (Epic 32 story 1), so the layer's scale goes back in before the two
+    // are compared. A layer at scale 1 is untouched.
+    let scales = layer_scales(&doc);
+    let catalogue = cooker.catalogue();
+    let sent: Vec<_> = sent
         .borrow()
+        .iter()
+        .map(|(l, h, p, r)| {
+            let s = scales.get(l).copied().unwrap_or(1.0);
+            (
+                l.clone(),
+                in_picture_pixels(h, s, &catalogue),
+                p.clone(),
+                r.clone(),
+            )
+        })
+        .collect();
+    let hashes = sent
         .iter()
         .map(|(_, h, p, r)| (h.clone(), p.clone(), r.clone()))
         .collect();
     let requests = sent
-        .borrow()
         .iter()
         .map(|(l, h, ..)| (l.clone(), h.clone()))
         .collect();

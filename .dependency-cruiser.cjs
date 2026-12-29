@@ -68,9 +68,11 @@ module.exports = {
         '`cook_pending_put` and `cook_layer_full`, the cook that runs in Rust); not sidecar frame ' +
         'IPC, though its messages share the frame format. ' +
         '2026-12-17, sketchbook story 1: `scripts/scriptIpc.ts` is the eighth (`script-status` and ' +
-        'the `script_*` commands of the script layer); not frame IPC.',
+        'the `script_*` commands of the script layer); not frame IPC. ' +
+        '2026-12-26, EXR import: `project/exrIpc.ts` is the ninth (`exr_split`); not sidecar ' +
+        'frame IPC, though its answer shares the frame format.',
       from: {
-        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|project/exportIpc|app/cookFeed|scripts/scriptIpc)\\.ts$',
+        pathNot: '^src/(sidecar/tauriTransport|fonts/fontsIpc|rhizome/transport|ai/sidecarSegment|project/exportIpc|app/cookFeed|scripts/scriptIpc|project/exrIpc)\\.ts$',
       },
       to: { path: 'node_modules/@tauri-apps/api/(core|event)' },
     },

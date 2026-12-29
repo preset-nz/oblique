@@ -337,7 +337,8 @@ const BITMAP_WAIT: Duration = Duration::from_secs(30);
 /// The bytes of one layer at one level, as a `layer` frame, from what Rust already holds (the
 /// preview's `Layers`, which every cook result reaches in order). Nothing is cooked for it.
 ///
-/// - **DRAFT and WORKING** are read once the loop is idle (`wait_idle`): a request that follows an
+/// - **DRAFT and WORKING** are read once the loop's preview cooks are done (`wait_idle`; the
+///   settle pass's BAKED cooks are not waited for): a request that follows an
 ///   edit by a few milliseconds would otherwise find the picture from before it. A level that is
 ///   still out of date after that is refused ([`PreviewState::bitmap_frame`]).
 /// - **BAKED** is read straight away, since a locked layer's bake never goes stale, and waits for
@@ -386,7 +387,7 @@ pub async fn cook_layer_bitmap(
             &layer,
             level,
             || preview.bitmap(&layer, level),
-            || cook.when_idle().recv_timeout(BITMAP_WAIT).is_ok(),
+            || cook.when_previews_idle().recv_timeout(BITMAP_WAIT).is_ok(),
         )
     })
     .await

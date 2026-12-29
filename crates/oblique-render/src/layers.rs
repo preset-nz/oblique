@@ -175,6 +175,13 @@ impl Layers {
             .collect()
     }
 
+    /// The level a composite at [`Renderer::composite_at`](crate::Renderer::composite_at) draws
+    /// node `id` from: the best fresh one it holds (BAKED, else WORKING, else DRAFT), else the
+    /// newest if all are stale. `None` when it holds nothing.
+    pub fn best_level(&self, id: &str) -> Option<Level> {
+        self.pick_best(id, Level::Baked).map(|p| p.level)
+    }
+
     /// The nodes marked as having a missing source, in no order.
     pub fn missing_sources(&self) -> impl Iterator<Item = &str> {
         self.missing.iter().map(String::as_str)

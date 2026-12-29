@@ -47,15 +47,15 @@ use crate::{Caches, Cancel, CookError, Cooker, Placed, Rgba8, Tapped};
 /// What the loop tells its owner. Called on the loop's thread, in order.
 #[derive(Clone, Debug)]
 pub enum Out {
-    /// A layer cooked at a level: `Baked` for a locked layer's bake. A pixel layer's `rect` is
-    /// `None`.
+    /// A layer cooked at a level: `Baked` for a locked layer's bake, or for an unlocked layer the
+    /// settle pass cooked at full size. A pixel layer's `rect` is `None`.
     Layer {
         id: String,
         level: Level,
         placed: Arc<Placed>,
     },
-    /// Every layer that is stale anywhere, and at which preview levels. A locked layer is never
-    /// stale, and a layer that isn't is not listed.
+    /// Every layer that is stale anywhere, and at which levels (BAKED too: what the settle pass is
+    /// for). A locked layer is never stale, and a layer that isn't is not listed.
     Stale(Vec<(String, Vec<Level>)>),
     /// `(layer, modifier id, bins)`: the histograms a draft cook counted, as `{luma, r, g, b}`.
     Histograms(Vec<(String, String, Json)>),
@@ -134,6 +134,7 @@ enum Msg {
     PutPending(String, Vec<u8>),
     Full(String, Sender<Result<Full, String>>),
     WhenIdle(Sender<()>),
+    WhenPreviewsIdle(Sender<()>),
 }
 
 /// The handle to the cook thread. Cheap to clone; the thread ends when the last clone goes.
@@ -216,6 +217,7 @@ impl CookLoop {
                     replies: HashMap::new(),
                     next_reply: 0,
                     idle_waiters: vec![],
+                    previews_waiters: vec![],
                     last_full: None,
                 };
                 core.run(rx);
@@ -273,6 +275,15 @@ impl CookLoop {
         let _ = self.tx.send(Msg::WhenIdle(tx));
         rx
     }
+
+    /// Answered once the DRAFT and WORKING cooks are done: nothing of them armed, queued or
+    /// running. The settle pass (BAKED cooks of the layers that changed) may still be at work,
+    /// which a caller that wants a preview level's bytes has no reason to wait for.
+    pub fn when_previews_idle(&self) -> Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.tx.send(Msg::WhenPreviewsIdle(tx));
+        rx
+    }
 }
 
 /// The scene a tick read, and the file it is of.
@@ -319,6 +330,7 @@ struct Core {
     replies: HashMap<ReplyId, Sender<Result<Full, String>>>,
     next_reply: ReplyId,
     idle_waiters: Vec<Sender<()>>,
+    previews_waiters: Vec<Sender<()>>,
     /// The last full-size cook, for a layer that is locked straight after (Lock & Bake): its
     /// bake is this, as long as the key says nothing changed.
     last_full: Option<(String, CookKey, Arc<Placed>)>,
@@ -349,7 +361,7 @@ impl StaleView for View<'_> {
     }
 
     fn baked(&self, layer: &str) -> bool {
-        self.caches.raster(layer, Level::Baked).is_some()
+        self.caches.has_bake(layer)
     }
 
     fn reads(&self, layer: &str) -> &[String] {
@@ -460,6 +472,7 @@ impl Core {
                 self.schedule.full(layer, self.next_reply);
             }
             Msg::WhenIdle(tx) => self.idle_waiters.push(tx),
+            Msg::WhenPreviewsIdle(tx) => self.previews_waiters.push(tx),
         }
     }
 
@@ -626,6 +639,7 @@ impl Core {
                 if self.schedule.deadline().is_some_and(|d| d <= now) {
                     self.tick(now);
                 }
+                self.answer_previews_idle();
                 if let Some(job) = self.next_job() {
                     self.run_job(job);
                     continue;
@@ -633,8 +647,19 @@ impl Core {
             }
             break;
         }
+        self.answer_previews_idle();
         if self.schedule.idle() {
             for tx in self.idle_waiters.drain(..) {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    /// Tells whoever waits for the preview levels that they are cooked, which can be while the
+    /// settle pass is still to run.
+    fn answer_previews_idle(&mut self) {
+        if self.schedule.previews_idle() {
+            for tx in self.previews_waiters.drain(..) {
                 let _ = tx.send(());
             }
         }
@@ -711,7 +736,7 @@ impl Core {
         let ops = cooker.catalogue();
         let mut stale = vec![];
         for layer in world.scene.layers.iter().filter(|l| !l.locked) {
-            let levels: Vec<Level> = [Level::Draft, Level::Working]
+            let levels: Vec<Level> = [Level::Draft, Level::Working, Level::Baked]
                 .into_iter()
                 .filter(|&level| {
                     self.caches
@@ -872,7 +897,7 @@ impl Core {
             },
             rect: None,
         });
-        self.caches.put(id, level, key, Arc::clone(&placed));
+        self.caches.put_cooked(id, level, key, Arc::clone(&placed));
         self.emit(
             epoch,
             Out::Layer {
@@ -904,7 +929,7 @@ impl Core {
             return;
         };
         let project = world.project.as_deref();
-        if !layer.locked || self.caches.raster(id, Level::Baked).is_some() {
+        if !layer.locked || self.caches.has_bake(id) {
             return;
         }
         let ops = cooker.catalogue();

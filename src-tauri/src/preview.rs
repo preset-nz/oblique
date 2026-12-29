@@ -15,7 +15,7 @@
 //!   before it, and it composites nothing.
 //!
 //! **Once per result.** The thread blocks for one message, takes every other that is waiting,
-//! applies them all and composites once at [`DISPLAY_LEVEL`]. A frame still being composited is
+//! applies them all and composites once, into a frame of [`DISPLAY_LEVEL`]'s size. A frame still being composited is
 //! never queued behind: what arrives meanwhile is one more composite, of the newest state. (Latest
 //! wins without a queue of frames.)
 //!
@@ -30,6 +30,12 @@
 //! is in it: transparent pixels stay transparent for the webview to draw through. The viewport
 //! blits it (`src/app/cookFeed.ts`).
 //!
+//! **The settle pass.** Each layer contributes the best fresh bitmap it holds ([`Renderer::composite_at`]):
+//! its BAKED cook (the full-size one the cook loop makes once editing has paused), else WORKING,
+//! else DRAFT, and a BAKED is area averaged down to the frame. A BAKED the cook loop says is stale
+//! ([`Msg::Stale`] lists it at `Baked`) is dropped, never drawn: unlike the preview levels, an old
+//! BAKED must not stand in for a WORKING that is newer.
+//!
 //! See `guidance/projects/oblique/features/29-render-cli/delete-webview-cook.md`.
 
 use std::collections::HashSet;
@@ -40,11 +46,12 @@ use std::thread;
 use oblique_cook::frame::encode_frame;
 use oblique_cook::live::Out;
 use oblique_cook::{Placed, RasterRect, Rgba8 as CookRgba8};
-use oblique_render::{Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
+use oblique_render::{buffer_size, Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
 use serde_json::json;
 
-/// The level the window composites at: it has always shown WORKING, with DRAFT standing in per
-/// layer while a WORKING cook is stale.
+/// The level whose size the window's frame has: half the document's. Each layer draws its best
+/// fresh cook onto it (BAKED, else WORKING, else DRAFT), so a layer the settle pass has cooked at
+/// full size is shown averaged down, not halved before it is cooked.
 pub const DISPLAY_LEVEL: Level = Level::Working;
 
 /// What the preview thread is told.
@@ -57,7 +64,7 @@ pub enum Msg {
         placed: Arc<Placed>,
     },
     /// Every layer that is stale anywhere, and at which levels (`Out::Stale`). A snapshot: a layer
-    /// or level not listed is fresh.
+    /// or level not listed is fresh. A BAKED listed here is dropped.
     Stale(Vec<(String, Vec<Level>)>),
     /// A layer's picture can't be read, or can again (`Out::SourceMissing`).
     SourceMissing { id: String, missing: bool },
@@ -160,6 +167,17 @@ impl PreviewState {
                 let ids: Vec<String> = self.layers.ids().map(str::to_string).collect();
                 let mut changed = false;
                 for id in &ids {
+                    // an old BAKED must never be drawn over a fresh WORKING: it goes, and the
+                    // settle pass makes the next
+                    if self.layers.has(id, Level::Baked)
+                        && listed
+                            .iter()
+                            .any(|(l, levels)| l == id && levels.contains(&Level::Baked))
+                    {
+                        self.layers.remove(id, Level::Baked);
+                        self.layer_writes += 1;
+                        changed = true;
+                    }
                     for level in [Level::Draft, Level::Working] {
                         if !self.layers.has(id, level) {
                             continue;
@@ -227,9 +245,17 @@ impl PreviewState {
             self.layer_writes += 1;
         }
         // an unlock leaves the bake behind in `Layers`: it is not the layer's picture any more, and
-        // a lock after more edits must not be answered with it
+        // a lock after more edits must not be answered with it. (A BAKED an unlocked layer holds
+        // is the settle pass's, and goes only when it is said to be stale.)
+        let was_locked: HashSet<&str> = self
+            .plan
+            .iter()
+            .flat_map(|p| p.nodes.iter())
+            .filter(|n| n.locked)
+            .map(|n| n.id.as_str())
+            .collect();
         for node in plan.nodes.iter().filter(|n| !n.locked) {
-            if self.layers.has(&node.id, Level::Baked) {
+            if was_locked.contains(node.id.as_str()) && self.layers.has(&node.id, Level::Baked) {
                 self.layers.remove(&node.id, Level::Baked);
                 self.layer_writes += 1;
             }
@@ -435,7 +461,8 @@ fn run(
         if !listening() {
             continue;
         }
-        match renderer.composite(plan, state.layers(), DISPLAY_LEVEL) {
+        let size = buffer_size(plan.document_size, DISPLAY_LEVEL);
+        match renderer.composite_at(plan, state.layers(), size) {
             Ok(image) => emit(encode_frame_message(plan, &image)),
             Err(e) => eprintln!("[preview] the composite failed: {e}"),
         }
@@ -645,6 +672,53 @@ mod tests {
             .bitmap_frame("a", Level::Baked)
             .unwrap_err()
             .contains("no BAKED cook"));
+    }
+
+    /// A state with `a` held at all three levels, fresh, and `b` at draft and working.
+    fn settled_at_baked() -> PreviewState {
+        let mut s = settled();
+        s.step(vec![layer("a", Level::Baked)], || None);
+        s
+    }
+
+    #[test]
+    fn a_fresh_baked_is_what_the_frame_draws_over_working() {
+        let s = settled_at_baked();
+        assert_eq!(s.layers().best_level("a"), Some(Level::Baked));
+        assert_eq!(s.layers().best_level("b"), Some(Level::Working));
+    }
+
+    #[test]
+    fn once_stale_lists_a_layer_at_baked_working_is_drawn_not_the_old_baked() {
+        let mut s = settled_at_baked();
+        assert!(s.step(vec![stale(&[("a", &[Level::Baked])])], || None));
+        assert!(!s.layers().has("a", Level::Baked));
+        assert_eq!(s.layers().best_level("a"), Some(Level::Working));
+        // the other levels and the other layer are as they were
+        assert!(s.layers().has("a", Level::Working));
+        assert_eq!(s.layers().best_level("b"), Some(Level::Working));
+    }
+
+    #[test]
+    fn a_baked_cooked_again_is_drawn_and_a_layer_not_listed_keeps_its_baked() {
+        let mut s = settled_at_baked();
+        s.step(vec![layer("b", Level::Baked)], || None);
+        s.step(vec![stale(&[("a", &[Level::Baked])])], || None);
+        assert_eq!(s.layers().best_level("b"), Some(Level::Baked));
+        s.step(vec![layer("a", Level::Baked)], || None);
+        assert_eq!(s.layers().best_level("a"), Some(Level::Baked));
+        // a snapshot that lists no baked changes nothing
+        let writes = s.layer_writes();
+        s.step(vec![stale(&[])], || None);
+        assert_eq!(s.layers().best_level("a"), Some(Level::Baked));
+        assert_eq!(s.layer_writes(), writes);
+    }
+
+    #[test]
+    fn a_plan_read_after_an_edit_does_not_drop_an_unlocked_layers_baked() {
+        let mut s = settled_at_baked();
+        s.step(vec![Msg::Scene], || Some(plan(&["a", "b"])));
+        assert_eq!(s.layers().best_level("a"), Some(Level::Baked));
     }
 
     #[test]
@@ -925,9 +999,8 @@ mod tests {
         while let Ok(more) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
             got = more;
         }
-        let want = direct
-            .composite(&plan(&["a"]), &layers, DISPLAY_LEVEL)
-            .unwrap();
+        let size = buffer_size(plan(&["a"]).document_size, DISPLAY_LEVEL);
+        let want = direct.composite_at(&plan(&["a"]), &layers, size).unwrap();
         assert_eq!(
             payload(&got),
             want.data,
@@ -946,7 +1019,7 @@ mod tests {
         *current.lock().unwrap() = moved.clone();
         preview.send(Msg::Scene);
         let got = wait();
-        let want = direct.composite(&moved, &layers, DISPLAY_LEVEL).unwrap();
+        let want = direct.composite_at(&moved, &layers, size).unwrap();
         assert_eq!(
             payload(&got),
             want.data,
