@@ -10,8 +10,9 @@
 //! input that can change a layer's bytes is folded in, and anything doubtful is simply included
 //! (an extra field can only cause a miss, never a wrong hit).
 //!
-//! What stays out: a layer's own transform (unless one of its masks is document-pinned),
-//! opacity, blend, visibility and output. A layer drag or an opacity drag never recooks.
+//! What stays out: a layer's own transform (unless one of its masks is document-pinned, or a step
+//! has a `spatial` param, which takes the layer's scale: [`layer_scale`]), opacity, blend,
+//! visibility and output. A layer drag or an opacity drag never recooks.
 //!
 //! The raster types the scene holds (`VectorPath`, the mask refs, a text layer) are `Deserialize`
 //! only, so they are folded in through their `Debug` form: it names every field, and floats print
@@ -24,7 +25,7 @@ use oblique_model::{Catalogue, Level, Op};
 use oblique_raster::{raster_rect_for, MaskSpace, RectNode};
 use serde_json::{json, Map, Value as Json};
 
-use crate::cook::{resolve_source_path, target_size};
+use crate::cook::{layer_scale, resolve_source_path, target_size};
 use crate::scene::{
     Driver, Generator, Kind, Layer, Mask, Modifier, Scene, ScriptSource, SpriteSource,
 };
@@ -415,7 +416,22 @@ impl Cx<'_> {
             key.insert("maskFrame".into(), frame);
         }
         key.insert("op".into(), self.op_facts(&m.op));
+        // a spatial param is sent over the layer's scale (`spatial_factor`), so a rescaled layer
+        // is a different request. Only at a scale other than 1, so no other key changes.
+        let scale = layer_scale(layer.transform.as_ref());
+        if scale != 1.0 && self.has_spatial(&m.op) {
+            key.insert("layerScale".into(), json!(scale));
+        }
         StepKey(Json::Object(key).to_string())
+    }
+
+    /// Whether the op has a `spatial` param. An op the catalogue lacks is sent unscaled.
+    fn has_spatial(&self, name: &str) -> bool {
+        self.ops.0.iter().find(|o| o.name == name).is_some_and(|o| {
+            o.params
+                .iter()
+                .any(|p| p.scale.as_deref() == Some("spatial"))
+        })
     }
 
     /// The op's registry facts: what changes how params are prepared or whether a plane or a
@@ -1071,6 +1087,33 @@ mod tests {
             key_of(&s, "p", Level::Draft, &no_generations, &ops())
         };
         assert_eq!(key(0.0), key(40.0));
+    }
+
+    #[test]
+    fn a_rescale_stales_a_spatial_step_and_nothing_else() {
+        let rescaled = |sx: f64, sy: f64, rotation: f64, x: f64| {
+            let mut flat = blur("l", 0.0);
+            flat.op = "levels".into();
+            let mut l = pixel("p", vec![blur("a", 1.0), flat]);
+            l.transform = Some(Transform2D {
+                x,
+                scale_x: sx,
+                scale_y: sy,
+                rotation,
+                ..T1
+            });
+            let s = scene(vec![l]);
+            key_of(&s, "p", Level::Draft, &no_generations, &ops()).steps
+        };
+        let base = rescaled(1.0, 1.0, 0.0, 0.0);
+        let big = rescaled(2.0, 2.0, 0.0, 0.0);
+        assert_ne!(big[0], base[0], "the blur's radius is sent over the scale");
+        assert_eq!(big[1], base[1], "levels has no spatial param");
+        // sqrt(|sx * sy|): the same scale however it is split, and a move or a turn leaves it
+        assert_eq!(rescaled(4.0, 1.0, 0.0, 0.0), big);
+        assert_eq!(rescaled(-2.0, 2.0, 0.5, 30.0)[0], big[0]);
+        // a scale that can't divide is the scale 1
+        assert_eq!(rescaled(0.0, 2.0, 0.0, 0.0), base);
     }
 
     #[test]
