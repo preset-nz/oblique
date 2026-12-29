@@ -23,6 +23,13 @@ use serde_json::{json, Value};
 
 struct Fake {
     runs: Rc<RefCell<Vec<Value>>>,
+    declares: Rc<RefCell<Value>>,
+}
+
+/// A run reply's `controls` for a script declaring this palette default, or none, and the sprite
+/// list or not.
+fn declaring(palette: Option<&[(f64, [f64; 3])]>, sprites: bool) -> Value {
+    json!({"units": "px", "ink": null, "line_width": null, "palette": palette, "sprites": sprites})
 }
 
 fn f32_bytes(v: &[f32]) -> Vec<u8> {
@@ -64,7 +71,7 @@ impl SidecarLink for Fake {
             xy.len() + size.len() + sprite.len(),
         );
         let reply = json!({"ok": true, "log": [], "warnings": 0, "imports": [],
-        "controls": {"units": "px"},
+        "controls": *self.declares.borrow(),
         "sets": [{"kind": "points", "name": "specks", "count": 3, "columns": [
             col("xy", "f32", json!([3, 2]), 0, xy.len()),
             col("size", "f32", json!([3]), a, size.len()),
@@ -79,6 +86,8 @@ struct Rig {
     cooker: Cooker,
     caches: Caches,
     runs: Rc<RefCell<Vec<Value>>>,
+    /// The `controls` the next run's reply carries: both declared, until a test says otherwise.
+    declares: Rc<RefCell<Value>>,
     dir: PathBuf,
     /// The sprite layer is cooked again (as the scheduler does after a repaint), not every time.
     repainted: bool,
@@ -86,6 +95,7 @@ struct Rig {
 
 fn rig(name: &str) -> Rig {
     let runs = Rc::new(RefCell::new(vec![]));
+    let declares = Rc::new(RefCell::new(declaring(Some(&DEFAULT_PALETTE), true)));
     let dir = common::scratch(&format!("script-sprites-{name}"));
     std::fs::write(dir.join("swirl.py"), "# a script\n").unwrap();
     // the layer sprite, and the file sprite
@@ -94,10 +104,12 @@ fn rig(name: &str) -> Rig {
     Rig {
         cooker: Cooker::over(Fake {
             runs: Rc::clone(&runs),
+            declares: Rc::clone(&declares),
         })
         .unwrap(),
         caches: Caches::default(),
         runs,
+        declares,
         dir,
         repainted: true,
     }
@@ -136,7 +148,7 @@ fn script(sprites: Vec<SpriteSource>) -> ScriptSource {
         units: Some("px".into()),
         colour: Some([0.0, 0.0, 0.0, 1.0]),
         line_width: Some(1.0),
-        palette: DEFAULT_PALETTE.to_vec(),
+        palette: Some(DEFAULT_PALETTE.to_vec()),
         sprites,
     }
 }
@@ -153,7 +165,7 @@ fn scene(mark_size: f64, palette: Vec<(f64, [f64; 3])>, file: &str) -> Scene {
             name: "extra".into(),
         },
     ]);
-    s.palette = palette;
+    s.palette = Some(palette);
     common::scene(vec![
         pixel("mark", "mark.png", [mark_size, mark_size], &[], None),
         pixel("art", "", [64.0, 32.0], &["mark"], Some(s)),
@@ -265,7 +277,7 @@ fn a_modifier_change_above_a_script_layer_reuses_its_drawn_page() {
         ..
     } = &mut s.layers[1].kind
     {
-        g.palette = DEFAULT_PALETTE.to_vec();
+        g.palette = Some(DEFAULT_PALETTE.to_vec());
     }
     r.cook(&s, Level::Working);
     assert_eq!(r.cooker.script_draws_reused(), 1);
@@ -397,16 +409,89 @@ fn the_scene_reads_the_sprite_set_the_palette_and_what_the_layer_reads() {
             }
         ]
     );
-    assert_eq!(s.palette, [(0.0, [1.0, 0.0, 0.0]), (1.0, [0.0, 0.0, 1.0])]);
+    assert_eq!(s.palette, Some(warm()));
     // the scheduler's one list: the sprite layer, so it is cooked first
     assert_eq!(art.reads, ["mark"]);
     assert!(scene.layer("mark").unwrap().reads.is_empty());
 }
 
 #[test]
+fn undeclared_sprites_draw_as_dots_and_warn_nothing() {
+    let mut r = rig("undeclared");
+    let gone = scene(8.0, warm(), "nothing.png");
+    r.cook(&gone, Level::Working);
+    r.repainted = false;
+    assert_eq!(r.caches.script_said("art").unwrap().1, 1);
+    // the declaration is taken out of the file: it runs again, and the set isn't read
+    std::fs::write(r.dir.join("swirl.py"), "# no sprites\n").unwrap();
+    *r.declares.borrow_mut() = declaring(Some(&DEFAULT_PALETTE), false);
+    let kept = r.cook(&gone, Level::Working);
+    assert_eq!(r.caches.script_said("art").unwrap().1, 0, "no warning");
+    assert!(drawn(&kept) > 50, "the specks are dots");
+    // the same picture as a layer with no sprites of its own
+    let mut bare = gone.clone();
+    if let Kind::Pixel {
+        generator: Some(Generator::Script(g)),
+        ..
+    } = &mut bare.layers[1].kind
+    {
+        g.sprites = vec![];
+    }
+    assert_eq!(r.cook(&bare, Level::Working), kept);
+    assert_eq!(r.cooker.script_runs(), 2);
+    assert_eq!(
+        r.cooker.sprites_decoded(),
+        1,
+        "the layer's, the first time only"
+    );
+    // declared again, the set is where it was
+    std::fs::write(r.dir.join("swirl.py"), "# sprites\n").unwrap();
+    *r.declares.borrow_mut() = declaring(Some(&DEFAULT_PALETTE), true);
+    assert_ne!(r.cook(&gone, Level::Working), kept);
+    assert_eq!(r.caches.script_said("art").unwrap().1, 1);
+}
+
+#[test]
+fn a_declared_palette_applies_until_one_is_stored() {
+    let mut r = rig("declared");
+    let unset = {
+        let mut s = scene(8.0, warm(), "extra.png");
+        if let Kind::Pixel {
+            generator: Some(Generator::Script(g)),
+            ..
+        } = &mut s.layers[1].kind
+        {
+            g.palette = None;
+        }
+        s
+    };
+    let black_to_white = scene(8.0, DEFAULT_PALETTE.to_vec(), "extra.png");
+    let stored_warm = scene(8.0, warm(), "extra.png");
+
+    *r.declares.borrow_mut() = declaring(Some(&warm()), true);
+    let declared = r.cook(&unset, Level::Working);
+    r.repainted = false;
+    assert_eq!(r.cook(&stored_warm, Level::Working), declared);
+    assert_ne!(
+        r.cook(&black_to_white, Level::Working),
+        declared,
+        "a stored palette wins over the declared default"
+    );
+    assert_eq!(r.cooker.script_runs(), 1);
+
+    // no `param.palette`: black to white, and the stored one is ignored
+    std::fs::write(r.dir.join("swirl.py"), "# no palette\n").unwrap();
+    *r.declares.borrow_mut() = declaring(None, true);
+    let ignored = r.cook(&stored_warm, Level::Working);
+    assert_eq!(r.cook(&black_to_white, Level::Working), ignored);
+    assert_eq!(r.cook(&unset, Level::Working), ignored);
+    assert_ne!(ignored, declared);
+}
+
+#[test]
 fn a_script_made_before_palettes_reads_black_to_white() {
-    let mut d = doc_with_sprites();
-    // an older document has no palette stored: writing an empty list is the same as none
+    let d = doc_with_sprites();
+    // an older document has no palette stored: the scene says none, and the cook picks
     let scene = read_scene(d.tree()).unwrap();
     let Kind::Pixel {
         generator: Some(Generator::Script(s)),
@@ -415,8 +500,20 @@ fn a_script_made_before_palettes_reads_black_to_white() {
     else {
         panic!()
     };
-    assert_eq!(s.palette, DEFAULT_PALETTE.to_vec());
-    let _ = &mut d;
+    assert_eq!(s.palette, None);
+    let mut r = rig("before-palettes");
+    let mut unset = self::scene(8.0, warm(), "extra.png");
+    if let Kind::Pixel {
+        generator: Some(Generator::Script(g)),
+        ..
+    } = &mut unset.layers[1].kind
+    {
+        g.palette = None;
+    }
+    let a = r.cook(&unset, Level::Working);
+    r.repainted = false;
+    let stored = self::scene(8.0, DEFAULT_PALETTE.to_vec(), "extra.png");
+    assert_eq!(r.cook(&stored, Level::Working), a);
 }
 
 #[test]
@@ -443,7 +540,7 @@ fn the_sprites_script_cooks_through_the_real_workers_and_renders_the_same_twice(
         },
     ]);
     s.file = "sprites.py".into();
-    s.palette = warm();
+    s.palette = Some(warm());
     let scene = Scene {
         document_size: [200.0, 100.0],
         ..common::scene(vec![

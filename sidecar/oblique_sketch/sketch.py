@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numbers
 import zlib
 
 import numpy as np
@@ -294,6 +295,71 @@ class _LineWidth(_Drawn):
         return f"{super().wire_label(units)} ({units})"
 
 
+def _stop_colour(c):
+    """A palette colour, a hex string or (r, g, b) 0 to 1, as (r, g, b); None for anything else."""
+    if isinstance(c, str):
+        h = c.lstrip("#")
+        if len(h) != 6 or any(d not in "0123456789abcdefABCDEF" for d in h):
+            return None
+        return _hex_to_rgb(h)
+    if not isinstance(c, (tuple, list)) or len(c) != 3:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, numbers.Real) for v in c):
+        return None
+    return tuple(max(0.0, min(1.0, float(v))) for v in c)
+
+
+def _is_stop(item):
+    """An `(at, colour)` pair: a number, then a string or a tuple."""
+    return (
+        isinstance(item, (tuple, list))
+        and len(item) == 2
+        and isinstance(item[0], numbers.Real)
+        and isinstance(item[1], (str, tuple, list))
+    )
+
+
+def _stops(default):
+    """A palette's default as ((at, rgb), ...): colours spread evenly from 0 to 1, or the pairs."""
+    too_few = "param.palette needs two or more colours."
+    if not isinstance(default, (tuple, list)) or len(default) < 2:
+        raise ScriptError(too_few)
+    if all(_is_stop(item) for item in default):
+        ats, colours = [float(at) for at, _ in default], [c for _, c in default]
+    else:
+        ats = [i / (len(default) - 1) for i in range(len(default))]
+        colours = list(default)
+    colours = [_stop_colour(c) for c in colours]
+    if None in colours:
+        raise ScriptError(too_few)
+    if not all(0 <= at <= 1 for at in ats) or ats != sorted(ats):
+        raise ScriptError("param.palette stops have to run in order from 0 to 1.")
+    return tuple(zip(ats, colours, strict=True))
+
+
+class _Palette(_Drawn):
+    """The colours a point's `value` picks from, for every mark in the layer."""
+
+    type = "palette"
+
+    def __init__(self, default=("#000000", "#ffffff"), **kw):
+        super().__init__(_stops(default), **kw)
+
+    def wire_default(self):
+        return [{"at": at, "colour": [*rgb, 1.0]} for at, rgb in self.default]
+
+
+class _Sprites(_Drawn):
+    """The layer's own sprite list: what a point's `sprite` 4 and up draws."""
+
+    type = "sprites"
+
+    def __init__(self, *, label=None, description=None, disabled_when=None):
+        super().__init__(
+            None, label=label, description=description, disabled_when=disabled_when
+        )
+
+
 def control(params, kind):
     """The one declared control of `kind` among `params`, else None."""
     return next((p for p in params if p.type == kind), None)
@@ -339,6 +405,8 @@ class param:
     units = _Units
     ink = _Ink
     line_width = _LineWidth
+    palette = _Palette
+    sprites = _Sprites
     point = staticmethod(_later("point"))
     layer = staticmethod(_later("layer"))
 

@@ -373,8 +373,15 @@ def test_the_sprites_fixture_describes_and_runs(h, tmp_path):
     f.write_text(SPRITES.read_text())
     d, _ = h.ask("script.describe", file=str(f), units="px", timeout_s=30, trusted=True)
     assert d["ok"] and d["class"] == "Specks" and "error" not in d
+    assert [(p["name"], p["type"]) for p in d["params"]] == [
+        ("units", "units"),
+        ("tones", "palette"),
+        ("marks", "sprites"),
+    ]
     r, payload = h.run(f)
     assert r["ok"], r
+    assert r["controls"]["palette"] == [[0.0, [0, 0, 0]], [1.0, [1, 1, 1]]]
+    assert r["controls"]["sprites"] is True
     (specks,) = r["sets"]
     names = [c["name"] for c in specks["columns"]]
     assert specks["count"] == 600
@@ -425,6 +432,10 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
     static, full = describe(h, f), describe(h, f, trusted=True)
     assert static["params"] and static == full
     assert any("disabledWhen" in p for p in static["params"])
+    f.write_text(SPRITES.read_text())
+    static, full = describe(h, f), describe(h, f, trusted=True)
+    assert [p["type"] for p in static["params"]] == ["units", "palette", "sprites"]
+    assert static == full
     spellings = [
         (
             "from oblique_sketch import Sketch as Base, param as p\n"
@@ -437,6 +448,8 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
             "    f = p.seed(9)\n"
             "    g = p.units('px', description='G')\n"
             "    h = p.line_width(1.5, disabled_when=a.equals(2))\n"
+            "    i = p.palette(('#0b1d51', (0.5, 0.25, 0.0)), label='I')\n"
+            "    j = p.sprites(description='J', disabled_when=a.equals(2))\n"
         ),
         (
             "import oblique_sketch as o\n"
@@ -449,6 +462,8 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
             "    f = o.param.seed(default=9)\n"
             "    g = o.param.units(default='px', description='G')\n"
             "    h = o.param.line_width(disabled_when=a.equals(2))\n"
+            "    i = o.param.palette(default=((0, '#000000'), (0.5, (1, 0, 0)), (1, '#ffffff')))\n"
+            "    j = o.param.sprites(label='J')\n"
         ),
         (
             "from oblique_sketch.sketch import *\n"
@@ -461,13 +476,15 @@ def test_the_static_read_gives_the_trusted_describe_for_literal_scripts(h, tmp_p
             "    f = param.seed()\n"
             "    g = param.units()\n"
             "    h = param.line_width()\n"
+            "    i = param.palette()\n"
+            "    j = param.sprites()\n"
         ),
     ]
     for i, src in enumerate(spellings):
         g = tmp_path / f"spelling{i}.py"
         g.write_text(src)
         static, full = describe(h, g), describe(h, g, trusted=True)
-        assert [p["name"] for p in full["params"]] == list("abcdefgh"), i
+        assert [p["name"] for p in full["params"]] == list("abcdefghij"), i
         assert static == full and static["description"] == "Doc.", i
 
 
@@ -548,15 +565,16 @@ def test_the_run_reply_says_what_was_declared(h, tmp_path):
     f = reading(
         tmp_path,
         "    pen = param.ink('#ff0000')\n    w = param.line_width(1.5)\n"
-        "    u = param.units('px')\n",
+        "    u = param.units('px')\n    t = param.palette(('#ff0000', '#0000ff'))\n"
+        "    m = param.sprites()\n",
     )
     r, _ = h.run(f, units=None)
     assert r["controls"] == {
         "units": "px",
         "ink": [1.0, 0.0, 0.0],
         "line_width": 1.5,
-        "palette": None,
-        "sprites": False,
+        "palette": [[0.0, [1.0, 0.0, 0.0]], [1.0, [0.0, 0.0, 1.0]]],
+        "sprites": True,
     }
 
 

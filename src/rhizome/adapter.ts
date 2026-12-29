@@ -35,7 +35,6 @@ import type {
   Transform2D,
   VectorMaskRef,
 } from '@/scene/types';
-import { DEFAULT_PALETTE } from '@/scene/types';
 import type { Row, Update, View } from './transport';
 
 /** Where an op's params live on a modifier (`param_key` in oblique-model/src/lib.rs). */
@@ -184,10 +183,10 @@ export function maskBindingValues(ref: MaskRef): Record<string, unknown> {
   };
 }
 
-/** A script's stored palette; fewer than two stops reads as black to white, as Rust reads it. */
-function palette(g: Row): PaletteStop[] {
-  const stops = (val(g, 'palette') ?? []) as PaletteStop[];
-  return stops.length >= 2 ? stops : DEFAULT_PALETTE.map((s) => ({ ...s }));
+/** A script's stored palette: absent when unset or under two stops, as Rust reads it. */
+function storedPalette(g: Row): Pick<ScriptGenerator, 'palette'> {
+  const stops = isSet(g, 'palette') ? (val(g, 'palette') as PaletteStop[]) : [];
+  return stops.length >= 2 ? { palette: stops } : {};
 }
 
 /** A script's sprites in their order. An entry naming neither a layer nor a file is skipped. */
@@ -230,7 +229,7 @@ function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefin
       file: g.refs?.file?.file ?? '',
       params: (val(g, 'params') ?? []) as ScriptGenerator['params'],
       ...storedControls(g),
-      palette: palette(g),
+      ...storedPalette(g),
       sprites: spritesFrom(rows, g),
     };
   }
@@ -426,10 +425,9 @@ function generatorRow(g: PixelGenerator, layer: Row): Row {
       refs: { file: { file: g.file } },
     };
     valued(script, 'params', g.params);
-    for (const key of ['seed', 'units', 'colour', 'lineWidth'] as const) {
+    for (const key of ['seed', 'units', 'colour', 'lineWidth', 'palette'] as const) {
       if (g[key] !== undefined) valued(script, key, g[key]);
     }
-    valued(script, 'palette', g.palette);
     return script;
   }
   const row: Row = {

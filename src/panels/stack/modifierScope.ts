@@ -407,17 +407,41 @@ function storedParam(spec: OpParamSpec, value: unknown): ScriptParam {
   }
 }
 
+/** The palette of a script layer, a gradient and its stops (`ScriptSprites.tsx`). */
+export type ScriptPaletteFieldDef = {
+  kind: 'script-palette';
+  id: string;
+  label: string;
+  path: string;
+  description?: string;
+};
+
+/** The sprite list of a script layer (`ScriptSprites.tsx`). It reads the node and the log from the
+ * stores, so it carries the layer. */
+export type ScriptSpritesFieldDef = {
+  kind: 'script-sprites';
+  id: string;
+  label: string;
+  path: string;
+  description?: string;
+  layerId: string;
+};
+
+const CONTROL_TYPES: readonly ScriptParamSpec['type'][] = [
+  'seed',
+  'units',
+  'ink',
+  'line_width',
+  'palette',
+  'sprites',
+];
+
 function isControl(spec: ScriptParamSpec): spec is ScriptControlSpec {
-  return (
-    spec.type === 'seed' ||
-    spec.type === 'units' ||
-    spec.type === 'ink' ||
-    spec.type === 'line_width'
-  );
+  return CONTROL_TYPES.includes(spec.type);
 }
 
 /** The field of one declared control; its label, description and greying come from the script. */
-function controlToField(spec: ScriptControlSpec): FieldDef {
+function controlToField(spec: ScriptControlSpec, layerId: string): FieldDef {
   const base = {
     id: spec.name,
     path: spec.name,
@@ -449,6 +473,10 @@ function controlToField(spec: ScriptControlSpec): FieldDef {
       return { ...base, kind: 'color' } satisfies ModifierColorFieldDef;
     case 'line_width':
       return { ...base, kind: 'number', min: 0, step: 0.1 } satisfies ModifierNumberFieldDef;
+    case 'palette':
+      return { ...base, kind: 'script-palette' } satisfies ScriptPaletteFieldDef;
+    case 'sprites':
+      return { ...base, kind: 'script-sprites', layerId } satisfies ScriptSpritesFieldDef;
   }
 }
 
@@ -463,18 +491,24 @@ function controlValue(spec: ScriptControlSpec, g: ScriptGenerator | undefined): 
       return g?.colour ? colourToHex(g.colour) : spec.default;
     case 'line_width':
       return g?.lineWidth ?? spec.default;
+    case 'palette':
+      return g?.palette ?? spec.default;
+    case 'sprites':
+      return g?.sprites ?? [];
   }
 }
 
 /**
  * The scope for one script layer (sketchbook story 1): what the file declares, in the order it
  * declares it, and nothing else (the schema is the file's, from `script.describe`). A param is
- * built by the same `paramToField` as an op's; a control (seed, units, ink, line width) reads and
- * writes the script node's own value, showing the declared default while nothing is stored. A
- * write of a param stores the whole `params` list, so a drag is one undo step.
+ * built by the same `paramToField` as an op's; a control (seed, units, ink, line width, palette)
+ * reads and writes the script node's own value, showing the declared default while nothing is
+ * stored. The sprite list changes by its own commands, so nothing is written for it here. A write
+ * of a param stores the whole `params` list, so a drag is one undo step.
  */
 export function buildScriptScope(
   specs: readonly ScriptParamSpec[],
+  layerId = '',
 ): Scope<ModifierSelection, Record<string, unknown>> {
   const params = specs.filter((spec): spec is OpParamSpec => !isControl(spec));
   const schema: PropertySchema = {
@@ -483,7 +517,7 @@ export function buildScriptScope(
       {
         id: 'params',
         rows: specs.map((spec) =>
-          isControl(spec) ? controlToField(spec) : paramToField(spec, params),
+          isControl(spec) ? controlToField(spec, layerId) : paramToField(spec, params),
         ),
       },
     ],
@@ -524,6 +558,10 @@ export function buildScriptScope(
             return set(selection.nodeId, 'colour', hexToColour(String(value), g.colour?.[3]));
           case 'line_width':
             return set(selection.nodeId, 'lineWidth', Number(value));
+          case 'palette':
+            return set(selection.nodeId, 'palette', value as ScriptGenerator['palette']);
+          case 'sprites':
+            return;
         }
       }
       const next = storedParam(spec, value);
@@ -538,5 +576,5 @@ export function buildScriptScope(
 
 /** Registers a script layer's scope from what `script.describe` reported, so the panel finds it. */
 export function registerScriptScope(layerId: string, specs: readonly ScriptParamSpec[]): void {
-  registerScope(scriptScopeKey(layerId), buildScriptScope(specs));
+  registerScope(scriptScopeKey(layerId), buildScriptScope(specs, layerId));
 }

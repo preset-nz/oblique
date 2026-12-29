@@ -3118,10 +3118,10 @@ describe("a script layer's sprites and palette (sketchbook story 2)", () => {
   it('writes the whole palette in one values.set, and Undo brings it back', async () => {
     const id = await withScript();
     await settle();
-    expect(scriptOf(id).palette).toEqual([
-      { at: 0, colour: [0, 0, 0, 1] },
-      { at: 1, colour: [1, 1, 1, 1] },
-    ]);
+    // nothing stored on either side, so the store and the one rebuilt from rhizome agree
+    expect(scriptOf(id)).not.toHaveProperty('palette');
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+    expect(scriptOf(id)).not.toHaveProperty('palette');
     host.runs.length = 0;
     const warm = [
       { at: 0, colour: [1, 0, 0, 1] as [number, number, number, number] },
@@ -3133,7 +3133,9 @@ describe("a script layer's sprites and palette (sketchbook story 2)", () => {
     expect(host.runs).toHaveLength(1);
     expect(host.runs[0]).toMatchObject({ id: 'values.set' });
     expect(scriptOf(id).palette).toEqual(warm);
+    await expect(rhizome.reconcile()).resolves.toBe('same');
     await undo();
-    expect(scriptOf(id).palette).toHaveLength(2);
+    expect(scriptOf(id)).not.toHaveProperty('palette');
+    await expect(rhizome.reconcile()).resolves.toBe('same');
   });
 });

@@ -49,7 +49,7 @@ pub struct ScriptSource {
     pub file: String,
     /// The stored `params` list, as JSON.
     pub params: Json,
-    // The four stored control values, `None` when unset. One is used only when the script
+    // The stored control values, `None` when unset. One is used only when the script
     // declares its control (the run says); unset, the declared default applies.
     pub seed: Option<i64>,
     pub units: Option<String>,
@@ -58,10 +58,10 @@ pub struct ScriptSource {
     /// In the script's units.
     pub line_width: Option<f64>,
     /// What a point's `value` is read through: stops by position (0 to 1) with straight RGB.
-    /// Never fewer than two: a missing or short stored palette reads as black to white.
-    pub palette: Vec<(f64, [f64; 3])>,
+    /// `None` when unset, or stored with fewer than two stops.
+    pub palette: Option<Vec<(f64, [f64; 3])>>,
     /// The layer's own sprites, in set order: a point's `sprite` 4 is the first
-    /// (`oblique_model::BUILTIN_SPRITES` come before).
+    /// (`oblique_model::BUILTIN_SPRITES` come before). Drawn when the script declares them.
     pub sprites: Vec<SpriteSource>,
 }
 
@@ -81,7 +81,7 @@ impl SpriteSource {
     }
 }
 
-/// Black at 0 to white at 1: what a script has until the palette is edited.
+/// Black at 0 to white at 1: what `value` is read through when the script declares no palette.
 pub const DEFAULT_PALETTE: [(f64, [f64; 3]); 2] = [(0.0, [0.0; 3]), (1.0, [1.0; 3])];
 
 impl Generator {
@@ -433,9 +433,8 @@ fn sprites_of(g: &Node<'_>) -> Vec<SpriteSource> {
     out
 }
 
-/// The stored palette: stops by position. Fewer than two stops (an older document, or a
-/// hand-edit) reads as the default.
-fn palette_of(g: &Node<'_>) -> Vec<(f64, [f64; 3])> {
+/// The stored palette: stops by position. Unset, or fewer than two stops (a hand-edit), is none.
+fn palette_of(g: &Node<'_>) -> Option<Vec<(f64, [f64; 3])>> {
     let stops: Vec<(f64, [f64; 3])> = shaped(g, "palette")
         .and_then(|j| j.as_array().cloned())
         .unwrap_or_default()
@@ -447,11 +446,7 @@ fn palette_of(g: &Node<'_>) -> Vec<(f64, [f64; 3])> {
             Some((at, [ch(0), ch(1), ch(2)]))
         })
         .collect();
-    if stops.len() < 2 {
-        DEFAULT_PALETTE.to_vec()
-    } else {
-        stops
-    }
+    (stops.len() >= 2).then_some(stops)
 }
 
 fn generator_of(g: &Node<'_>) -> Generator {
