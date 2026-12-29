@@ -13,8 +13,8 @@ import { encodeFrame, type Frame, tryDecodeFrame } from '@/sidecar/frame';
  * watches the document and cooks stale layers over the one sidecar; this is the end that files
  * the results where the webview reads them:
  *
- * - `frame`: the document composited in Rust at WORKING, drawn into the viewport's buffer
- *   (`canvas/frameBuffer.ts`). A frame a newer one has overtaken is not drawn;
+ * - `frame`: the document composited in Rust at the size the view shows (`reportViewScale`), drawn
+ *   into the viewport's buffer (`canvas/frameBuffer.ts`). A frame a newer one has overtaken is not drawn;
  * - `thumb`: a layer's DRAFT bitmap for the layer list, into `cache.setThumb`;
  * - `histograms`: the bins under each modifier that asked for them;
  * - `lastCook`: the status bar's readout;
@@ -161,6 +161,59 @@ export function receive(message: unknown): Promise<void> {
     }
   });
   return queue;
+}
+
+/** How long a zoom must rest before Rust is told (ms): a wheel gesture is one message, not one per tick. */
+export const VIEW_SCALE_DELAY_MS = 150;
+
+/**
+ * Tells `send` the view's scale (`zoom * devicePixelRatio`), debounced: the first scale goes at
+ * once (the first frame is made at the right size), the rest when `delayMs` has passed with no
+ * newer one. A scale that comes to what Rust already has is not sent: Rust's frame is the
+ * document times `min(scale, 1)`, so every scale above 1 is the same. Pan never reaches it.
+ */
+export function createViewScaleSender(
+  send: (scale: number) => void,
+  delayMs: number = VIEW_SCALE_DELAY_MS,
+): { set(scale: number): void; cancel(): void } {
+  let sent: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = (scale: number) => {
+    timer = null;
+    const effective = Math.min(scale, 1);
+    if (effective === sent) return;
+    sent = effective;
+    send(scale);
+  };
+  return {
+    set(scale) {
+      if (!Number.isFinite(scale) || scale <= 0) return;
+      if (timer !== null) clearTimeout(timer);
+      if (sent === null) {
+        flush(scale);
+        return;
+      }
+      timer = setTimeout(() => flush(scale), delayMs);
+    },
+    cancel() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
+
+const viewScale = createViewScaleSender((scale) => {
+  invoke('set_view_scale', { scale }).catch((err) =>
+    console.error('[cookFeed] could not set the view scale', err),
+  );
+});
+
+/**
+ * The viewport's zoom times the device pixel ratio, on a zoom change or a DPR change (never on
+ * pan). Rust makes its frame that size, capped at the document's, and composites again: no cook.
+ */
+export function reportViewScale(scale: number): void {
+  viewScale.set(scale);
 }
 
 /** Registers the webview's channel with Rust's cook loop; a second call (a reload) replaces the first. */

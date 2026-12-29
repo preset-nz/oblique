@@ -1,8 +1,8 @@
 //! The preview thread (Epic 29, story 6, step 1): cooked layers are composited in Rust, on the GPU,
 //! and the webview is sent one finished `frame`.
 //!
-//! The thread owns one [`Renderer`] (built on it, never moved onto it), one [`Layers`] and the
-//! latest [`Plan`]. It is told four things, in order, on one channel:
+//! The thread owns one [`Renderer`] (built on it, never moved onto it), one [`Layers`], the
+//! latest [`Plan`] and the view's scale. It is told five things, in order, on one channel:
 //!
 //! - **`Layer`, `Stale`, `SourceMissing`, `Background`**: the cook loop's [`Out`]s
 //!   ([`Preview::feed`]). An image background is decoded by the loop (the one-shot cook's decode,
@@ -10,12 +10,15 @@
 //! - **`Scene`**: the document committed (the host's `on_change` hook, which runs under the
 //!   document's lock and so only sends). The plan is read again, on this thread, outside any cook;
 //! - **`Reset`**: a document was opened or made; everything held belongs to the old one.
+//! - **`View`**: the webview's zoom changed ([`set_view_scale`](crate::cook::set_view_scale)): the
+//!   frame's size follows it, so there is a recomposite and no cook.
 //! - **`Bitmap`**: a caller wants a layer's cooked bytes ([`Preview::bitmap`], the command
 //!   `cook_layer_bitmap`). It rides the same channel, so it is answered after every result sent
 //!   before it, and it composites nothing.
 //!
 //! **Once per result.** The thread blocks for one message, takes every other that is waiting,
-//! applies them all and composites once, into a frame of [`DISPLAY_LEVEL`]'s size. A frame still being composited is
+//! applies them all and composites once, into a frame of [`frame_size`]: the document times the
+//! view's scale, capped at the document's own size. A frame still being composited is
 //! never queued behind: what arrives meanwhile is one more composite, of the newest state. (Latest
 //! wins without a queue of frames.)
 //!
@@ -26,7 +29,9 @@
 //!
 //! **The frame** is `[u32 LE header_len][JSON header][payload]` (`oblique_cook::frame`): the header
 //! is `{kind: "frame", width, height, docWidth, docHeight, payload_bytes}` and the payload is
-//! `width * height * 4` bytes of straight-alpha RGBA8 from [`Renderer::composite`]. No checkerboard
+//! `width * height * 4` bytes of straight-alpha RGBA8 from [`Renderer::composite_at`]. The webview
+//! maps frame pixels to the document by `width / docWidth`, so the frame's size is Rust's to choose.
+//! No checkerboard
 //! is in it: transparent pixels stay transparent for the webview to draw through. The viewport
 //! blits it (`src/app/cookFeed.ts`).
 //!
@@ -46,13 +51,22 @@ use std::thread;
 use oblique_cook::frame::encode_frame;
 use oblique_cook::live::Out;
 use oblique_cook::{Placed, RasterRect, Rgba8 as CookRgba8};
-use oblique_render::{buffer_size, Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
+use oblique_render::{Bitmap, Layers, Level, Plan, Rect, Renderer, Rgba8};
 use serde_json::json;
 
-/// The level whose size the window's frame has: half the document's. Each layer draws its best
-/// fresh cook onto it (BAKED, else WORKING, else DRAFT), so a layer the settle pass has cooked at
-/// full size is shown averaged down, not halved before it is cooked.
-pub const DISPLAY_LEVEL: Level = Level::Working;
+/// The view scale a frame has until the webview says its own (`zoom * devicePixelRatio`): the old
+/// half-size frame, so the first frame of a window isn't a full-size one.
+pub const DEFAULT_VIEW_SCALE: f64 = 0.5;
+
+/// The frame's size for a document of `document` pixels at view scale `scale` (screen pixels per
+/// document pixel): the document times `min(scale, 1)`, each side rounded half up and at least one
+/// pixel. Above 100 % the frame is the document's own size and the webview enlarges it, so a
+/// frame is never bigger than the export.
+pub fn frame_size(document: [f64; 2], scale: f64) -> (u32, u32) {
+    let k = scale.min(1.0);
+    let side = |d: f64| (d * k + 0.5).floor().max(1.0) as u32;
+    (side(document[0]), side(document[1]))
+}
 
 /// What the preview thread is told.
 #[derive(Clone, Debug)]
@@ -73,6 +87,9 @@ pub enum Msg {
     Background(Option<Arc<CookRgba8>>),
     /// The document committed: read the plan again and composite.
     Scene,
+    /// The webview's zoom changed: `scale` is its zoom times the device pixel ratio. The frame is
+    /// made again at the size it asks for; nothing is cooked.
+    View { scale: f64 },
     /// A document was opened or made: drop everything.
     Reset,
     /// A caller wants the bytes held for a layer at a level (a `layer` frame, or the words of why
@@ -110,7 +127,6 @@ impl Msg {
 }
 
 /// What the compositor is given, and whether it is due. No GPU: the thread does the compositing.
-#[derive(Default)]
 pub struct PreviewState {
     plan: Option<Plan>,
     layers: Layers,
@@ -118,15 +134,37 @@ pub struct PreviewState {
     wants_composite: bool,
     /// The plan must be read again before the next composite (a commit, or a new document).
     needs_plan: bool,
+    /// The view's scale as the frame uses it, `min(zoom * dpr, 1)` ([`frame_size`]).
+    view_scale: f64,
     /// How many times a message wrote to `layers` (a put, a flag, a removal): what a test counts to
     /// see that a commit with nothing new cooked left the layers alone.
     #[cfg_attr(not(test), allow(dead_code))]
     layer_writes: u64,
 }
 
+impl Default for PreviewState {
+    fn default() -> PreviewState {
+        PreviewState {
+            plan: None,
+            layers: Layers::default(),
+            wants_composite: false,
+            needs_plan: false,
+            view_scale: DEFAULT_VIEW_SCALE,
+            layer_writes: 0,
+        }
+    }
+}
+
 impl PreviewState {
     pub fn new() -> PreviewState {
         PreviewState::default()
+    }
+
+    /// The size of the frame the next composite makes, or `None` before there is a plan.
+    pub fn frame_size(&self) -> Option<(u32, u32)> {
+        self.plan
+            .as_ref()
+            .map(|p| frame_size(p.document_size, self.view_scale))
     }
 
     pub fn plan(&self) -> Option<&Plan> {
@@ -213,6 +251,17 @@ impl PreviewState {
             Msg::Scene => {
                 self.needs_plan = true;
                 self.wants_composite = true;
+            }
+            Msg::View { scale } => {
+                // a scale that isn't a size (not a number, zero) is the webview's mistake: ignored.
+                // Above 100 % the frame is the document's, so a zoom further in changes nothing.
+                if scale.is_finite() && scale > 0.0 {
+                    let scale = scale.min(1.0);
+                    if scale != self.view_scale {
+                        self.view_scale = scale;
+                        self.wants_composite = true;
+                    }
+                }
             }
             // answered by `step`, after the plan is read; nothing to apply
             Msg::Bitmap { .. } => {}
@@ -455,13 +504,14 @@ fn run(
         if !state.step(batch, read_plan) {
             continue;
         }
-        let (Some(renderer), Some(plan)) = (renderer.as_mut(), state.plan()) else {
+        let (Some(renderer), Some(plan), Some(size)) =
+            (renderer.as_mut(), state.plan(), state.frame_size())
+        else {
             continue;
         };
         if !listening() {
             continue;
         }
-        let size = buffer_size(plan.document_size, DISPLAY_LEVEL);
         match renderer.composite_at(plan, state.layers(), size) {
             Ok(image) => emit(encode_frame_message(plan, &image)),
             Err(e) => eprintln!("[preview] the composite failed: {e}"),
@@ -999,7 +1049,7 @@ mod tests {
         while let Ok(more) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
             got = more;
         }
-        let size = buffer_size(plan(&["a"]).document_size, DISPLAY_LEVEL);
+        let size = frame_size(plan(&["a"]).document_size, DEFAULT_VIEW_SCALE);
         let want = direct.composite_at(&plan(&["a"]), &layers, size).unwrap();
         assert_eq!(
             payload(&got),
@@ -1118,12 +1168,12 @@ mod tests {
         });
         // the one-shot's way: the cooked result as the compositor takes it
         let cooked = Cooked {
-            level: DISPLAY_LEVEL,
+            level: Level::Working,
             layers: vec![],
             background: Some((*decoded).clone()),
         };
         let want = direct
-            .composite(&plan, &Layers::from_cooked(&cooked), DISPLAY_LEVEL)
+            .composite(&plan, &Layers::from_cooked(&cooked), Level::Working)
             .unwrap();
         assert!(
             want.data.iter().any(|&b| b != 0),
@@ -1154,5 +1204,229 @@ mod tests {
             want.data.as_slice(),
             "the frame is the one-shot composite, image background and all"
         );
+    }
+
+    // ---- the frame follows the view (Epic 32 story 5) ----
+
+    #[test]
+    fn a_frame_is_the_document_times_the_view_scale_capped_at_one_rounded_half_up_and_never_empty()
+    {
+        assert_eq!(frame_size([16.0, 8.0], 0.25), (4, 2));
+        assert_eq!(frame_size([16.0, 8.0], 1.0), (16, 8));
+        assert_eq!(
+            frame_size([16.0, 8.0], 3.0),
+            (16, 8),
+            "above 100 % the frame is the document's"
+        );
+        assert_eq!(frame_size([10.0, 10.0], 0.25), (3, 3), "2.5 rounds up");
+        assert_eq!(frame_size([4.0, 4.0], 0.001), (1, 1), "at least a pixel");
+        assert_eq!(frame_size([3496.0, 1092.0], 0.5), (1748, 546));
+    }
+
+    #[test]
+    fn a_view_message_makes_the_frame_the_size_it_asks_for_and_composites_again_with_no_cook() {
+        let mut s = settled();
+        assert_eq!(
+            s.frame_size(),
+            Some((8, 4)),
+            "until told: the half-size frame"
+        );
+        let writes = s.layer_writes();
+
+        // a quarter of the document
+        assert!(
+            s.step(vec![Msg::View { scale: 0.25 }], || panic!(
+                "a zoom reads no plan"
+            )),
+            "a new size is a composite"
+        );
+        assert_eq!(s.frame_size(), Some((4, 2)));
+        // the same scale again is nothing to show
+        assert!(!s.step(vec![Msg::View { scale: 0.25 }], || None));
+
+        // the document's own size, and further in is the same frame: no composite for it
+        assert!(s.step(vec![Msg::View { scale: 1.0 }], || None));
+        assert_eq!(s.frame_size(), Some((16, 8)));
+        assert!(!s.step(vec![Msg::View { scale: 3.0 }], || None));
+        assert!(!s.step(vec![Msg::View { scale: 8.0 }], || None));
+        assert_eq!(s.frame_size(), Some((16, 8)));
+
+        // not a scale: ignored
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(!s.step(vec![Msg::View { scale: bad }], || None));
+        }
+        assert_eq!(s.frame_size(), Some((16, 8)));
+        assert_eq!(s.layer_writes(), writes, "no cook and no layer was touched");
+    }
+
+    #[test]
+    fn a_view_before_the_plan_is_kept_for_the_first_frame() {
+        let mut s = PreviewState::new();
+        assert_eq!(s.frame_size(), None);
+        s.step(vec![Msg::View { scale: 0.25 }], || None);
+        s.step(vec![Msg::Scene], || Some(plan(&["a"])));
+        assert_eq!(s.frame_size(), Some((4, 2)));
+    }
+
+    /// The contract (display-fidelity.md, step 4): a document of a hatched picture, a blurred one
+    /// and text, every layer fresh at BAKED, is in the window at view scale 1 what the export
+    /// writes. The hatched layer is drawn smaller than its picture, so the area-averaged path is
+    /// in both. Real sidecar (uv), GPU and a font; each skips with its reason unless
+    /// `OBLIQUE_REQUIRE_GPU` or `OBLIQUE_REQUIRE_FONTS` is 1.
+    #[test]
+    fn a_settled_frame_at_view_scale_one_is_the_export() {
+        use oblique_cook::sidecar::Launch;
+        use oblique_cook::Cooker;
+        use oblique_model::Oblique;
+        use oblique_render::{encode_png, export_document, plan_from, ExportOutput};
+        use rhizome_core::IdSource;
+        use rhizome_pom::{Document, MemoryStore};
+        use serde_json::{json, Value};
+
+        let Some(mut renderer) = gpu() else { return };
+        let Some(face) = oblique_text::catalogue().first().cloned() else {
+            assert!(
+                std::env::var("OBLIQUE_REQUIRE_FONTS").map_or(true, |v| v != "1"),
+                "OBLIQUE_REQUIRE_FONTS=1 but this machine has no fonts"
+            );
+            eprintln!("SKIPPED: this machine has no fonts for the text layer");
+            return;
+        };
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/preview-contract");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // a smooth picture, so a hatch has tone to draw and a blur has something to soften
+        let (w, h) = (96u32, 64u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                data.extend([
+                    (x * 255 / w) as u8,
+                    (y * 255 / h) as u8,
+                    ((x * 7 + y * 13) % 256) as u8,
+                    255,
+                ]);
+            }
+        }
+        std::fs::write(
+            dir.join("pic.png"),
+            encode_png(&Rgba8 {
+                width: w,
+                height: h,
+                data,
+            }),
+        )
+        .unwrap();
+
+        let mut cooker =
+            Cooker::start(&Launch::locate().expect("a debug build finds the sidecar")).unwrap();
+        let mut doc = Document::<Oblique>::new_in(
+            cooker.catalogue(),
+            MemoryStore::default(),
+            IdSource::sequential(),
+        )
+        .unwrap();
+        doc.run("document.set_size", &json!({"size": [120.0, 80.0]}))
+            .unwrap();
+        let pixel = |id: &str, modifiers: Value, transform: Value| {
+            json!({
+                "id": id, "type": "pixel", "label": id, "state": "active", "output": "image",
+                "visible": true, "blendMode": "normal", "opacity": 1.0, "modifiers": modifiers,
+                "sourcePath": "pic.png", "sourceSize": [w as f64, h as f64],
+                "transform2d": transform,
+            })
+        };
+        let at = |x: f64, y: f64, scale: f64| json!({"x": x, "y": y, "scaleX": scale, "scaleY": scale, "rotation": 0.0});
+        let layers = [
+            pixel(
+                "blurred",
+                json!([{"id": "m1", "type": "gaussian_blur", "enabled": true,
+                        "params": {"radius": 3.0}}]),
+                at(0.0, 0.0, 1.0),
+            ),
+            // drawn at 0.6 of its picture: the page's pixels are coarser than the hatch's
+            pixel(
+                "hatched",
+                json!([{"id": "m2", "type": "hatch", "enabled": true,
+                        "params": {"spacing": 3.0}}]),
+                at(20.0, 10.0, 0.6),
+            ),
+            json!({
+                "id": "words", "type": "text", "label": "Words", "state": "active",
+                "output": "image", "visible": true, "blendMode": "normal", "opacity": 1.0,
+                "modifiers": [], "content": "Hatch", "fontSize": 24.0, "tracking": 0.0,
+                "kerning": 100.0, "lineHeight": 1.2, "align": "left", "fill": "#ffffff",
+                "stroke": null, "position": {"x": 6.0, "y": 60.0},
+                "font": {"family": face.family, "style": face.style,
+                         "postscriptName": face.postscript_name, "weight": face.weight as f64,
+                         "italic": face.italic, "category": face.category},
+            }),
+        ];
+        for node in &layers {
+            doc.run("layer.add", &json!({ "node": node })).unwrap();
+        }
+        let path = dir.join("contract.oblique");
+
+        // the window: every layer cooked at BAKED and held, the view at 100 %
+        let cooked = cooker
+            .cook(doc.tree(), Some(&path), Level::Baked)
+            .expect("the document cooks");
+        assert_eq!(cooked.layers.len(), 3);
+        let mut msgs: Vec<Msg> = cooked
+            .layers
+            .iter()
+            .map(|l| Msg::Layer {
+                id: l.id.clone(),
+                level: Level::Baked,
+                placed: Arc::new(Placed {
+                    bitmap: l.bitmap.clone(),
+                    rect: l.rect,
+                }),
+            })
+            .collect();
+        msgs.push(Msg::View { scale: 1.0 });
+        msgs.push(Msg::Scene);
+        let mut state = PreviewState::new();
+        assert!(state.step(msgs, || plan_from(doc.tree()).ok()));
+        let size = state.frame_size().unwrap();
+        let frame = renderer
+            .composite_at(state.plan().unwrap(), state.layers(), size)
+            .unwrap();
+        assert_eq!(size, (120, 80), "view scale 1 is the document's size");
+        assert!(
+            frame.data.windows(4).any(|p| p != &frame.data[..4]),
+            "the frame has something in it"
+        );
+
+        // the export, the way File > Export PNG writes it
+        let dest = dir.join("export.png");
+        export_document(
+            &mut cooker,
+            &mut renderer,
+            doc.tree(),
+            Some(&path),
+            &ExportOutput::Png,
+            &dest,
+            &mut |_| {},
+        )
+        .unwrap();
+        let exported = std::fs::read(&dest).unwrap();
+        assert_eq!(
+            encode_png(&frame),
+            exported,
+            "the settled frame at 100 % is not the exported file"
+        );
+
+        // the same state at a quarter: a quarter-size frame (the picture itself is the next story's)
+        assert!(state.step(vec![Msg::View { scale: 0.25 }], || None));
+        let size = state.frame_size().unwrap();
+        assert_eq!(size, (30, 20));
+        let small = renderer
+            .composite_at(state.plan().unwrap(), state.layers(), size)
+            .unwrap();
+        assert_eq!((small.width, small.height), (30, 20));
+        assert_eq!(small.data.len(), 30 * 20 * 4);
     }
 }

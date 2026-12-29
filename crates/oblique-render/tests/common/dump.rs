@@ -229,6 +229,13 @@ pub struct Diff {
 }
 
 pub fn diff(a: &Rgba8, b: &Rgba8) -> Diff {
+    diff_outside(a, b, &[])
+}
+
+/// [`diff`] over the pixels `excluded` leaves in (`excluded[i]` is pixel `i`, row by row; empty
+/// leaves out nothing). The shares are of every pixel, so a limit means the same
+/// number of pixels as with nothing left out.
+pub fn diff_outside(a: &Rgba8, b: &Rgba8, excluded: &[bool]) -> Diff {
     assert_eq!((a.width, a.height), (b.width, b.height), "sizes differ");
     let premul = |c: &[u8]| {
         let k = c[3] as u32;
@@ -240,7 +247,15 @@ pub fn diff(a: &Rgba8, b: &Rgba8) -> Diff {
         ]
     };
     let (mut sum, mut over, mut over_p, mut max) = (0u64, 0u64, 0u64, 0u8);
-    for (p, q) in a.data.chunks_exact(4).zip(b.data.chunks_exact(4)) {
+    for (i, (p, q)) in a
+        .data
+        .chunks_exact(4)
+        .zip(b.data.chunks_exact(4))
+        .enumerate()
+    {
+        if excluded.get(i).copied().unwrap_or(false) {
+            continue;
+        }
         let ds: Vec<u8> = p.iter().zip(q).map(|(x, y)| x.abs_diff(*y)).collect();
         sum += ds.iter().map(|&d| d as u64).sum::<u64>();
         max = max.max(*ds.iter().max().unwrap());

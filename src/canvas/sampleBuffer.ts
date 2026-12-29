@@ -1,6 +1,3 @@
-import { resolutionFactorFor } from './bufferGeometry';
-import { DISPLAY_LEVEL } from './paintScene';
-
 function toHex(channel: number): string {
   return channel.toString(16).padStart(2, '0');
 }
@@ -43,23 +40,46 @@ export function isInsideDocument(docX: number, docY: number, docW: number, docH:
 }
 
 /**
- * Samples the display composite `buffer` (what the canvas shows, at
- * `DISPLAY_LEVEL`) at a document-space point: maps it into buffer pixels,
- * reads the 3x3 neighbourhood and averages it. The read rect is clamped to
+ * The buffer pixel under a document-space point, for a frame of `bufferW x bufferH` pixels that
+ * shows a `docW x docH` document: frame pixels per document pixel is `bufferW / docW` (and
+ * `bufferH / docH`), whatever size Rust made the frame at (it follows the view's zoom). Rounded,
+ * and clamped into the buffer.
+ */
+export function bufferPixelAt(
+  bufferW: number,
+  bufferH: number,
+  docX: number,
+  docY: number,
+  docW: number,
+  docH: number,
+): { x: number; y: number } {
+  const x = Math.round((docX * bufferW) / docW);
+  const y = Math.round((docY * bufferH) / docH);
+  return {
+    x: Math.min(bufferW - 1, Math.max(0, x)),
+    y: Math.min(bufferH - 1, Math.max(0, y)),
+  };
+}
+
+/**
+ * Samples the display composite `buffer` (what the canvas shows: the document at the frame's own
+ * size, `docW x docH` on the page) at a document-space point: maps it into buffer pixels
+ * ([`bufferPixelAt`]), reads the 3x3 neighbourhood and averages it. The read rect is clamped to
  * the buffer, so `getImageData` never returns out-of-bounds transparent
  * black; `averageHex` then clamps within that patch, whose edges coincide
  * with the buffer's wherever clamping happened. Null when there's no 2D context.
  */
 export function sampleBufferHex(
-  buffer: OffscreenCanvas,
+  buffer: Pick<OffscreenCanvas, 'width' | 'height' | 'getContext'>,
   docX: number,
   docY: number,
+  docW: number,
+  docH: number,
 ): string | null {
-  const ctx = buffer.getContext('2d');
+  if (docW <= 0 || docH <= 0) return null;
+  const ctx = buffer.getContext('2d') as OffscreenCanvasRenderingContext2D | null;
   if (!ctx) return null;
-  const factor = resolutionFactorFor(DISPLAY_LEVEL);
-  const bx = Math.min(buffer.width - 1, Math.max(0, Math.round(docX * factor)));
-  const by = Math.min(buffer.height - 1, Math.max(0, Math.round(docY * factor)));
+  const { x: bx, y: by } = bufferPixelAt(buffer.width, buffer.height, docX, docY, docW, docH);
   const x0 = Math.max(0, bx - 1);
   const y0 = Math.max(0, by - 1);
   const x1 = Math.min(buffer.width - 1, bx + 1);

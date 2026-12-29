@@ -1,5 +1,6 @@
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { useCallback, useEffect, useRef } from 'react';
+import { reportViewScale } from '@/app/cookFeed';
 import { cn } from '@/lib/utils';
 import { importFiles, tauriImportDeps } from '@/project/import';
 import { currentTransform } from '@/rhizome/rhizome';
@@ -646,7 +647,7 @@ export function Viewport() {
         const { docW, docH } = useViewTransformStore.getState();
         const buffer = getFrameBuffer();
         if (buffer && isInsideDocument(docPt.x, docPt.y, docW, docH)) {
-          const hex = sampleBufferHex(buffer, docPt.x, docPt.y);
+          const hex = sampleBufferHex(buffer, docPt.x, docPt.y, docW, docH);
           if (hex) useEyedropperStore.getState().pick(hex);
         }
         return;
@@ -1097,6 +1098,35 @@ export function Viewport() {
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [paint]);
+
+  // Rust makes the frame the size the view shows (`reportViewScale`): zoom times devicePixelRatio,
+  // on a zoom change and on a DPR change (a window dragged to another screen), never on pan. Not
+  // before the viewport has a size: the first scale told is the fitted one, not the unfitted 1.
+  useEffect(() => {
+    const report = () => {
+      const { view: current, viewportW: w } = useViewTransformStore.getState();
+      if (w > 0) reportViewScale(current.scale * (window.devicePixelRatio || 1));
+    };
+    report();
+    const unsubscribe = useViewTransformStore.subscribe((state, prev) => {
+      if (state.view.scale !== prev.view.scale || state.viewportW !== prev.viewportW) report();
+    });
+    let media: MediaQueryList | null = null;
+    const watchDpr = () => {
+      media?.removeEventListener('change', onDprChange);
+      media = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      media.addEventListener('change', onDprChange);
+    };
+    function onDprChange() {
+      report();
+      watchDpr();
+    }
+    watchDpr();
+    return () => {
+      unsubscribe();
+      media?.removeEventListener('change', onDprChange);
+    };
+  }, []);
 
   const overlayMatrix = `matrix(${view.scale} 0 0 ${view.scale} ${view.tx} ${view.ty})`;
 

@@ -25,6 +25,8 @@ mod dump;
 mod handoff;
 #[path = "../../oblique-cook/tests/common/limits.rs"]
 mod limits;
+#[path = "../../oblique-cook/tests/common/shrunk.rs"]
+mod shrunk;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -185,7 +187,11 @@ fn every_document_renders_as_the_in_process_render_and_within_todays_export() {
 
         // 2. today's export, by the cook parity test's limits
         let export = dump::decode_png(&baked.export).unwrap();
-        let Some(d) = dump::diff(&got, &export) else {
+        // the shrunk stripe layers of render-parity are left out (shrunk.rs); the cook parity test pins them
+        let excluded = oblique_render::plan_from_file(&path)
+            .map(|plan| shrunk::shrunk_stripes(&name, &plan, got.width, got.height))
+            .unwrap_or_default();
+        let Some(d) = dump::diff_outside(&got, &export, &excluded) else {
             failures.push(format!(
                 "{name}: {}x{}, export.png {}x{}",
                 got.width, got.height, export.width, export.height

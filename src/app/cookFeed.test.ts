@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // the `Channel` and `invoke` of Tauri, so importing the module (which subscribes) works headlessly
 const tauri = vi.hoisted(() => ({
@@ -26,9 +26,11 @@ import {
   cookLayerBitmap,
   cookLayerFull,
   cookLayerPixels,
+  createViewScaleSender,
   putPendingFile,
   receive,
   subscribeCookFeed,
+  VIEW_SCALE_DELAY_MS,
 } from './cookFeed';
 
 // no ImageData or createImageBitmap in node: a bitmap is a record of what it was made from
@@ -356,5 +358,54 @@ describe('putPendingFile', () => {
     const frame = tryDecodeFrame(body)?.frame;
     expect(frame?.header.path).toBe('pending://depth/x.png');
     expect(Array.from(frame?.payload ?? [])).toEqual(Array.from(png));
+  });
+});
+
+describe('the view scale sent to Rust', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('sends the first scale at once, then one message 150 ms after the last zoom', () => {
+    const sent: number[] = [];
+    const sender = createViewScaleSender((s) => sent.push(s));
+    sender.set(0.3);
+    expect(sent).toEqual([0.3]);
+    // a wheel gesture: many ticks, one message
+    for (const s of [0.31, 0.33, 0.36, 0.4]) {
+      vi.advanceTimersByTime(40);
+      sender.set(s);
+    }
+    expect(sent).toEqual([0.3]);
+    vi.advanceTimersByTime(VIEW_SCALE_DELAY_MS - 1);
+    expect(sent).toEqual([0.3]);
+    vi.advanceTimersByTime(1);
+    expect(sent).toEqual([0.3, 0.4]);
+  });
+
+  it('sends nothing for a scale Rust has: pan, and every zoom above 1, compare equal', () => {
+    const sent: number[] = [];
+    const sender = createViewScaleSender((s) => sent.push(s));
+    sender.set(2);
+    sender.set(2); // a pan re-reports the same scale
+    sender.set(3);
+    vi.advanceTimersByTime(1000);
+    expect(sent).toEqual([2]);
+    sender.set(0.5);
+    vi.advanceTimersByTime(1000);
+    expect(sent).toEqual([2, 0.5]);
+  });
+
+  it('ignores what is not a scale and can be cancelled', () => {
+    const sent: number[] = [];
+    const sender = createViewScaleSender((s) => sent.push(s));
+    sender.set(Number.NaN);
+    sender.set(0);
+    sender.set(-1);
+    expect(sent).toEqual([]);
+    sender.set(1);
+    sender.set(0.5);
+    sender.cancel();
+    vi.advanceTimersByTime(1000);
+    expect(sent).toEqual([1]);
   });
 });
