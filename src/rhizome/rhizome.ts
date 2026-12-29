@@ -1272,9 +1272,9 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
     store.setState(own);
     const undoRefusals = installRefusals(store, { notify: deps.notify, now });
     setTransactionBackend({
-      begin: () => {
+      begin: (label) => {
         endGesture(); // an unmatched earlier begin: close it first
-        const g = channel.begin('Edit');
+        const g = channel.begin(label ?? 'Edit');
         g.catch(fail);
         gesture = g;
       },

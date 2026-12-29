@@ -373,7 +373,7 @@ def _frame(h, w, modifiers, planes=(), masks=(), drivers=()):
 BLUR = {"type": "gaussian_blur", "params": {"radius": 12.0}}
 
 
-def test_gaussian_blur_offers_a_radius_driver_and_other_ops_offer_none():
+def test_gaussian_blur_offers_a_radius_driver_and_only_contour_offers_another():
     listed = {name: o.to_dict() for name, o in OPS.items()}
 
     assert listed["gaussian_blur"]["drivers"] == [
@@ -385,7 +385,7 @@ def test_gaussian_blur_offers_a_radius_driver_and_other_ops_offer_none():
     ]
     assert listed["gaussian_blur"]["drivers"][0]["description"]
     for name, entry in listed.items():
-        if name != "gaussian_blur":
+        if name not in ("gaussian_blur", "contour"):
             assert "drivers" not in entry, name
 
 

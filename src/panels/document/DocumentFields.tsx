@@ -7,11 +7,12 @@ import { useSceneStore } from '@/scene/store';
 import {
   ASPECT_PRESETS,
   BASE_PRESETS,
-  computeDocumentSize,
   describeDocumentSize,
   describeLongEdge,
   nextDocumentSize,
   type Orientation,
+  resizedToLongEdge,
+  turnedSize,
 } from './aspect';
 
 /**
@@ -63,24 +64,23 @@ export function DocumentFields() {
   const applyBase = (nextBaseId: string) => {
     const base = BASE_PRESETS.find((b) => b.id === nextBaseId);
     if (!base) return;
-    const preset = ASPECT_PRESETS.find((p) => p.id === presetId) ?? ASPECT_PRESETS[0];
-    setDocumentSize(computeDocumentSize(base.longEdge, preset.ratio, orientation));
+    setDocumentSize(resizedToLongEdge(documentSize, base.longEdge));
   };
 
   const applyOrientation = (nextOrientation: Orientation) => {
-    const preset = ASPECT_PRESETS.find((p) => p.id === presetId) ?? ASPECT_PRESETS[0];
-    setDocumentSize(nextDocumentSize(documentSize, preset, nextOrientation));
+    setDocumentSize(turnedSize(documentSize, nextOrientation));
   };
 
   const [w, h] = documentSize;
-  const sizeLabel = w > 0 && h > 0 ? `${w} × ${h} px` : 'No document size';
+  const hasSize = w > 0 && h > 0;
+  const sizeLabel = hasSize ? `${w} × ${h} px` : 'No document size';
 
   return (
     <div className="flex flex-col gap-3">
       <div className="text-xs text-neutral-400">{sizeLabel}</div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-neutral-500">Aspect</span>
+        <span className="text-xs text-neutral-500">Aspect{hasSize && !presetId && ': custom'}</span>
         <ToggleGroup
           className="flex-wrap"
           value={presetId ? [presetId] : []}
@@ -95,7 +95,9 @@ export function DocumentFields() {
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-xs text-neutral-500">Base (longest side)</span>
+        <span className="text-xs text-neutral-500">
+          Base (longest side){hasSize && !baseId && `: custom, ${Math.max(w, h)} px`}
+        </span>
         <ToggleGroup
           className="flex-wrap"
           value={baseId ? [baseId] : []}

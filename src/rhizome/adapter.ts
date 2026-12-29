@@ -209,6 +209,15 @@ function spritesFrom(rows: Map<string, Row>, g: Row): ScriptSprite[] {
   return out;
 }
 
+/** The script node's control values that are stored: an unset one is absent, not the tree's default. */
+function storedControls(g: Row): Pick<ScriptGenerator, 'seed' | 'units' | 'colour' | 'lineWidth'> {
+  const out: Record<string, unknown> = {};
+  for (const key of ['seed', 'units', 'colour', 'lineWidth']) {
+    if (isSet(g, key)) out[key] = val(g, key);
+  }
+  return out;
+}
+
 /** The generator a pixel layer's `generator` reference points at, as a scene value. */
 function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefined {
   const id = r.refs?.generator?.node;
@@ -220,10 +229,7 @@ function generatorFrom(rows: Map<string, Row>, r: Row): PixelGenerator | undefin
       id: g.name,
       file: g.refs?.file?.file ?? '',
       params: (val(g, 'params') ?? []) as ScriptGenerator['params'],
-      seed: val(g, 'seed') as number,
-      units: val(g, 'units') as ScriptGenerator['units'],
-      colour: val(g, 'colour') as ScriptGenerator['colour'],
-      lineWidth: val(g, 'lineWidth') as number,
+      ...storedControls(g),
       palette: palette(g),
       sprites: spritesFrom(rows, g),
     };
@@ -420,10 +426,9 @@ function generatorRow(g: PixelGenerator, layer: Row): Row {
       refs: { file: { file: g.file } },
     };
     valued(script, 'params', g.params);
-    valued(script, 'seed', g.seed);
-    valued(script, 'units', g.units);
-    valued(script, 'colour', g.colour);
-    valued(script, 'lineWidth', g.lineWidth);
+    for (const key of ['seed', 'units', 'colour', 'lineWidth'] as const) {
+      if (g[key] !== undefined) valued(script, key, g[key]);
+    }
     valued(script, 'palette', g.palette);
     return script;
   }

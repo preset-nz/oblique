@@ -1117,3 +1117,158 @@ fn source_paths_with_no_project_file_are_unsaved_unless_absolute() {
         Err(SourceFailure::Scheme)
     );
 }
+
+/// A 16 x 16 picture on a 32 x 32 page, placed with `scale`, under a blur of radius 8.
+fn scaled_blur(name: &str, scale: [f64; 2]) -> std::path::PathBuf {
+    let dir = scratch(name);
+    write_png(&dir.join("pic.png"), &picture(16, 16));
+    let layer = with(
+        with(
+            pixel_layer("pic", "pic.png", [16.0, 16.0]),
+            "modifiers",
+            json!([modifier("b", "gaussian_blur", true, json!({"radius": 8.0}))]),
+        ),
+        "transform2d",
+        json!({"x": 8.0, "y": 8.0, "scaleX": scale[0], "scaleY": scale[1], "rotation": 0.0}),
+    );
+    let path = dir.join(format!("{name}.oblique"));
+    std::fs::write(
+        &path,
+        document(blur_and_invert(), [32.0, 32.0], &[layer], &[]),
+    )
+    .unwrap();
+    path
+}
+
+/// The radius the sidecar is sent for a layer at `scale`, at each level in turn.
+fn radii_sent(name: &str, scale: [f64; 2], levels: &[Level]) -> Vec<Value> {
+    let path = scaled_blur(name, scale);
+    let mut cooker = cooker();
+    let sent = record(&mut cooker);
+    for level in levels {
+        open_and_cook(&mut cooker, &path, &[], *level).unwrap();
+    }
+    let sent = sent.borrow();
+    sent.iter()
+        .map(|h| js_json(&h["modifiers"][0]["params"]["radius"]))
+        .collect()
+}
+
+#[test]
+fn a_spatial_param_is_document_pixels_whatever_the_layers_scale() {
+    let both = [Level::Baked, Level::Working];
+    // enlarged twice: the picture is cooked with half the radius, so the page shows 8
+    assert_eq!(
+        radii_sent("doc-px-2", [2.0, 2.0], &both),
+        [json!(4), json!(2)]
+    );
+    // at scale 1 nothing is different from before
+    assert_eq!(
+        radii_sent("doc-px-1", [1.0, 1.0], &both),
+        [json!(8), json!(4)]
+    );
+    // squashed: sqrt(2 * 0.5) = 1
+    assert_eq!(
+        radii_sent("doc-px-sq", [2.0, 0.5], &both),
+        [json!(8), json!(4)]
+    );
+    // a scale that can't divide sends what it did before
+    assert_eq!(
+        radii_sent("doc-px-0", [0.0, 0.0], &both),
+        [json!(8), json!(4)]
+    );
+}
+
+#[test]
+fn a_rescale_recooks_a_layer_with_a_spatial_step_instead_of_reusing_its_bitmap() {
+    let one = scaled_blur("rescale-1", [1.0, 1.0]);
+    let two = scaled_blur("rescale-2", [2.0, 2.0]);
+    let mut cooker = cooker();
+    let sent = record(&mut cooker);
+    // a different document, the same cooker: the layer's key must differ with the scale alone
+    let first = cooker.open(&one, &[]).unwrap();
+    let before = cooker.cook(first.tree(), Some(&one), Level::Baked).unwrap();
+    let second = cooker.open(&two, &[]).unwrap();
+    let after = cooker
+        .cook(second.tree(), Some(&two), Level::Baked)
+        .unwrap();
+    assert_ne!(before.layers[0].bitmap.data, after.layers[0].bitmap.data);
+    let radii: Vec<_> = sent
+        .borrow()
+        .iter()
+        .map(|h| js_json(&h["modifiers"][0]["params"]["radius"]))
+        .collect();
+    assert_eq!(
+        radii,
+        [json!(8), json!(4)],
+        "the second cook was not served from the first"
+    );
+}
+
+/// A feathered shape mask on a picture enlarged twice: the plane is what the rasteriser makes
+/// of the feather at the level's factor, unaffected by the layer's scale folded into spatial
+/// params.
+#[test]
+fn a_scaled_layers_mask_feather_is_not_divided_by_its_scale() {
+    use oblique_raster::{rasterize_vector_mask, VectorMask};
+    let dir = scratch("doc-px-feather");
+    write_png(&dir.join("pic.png"), &picture(16, 16));
+    let transform = json!({"x": 8.0, "y": 8.0, "scaleX": 2.0, "scaleY": 2.0, "rotation": 0.0});
+    let shape = json!([{"anchors": [{"point": {"x": 6.0, "y": 6.0}}, {"point": {"x": 26.0, "y": 6.0}},
+                                    {"point": {"x": 26.0, "y": 26.0}}], "closed": true}]);
+    let vector = json!({
+        "id": "cut", "type": "vector", "label": "cut", "state": "active", "output": "image",
+        "visible": false, "blendMode": "normal", "opacity": 1.0, "modifiers": [],
+        "paths": shape, "fillRule": "nonzero",
+    });
+    let pic = with(
+        with(
+            pixel_layer("pic", "pic.png", [16.0, 16.0]),
+            "modifiers",
+            json!([modifier("b", "gaussian_blur", true, json!({"radius": 2.0}))]),
+        ),
+        "transform2d",
+        transform.clone(),
+    );
+    let text = document(
+        blur_and_invert(),
+        [32.0, 32.0],
+        &[pic, vector],
+        &[(
+            "mask.attach",
+            json!({"at": "/layers/pic/b", "source": "/layers/cut",
+                   "featherPx": 3.0, "expand": 0.0, "invert": false}),
+        )],
+    );
+    let path = dir.join("feather.oblique");
+    std::fs::write(&path, text).unwrap();
+
+    let mut cooker = cooker();
+    let payloads = Rc::new(RefCell::new(vec![]));
+    let log = Rc::clone(&payloads);
+    cooker.set_tap(Some(Box::new(move |t| {
+        log.borrow_mut().push(t.payload.to_vec());
+    })));
+    open_and_cook(&mut cooker, &path, &[], Level::Baked).unwrap();
+    let payload = payloads.borrow()[0].clone();
+    let sent = &payload[16 * 16 * 4..];
+
+    let want = rasterize_vector_mask(
+        &serde_json::from_value::<VectorMask>(json!({
+            "paths": shape, "fillRule": "nonzero",
+            "ref": {"featherPx": 3.0, "expand": 0.0, "invert": false},
+            "vectorTransform2d": {"x": 0.0, "y": 0.0, "scaleX": 1.0, "scaleY": 1.0, "rotation": 0.0},
+            "documentSize": [32.0, 32.0],
+            "consumerTransform2d": transform,
+            "consumerSourceSize": [16.0, 16.0],
+            "width": 16, "height": 16, "factor": 1.0,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        sent,
+        &want.data[..],
+        "the feather is 3 x the level's factor, as before"
+    );
+}

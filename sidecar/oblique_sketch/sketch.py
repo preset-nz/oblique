@@ -209,6 +209,116 @@ class _Colour(Param):
         return self.default
 
 
+class _Control(Param):
+    """A control that isn't one of the script's params: its value is one of the layer's own, so
+    it describes as a plain dict, not an op `ParamSpec`. One of each kind per script."""
+
+    def spec(self, units):
+        d = {
+            "name": self.name,
+            "type": self.type,
+            "default": self.wire_default(),
+            "scale": "none",
+            "label": self.wire_label(units),
+        }
+        if self.description is not None:
+            d["description"] = self.description
+        if self.disabled_when is not None:
+            d["disabledWhen"] = self.disabled_when.to_wire()
+        return d
+
+
+class _Seed(_Control):
+    """Seeds `self.rng`, `random` and `np.random`; `self.<name>` is the number that did."""
+
+    type = "seed"
+
+    def __init__(self, default=0, **kw):
+        if isinstance(default, bool) or default not in range(2**32):
+            raise ScriptError("param.seed takes a whole number from 0 to 4294967295.")
+        super().__init__(int(default), **kw)
+
+
+UNITS = ("mm", "px", "unit")
+
+
+class _Units(_Control):
+    """What the page is measured in; `self.<name>` is the same string as `self.page.units`."""
+
+    type = "units"
+
+    def __init__(self, default="mm", **kw):
+        if default not in UNITS:
+            raise ScriptError("param.units takes mm, px or unit.")
+        super().__init__(default, **kw)
+
+
+class _Drawn(_Control):
+    """A control applied when Oblique draws, so changing it never runs the script, and
+    `generate` can't read it."""
+
+    hint = ""
+
+    def __get__(self, obj, owner=None):
+        if obj is None:
+            return self
+        raise ScriptError(
+            f"self.{self.name} is applied when Oblique draws, so generate can't read it.{self.hint}"
+        )
+
+
+class _Ink(_Drawn):
+    """What a mark with no colour of its own is drawn in."""
+
+    type = "ink"
+    hint = " Use param.colour for a colour the script reads."
+
+    def __init__(self, default="#000000", **kw):
+        rgb = _hex_to_rgb(default) if isinstance(default, str) else default
+        super().__init__(tuple(max(0.0, min(1.0, float(c))) for c in rgb), **kw)
+
+    def wire_default(self):
+        r, g, b = (round(c * 255) for c in self.default)
+        return f"#{r:02x}{g:02x}{b:02x}"
+
+
+class _LineWidth(_Drawn):
+    """How wide a line with no width of its own is, in the script's units."""
+
+    type = "line_width"
+
+    def __init__(self, default=0.3, **kw):
+        super().__init__(float(default), **kw)
+
+    def wire_label(self, units):
+        return f"{super().wire_label(units)} ({units})"
+
+
+def control(params, kind):
+    """The one declared control of `kind` among `params`, else None."""
+    return next((p for p in params if p.type == kind), None)
+
+
+def units_of(params, stored):
+    """The units a script works in: the stored ones, else its declared default, when it declares
+    units; else mm, and what is stored is ignored."""
+    declared = control(params, "units")
+    return (stored or declared.default) if declared else "mm"
+
+
+def check_one_of_each(params):
+    """Two controls of one kind are an error naming both."""
+    seen = {}
+    for p in params:
+        if not isinstance(p, _Control):
+            continue
+        if p.type in seen:
+            raise ScriptError(
+                f"param.{p.type} is declared twice ({seen[p.type]}, {p.name}): a script has one."
+            )
+        seen[p.type] = p.name
+
+
 def _later(what):
     def refuse(*a, **kw):
         raise ScriptError(
@@ -225,6 +335,10 @@ class param:
     bool = _Bool
     choice = _Choice
     colour = _Colour
+    seed = _Seed
+    units = _Units
+    ink = _Ink
+    line_width = _LineWidth
     point = staticmethod(_later("point"))
     layer = staticmethod(_later("layer"))
 
@@ -248,9 +362,16 @@ class Sketch:
         self.rng = Rng(seed)
         self.log = Log()
         values = values or {}
+        # the layer's own, not a stored param: the drawing controls hold nothing to read
+        own = {"seed": seed, "units": page.units}
         self._values = {
-            k: p.coerce(values[k]) if k in values else p.default
+            k: own[p.type]
+            if p.type in own
+            else p.coerce(values[k])
+            if k in values
+            else p.default
             for k, p in self.declared().items()
+            if not isinstance(p, _Drawn)
         }
 
     def generate(self):

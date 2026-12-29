@@ -239,6 +239,24 @@ fn a_cmyk_jpeg_is_refused_with_a_way_out() {
 }
 
 #[test]
+fn a_picture_over_the_size_limit_is_refused_with_its_size() {
+    // only the header: the refusal comes before any pixel is read or allocated
+    let mut b = vec![];
+    let mut enc = png::Encoder::new(&mut b, 16385, 16384);
+    enc.set_color(png::ColorType::Grayscale);
+    let mut w = enc.write_header().unwrap();
+    w.write_chunk(png::chunk::IDAT, &[]).unwrap();
+    drop(w);
+    assert_eq!(
+        decode(&b),
+        Err(ImageError::Size {
+            width: 16385,
+            height: 16384
+        })
+    );
+}
+
+#[test]
 fn a_damaged_png_says_so() {
     let mut b = asset("grey.png");
     let at = b.len() / 2;

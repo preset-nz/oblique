@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use oblique_image::decode;
-use oblique_model::{Catalogue, Level, Oblique, Op, Rgba8};
+use oblique_model::{Catalogue, Level, Oblique, Op, Rgba8, Transform2D};
 use oblique_raster::{
     raster_rect_for, rasterize_pixel_mask, rasterize_text, rasterize_vector, rasterize_vector_mask,
     PixelMask, Point, RasterRect, RectNode, TextRaster, TextStyle, VectorMask, VectorPath,
@@ -486,6 +486,8 @@ pub type TrustCheck = Arc<dyn Fn(&[u8; 32]) -> bool + Send + Sync>;
 pub struct ScriptEntry {
     pub run_key: String,
     pub geometry: Arc<Geometry>,
+    /// What the run said the script declares.
+    pub controls: script::Controls,
     pub log: Vec<(String, String)>,
     pub warnings: u32,
     /// The sibling files the run imported.
@@ -649,7 +651,7 @@ impl Caches {
             })
             .collect();
         format!(
-            "{}|{}|{}|{}|{}|{}x{}",
+            "{}|{}|{}|{:?}|{:?}|{}x{}",
             hex(hash),
             imports.join(","),
             s.params,
@@ -852,6 +854,10 @@ impl Caches {
     }
 }
 
+/// How wide a line with no width of its own is, in the script's units, when the script declares
+/// no line width.
+const LINE_WIDTH: f64 = 0.3;
+
 /// How many points of a script's geometry a Draft draw aims for: rough while dragging (sketchbook
 /// story 2). A piece with fewer is drawn whole.
 const DRAFT_POINTS: usize = 20_000;
@@ -924,8 +930,9 @@ struct Run<'a> {
     keep_prefix: bool,
 }
 
-/// A modifier's stored params for the request: a `spatial` param is multiplied by the level's
-/// factor (`buildCookModifiers`). An op the catalogue lacks is sent unscaled.
+/// A modifier's stored params for the request: a `spatial` param is multiplied by `factor`, the
+/// level's factor with the layer's scale folded in (`spatial_factor`), so it means document
+/// pixels on the page. An op the catalogue lacks is sent unscaled.
 fn scaled_params(
     descriptor: Option<&Op>,
     params: &[(String, Json)],
@@ -945,6 +952,23 @@ fn scaled_params(
         out.insert(k.clone(), v);
     }
     out
+}
+
+/// The factor a `spatial` param is multiplied by: the level's factor over the layer's scale, so
+/// the param means document pixels on the page whatever the layer's scale (Epic 32 story 1). The
+/// scale is `sqrt(|sx * sy|)`: one number can't carry a non-uniform stretch, and a squashed
+/// layer's marks squash with its pixels. No transform, or a zero or non-finite scale, divides by
+/// 1: the level's factor alone.
+pub(crate) fn spatial_factor(level_factor: f64, transform: Option<&Transform2D>) -> f64 {
+    level_factor / layer_scale(transform)
+}
+
+/// `sqrt(|sx * sy|)` of a layer's transform; 1 when there is none or it isn't a usable number.
+pub(crate) fn layer_scale(transform: Option<&Transform2D>) -> f64 {
+    transform
+        .map(|t| (t.scale_x * t.scale_y).abs().sqrt())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0)
 }
 
 /// Source size x factor, rounded half up, at least 1 px a side (`computeTargetSize`).
@@ -1242,9 +1266,9 @@ impl Run<'_> {
             .scripts
             .get(&layer.id)
             .filter(|e| e.run_key == run_key)
-            .map(|e| Arc::clone(&e.geometry));
-        let geometry = match held {
-            Some(g) => g,
+            .map(|e| (Arc::clone(&e.geometry), e.controls.clone()));
+        let (geometry, controls) = match held {
+            Some(held) => held,
             None => {
                 self.check_cancel()?;
                 let header = script::run_request(
@@ -1252,7 +1276,7 @@ impl Run<'_> {
                     &path.display().to_string(),
                     &s.params,
                     s.seed,
-                    &s.units,
+                    s.units.as_deref(),
                     page_px,
                 );
                 let cancel = self.cooker.cancel.clone();
@@ -1284,6 +1308,7 @@ impl Run<'_> {
                     other => other,
                 })?;
                 let geometry = Arc::new(script::decode_geometry(&reply, &payload)?);
+                let controls = script::decode_controls(&reply);
                 let imports: Vec<PathBuf> = reply
                     .get("imports")
                     .and_then(Json::as_array)
@@ -1313,14 +1338,22 @@ impl Run<'_> {
                     ScriptEntry {
                         run_key,
                         geometry: Arc::clone(&geometry),
+                        controls: controls.clone(),
                         log,
                         warnings: reply.get("warnings").and_then(Json::as_u64).unwrap_or(0) as u32,
                         imports,
                     },
                 );
-                geometry
+                (geometry, controls)
             }
         };
+        // a stored value counts only for a control the script declares; else the built-in one
+        let colour = controls.ink.map_or([0.0; 3], |default| {
+            s.colour.map_or(default, |c| [c[0], c[1], c[2]])
+        });
+        let line_width = controls
+            .line_width
+            .map_or(LINE_WIDTH, |default| s.line_width.unwrap_or(default));
         // everything the drawing reads besides the geometry: the run, the size, the level (which
         // sets the stride), the layer's look and each sprite's source
         let run_key = self.caches.run_key(&layer.id, &hash, s, page_px);
@@ -1329,7 +1362,7 @@ impl Run<'_> {
         });
         let draw_key = format!(
             "{run_key}|{width}x{height}|{factor}|{:?}|{:?}|{}|{:?}|{:?}",
-            level, s.colour, s.line_width, s.palette, sprite_keys
+            level, colour, line_width, s.palette, sprite_keys
         );
         let slot = (layer.id.clone(), level);
         if let Some((key, page)) = self.caches.script_pages.get(&slot) {
@@ -1338,11 +1371,11 @@ impl Run<'_> {
                 return Ok(page.as_ref().clone());
             }
         }
-        let (per_unit, _) = script::page_in(&s.units, doc);
+        let (per_unit, _) = script::page_in(&controls.units, doc);
         let mut canvas = Canvas::new(width, height);
         canvas.scale = (per_unit * factor) as f32;
-        canvas.colour = [s.colour[0] as f32, s.colour[1] as f32, s.colour[2] as f32];
-        canvas.line_width = s.line_width as f32;
+        canvas.colour = colour.map(|c| c as f32);
+        canvas.line_width = line_width as f32;
         canvas.palette = Palette::new(
             s.palette
                 .iter()
@@ -1488,6 +1521,8 @@ impl Run<'_> {
         want_histograms: bool,
     ) -> Result<Fresh, CookError> {
         let factor = level.factor();
+        // what a spatial param is multiplied by: the level's factor over the layer's scale
+        let spatial = spatial_factor(factor, layer.transform.as_ref());
         let doc = self.scene.document_size;
         let extent = layer.extent(doc);
         let shaped = match &layer.kind {
@@ -1593,7 +1628,7 @@ impl Run<'_> {
                     id: m.id.clone(),
                     op: m.op.clone(),
                     backend,
-                    params: scaled_params(descriptor.as_ref(), &m.params, factor),
+                    params: scaled_params(descriptor.as_ref(), &m.params, spatial),
                     mask: None,
                     driver: None,
                     histogram,
@@ -1630,7 +1665,7 @@ impl Run<'_> {
                 id: m.id.clone(),
                 op: m.op.clone(),
                 backend,
-                params: scaled_params(Some(&d), &m.params, factor),
+                params: scaled_params(Some(&d), &m.params, spatial),
                 mask,
                 driver,
                 histogram,
@@ -2029,5 +2064,111 @@ mod stride_tests {
         assert_eq!(draft_stride(Level::Draft, &points(20_000)), 1);
         assert_eq!(draft_stride(Level::Draft, &points(0)), 1);
         assert_eq!(draft_stride(Level::Working, &points(50_000)), 1);
+    }
+}
+
+#[cfg(test)]
+mod document_pixel_tests {
+    use super::*;
+    use oblique_model::OpParam;
+
+    fn param(name: &str, spatial: bool) -> OpParam {
+        OpParam {
+            name: name.into(),
+            label: None,
+            description: None,
+            kind: "float".into(),
+            default: json!(0.0),
+            min: None,
+            max: None,
+            choices: vec![],
+            choice_labels: Default::default(),
+            scale: spatial.then(|| "spatial".to_string()),
+            hard_max: false,
+        }
+    }
+
+    fn hatch() -> Op {
+        Op {
+            name: "hatch".into(),
+            label: None,
+            description: None,
+            category: None,
+            params: vec![param("spacing", true), param("angle", false)],
+            drivers: vec![],
+            backend: "python".into(),
+            histogram: false,
+        }
+    }
+
+    fn at_scale(scale: [f64; 2]) -> Transform2D {
+        Transform2D {
+            x: 0.0,
+            y: 0.0,
+            scale_x: scale[0],
+            scale_y: scale[1],
+            rotation: 0.0,
+        }
+    }
+
+    /// What a hatch with `spacing` 8 and `angle` 45 is sent as, on a layer with this transform
+    /// at this level.
+    fn sent(transform: Option<Transform2D>, level: Level) -> Map<String, Json> {
+        let params = vec![
+            ("spacing".to_string(), json!(8)),
+            ("angle".into(), json!(45)),
+        ];
+        let factor = spatial_factor(level.factor(), transform.as_ref());
+        scaled_params(Some(&hatch()), &params, factor)
+    }
+
+    #[test]
+    fn a_layer_at_scale_two_sends_half_the_spacing_at_each_level() {
+        let t = Some(at_scale([2.0, 2.0]));
+        assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 4);
+        assert_eq!(
+            js_json(&Json::Object(sent(t, Level::Working)))["spacing"],
+            2
+        );
+        // a param that isn't spatial is sent as stored
+        assert_eq!(sent(t, Level::Baked)["angle"], 45);
+    }
+
+    #[test]
+    fn a_layer_at_scale_one_or_with_no_transform_sends_what_it_did_before() {
+        for t in [Some(at_scale([1.0, 1.0])), None] {
+            assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 8);
+            assert_eq!(
+                js_json(&Json::Object(sent(t, Level::Working)))["spacing"],
+                4
+            );
+        }
+    }
+
+    #[test]
+    fn a_stretch_is_one_number_the_geometric_mean_of_its_scales() {
+        // [2, 0.5] squashes the picture but its area is unchanged: s = 1
+        let t = Some(at_scale([2.0, 0.5]));
+        assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 8);
+        // a flip is a scale of the same size
+        let t = Some(at_scale([-2.0, 2.0]));
+        assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 4);
+    }
+
+    #[test]
+    fn a_scale_that_cant_divide_sends_the_value_the_level_gives() {
+        for s in [
+            [0.0, 2.0],
+            [0.0, 0.0],
+            [f64::NAN, 1.0],
+            [f64::INFINITY, 1.0],
+        ] {
+            let t = Some(at_scale(s));
+            assert_eq!(js_json(&Json::Object(sent(t, Level::Baked)))["spacing"], 8);
+            assert_eq!(
+                js_json(&Json::Object(sent(t, Level::Working)))["spacing"],
+                4
+            );
+        }
     }
 }

@@ -13,7 +13,7 @@ from __future__ import annotations
 import ast
 
 from oblique_sketch import ScriptError
-from oblique_sketch.sketch import RESERVED
+from oblique_sketch.sketch import RESERVED, check_one_of_each, units_of
 
 NO_SKETCH = (
     "this file defines no Sketch subclass: add one class that subclasses Sketch."
@@ -29,7 +29,18 @@ def reserved(name):
 
 
 _MODULES = ("oblique_sketch", "oblique_sketch.sketch")
-_HELPERS = ("float", "int", "length", "bool", "choice", "colour")
+_HELPERS = (
+    "float",
+    "int",
+    "length",
+    "bool",
+    "choice",
+    "colour",
+    "seed",
+    "units",
+    "ink",
+    "line_width",
+)
 _CONDITIONS = ("equals", "not_equals", "is_in", "not_in")
 
 
@@ -146,11 +157,14 @@ def _declared(cls, names):
         if p is not None:
             p.name = target.id
             known[target.id] = p
-    return sorted(known.values(), key=lambda p: p.order)
+    found = sorted(known.values(), key=lambda p: p.order)
+    check_one_of_each(found)
+    return found
 
 
 def read(file, units):
-    """The describe reply's fields for `file`, read from its source alone."""
+    """The describe reply's fields for `file`, read from its source alone. `units` is what the
+    layer has stored, or None."""
     with open(file, "rb") as f:
         tree = ast.parse(f.read(), filename=file)
     names = _Names(tree)
@@ -169,9 +183,11 @@ def read(file, units):
     if len(found) > 1:
         raise ScriptError(many_sketches(c.name for c in found))
     cls = found[0]
+    declared = _declared(cls, names)
+    units = units_of(declared, units)
     return {
         "class": cls.name,
         "description": (ast.get_docstring(cls) or "").strip(),
-        "params": [p.spec(units) for p in _declared(cls, names)],
+        "params": [p.spec(units) for p in declared],
         "imports": [],
     }

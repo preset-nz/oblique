@@ -1,17 +1,12 @@
 import { notify } from '@preset.nz/ux-kit';
 import { readFile } from '@tauri-apps/plugin-fs';
+import { type ExrDeps, importExr, tauriExrDeps } from '@/project/importExr';
+import { filenameOf } from '@/project/resolvePath';
 import { useSelectionStore } from '@/scene/selection';
 import * as sources from '@/scene/sources';
 import { useSceneStore } from '@/scene/store';
 
-/**
- * Filename-only label — sourcePath keeps the full path; the label is
- * cosmetic (layer-panel display).
- */
-export function filenameOf(path: string): string {
-  const normalised = path.split('\\').join('/');
-  return normalised.slice(normalised.lastIndexOf('/') + 1) || normalised;
-}
+export { filenameOf };
 
 /**
  * Decode + fs-read are injected so the pure ordering/defaults logic (this
@@ -21,6 +16,8 @@ export function filenameOf(path: string): string {
 export interface ImportDeps {
   readFile: (path: string) => Promise<Uint8Array>;
   decode: (bytes: Uint8Array) => Promise<{ width: number; height: number } & sources.Closable>;
+  /** The edges an `.exr` needs on top; left out, the app's own. */
+  exr?: ExrDeps;
 }
 
 async function decodeImageBitmap(bytes: Uint8Array): Promise<ImageBitmap> {
@@ -41,13 +38,16 @@ export interface ImportOutcome {
 }
 
 /**
- * Decode one file and add a pixel node for it. Never throws — decode
+ * Decode one file and add a pixel node for it (an EXR: `importExr.ts`). Never throws — decode
  * failure surfaces as a toast (filename + reason) and no node is created,
  * per the story's acceptance ("corrupt file -> toast, app healthy").
  */
 export async function importFile(path: string, deps: ImportDeps): Promise<ImportOutcome> {
   const filename = filenameOf(path);
   try {
+    if (/\.exr$/i.test(filename)) {
+      return { path, nodeId: await importExr(path, deps.exr ?? tauriExrDeps, deps.decode) };
+    }
     const bytes = await deps.readFile(path);
     const bitmap = await deps.decode(bytes);
 

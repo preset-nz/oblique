@@ -432,8 +432,24 @@ def test_no_other_registered_op_emits_disabled_when():
     # `hatch` is disabled_when's first user (story 5 doc). Every other op's
     # list_ops payload must stay byte-identical. `cmyk_halftone.spill` is
     # the one other annotated param (2026-10-01); `colour_keep` greys its
-    # second band while `use_keep_2` is off.
+    # second band while `use_keep_2` is off, and `chromatic_aberration` the
+    # settings of the mode it isn't in.
     annotated = {
+        *(
+            ("chromatic_aberration", p)
+            for p in (
+                "red_distance",
+                "red_angle",
+                "green_distance",
+                "green_angle",
+                "blue_distance",
+                "blue_angle",
+                "spread",
+                "centre_x",
+                "centre_y",
+                "ghost_fade",
+            )
+        ),
         ("cmyk_halftone", "spill"),
         ("colour_keep", "keep_2"),
         ("colour_keep", "hue_range_2"),

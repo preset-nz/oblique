@@ -78,7 +78,7 @@ def load(file):
 
 def sketch_class(module):
     from oblique_sketch import ScriptError, Sketch
-    from oblique_sketch.sketch import RESERVED
+    from oblique_sketch.sketch import RESERVED, check_one_of_each
 
     found = [
         c
@@ -96,6 +96,7 @@ def sketch_class(module):
     for name in cls.declared():
         if name in RESERVED:
             raise ScriptError(static_describe.reserved(name))
+    check_one_of_each(cls.declared().values())
     return cls
 
 
@@ -136,10 +137,26 @@ def may_import(header, file):
         return False
 
 
+def controls_of(params, units):
+    """What the run reply says was declared, for Rust to draw with: the units the run used, and
+    each drawing control's declared default, or None where there is none."""
+    from oblique_sketch.sketch import control
+
+    ink = control(params, "ink")
+    width = control(params, "line_width")
+    return {
+        "units": units,
+        "ink": list(ink.default) if ink else None,
+        "line_width": width.default if width else None,
+        "palette": None,
+        "sprites": False,
+    }
+
+
 def handle(header, log_lines):
     op = header.get("op")
     file = header["file"]
-    units = header.get("units", "mm")
+    units = header.get("units")  # what the layer has stored, or None
     folder = os.path.dirname(os.path.realpath(file))
     out = {"id": header.get("id")}
     try:
@@ -147,8 +164,12 @@ def handle(header, log_lines):
             return {**out, "ok": True, **static_describe.read(file, units)}, b""
         module, folder, imports = load(file)
         cls = sketch_class(module)
+        from oblique_sketch.sketch import Page, control, units_of
+
+        declared = list(cls.declared().values())
+        units = units_of(declared, units)
         if op == "script.describe":
-            params = [p.spec(units) for p in cls.declared().values()]
+            params = [p.spec(units) for p in declared]
             return {
                 **out,
                 "ok": True,
@@ -158,16 +179,18 @@ def handle(header, log_lines):
                 "imports": imports,
             }, b""
         from oblique_sketch.data import as_geometry
-        from oblique_sketch.sketch import Page
 
         from . import wire
 
-        seed = int(header.get("seed", 0))
+        seeded = control(declared, "seed")
+        stored = header.get("seed")
+        seed = int(seeded.default if stored is None else stored) if seeded else 0
         random.seed(seed)
         np.random.seed(seed % 2**32)
-        w, h = header["page"]
+        view = header["pages"][units]
+        w, h = view["page"]
         sketch = cls(
-            Page(w, h, units, header.get("px_per_unit")), seed, header.get("params", {})
+            Page(w, h, units, view["px_per_unit"]), seed, header.get("params", {})
         )
         geometry = as_geometry(sketch.generate())
         sets, payload = wire.encode(geometry)
@@ -179,6 +202,7 @@ def handle(header, log_lines):
             "log": [list(x) for x in log],
             "warnings": sketch.log.warnings,
             "imports": imports,
+            "controls": controls_of(declared, units),
         }, payload
     except Exception as exc:  # noqa: BLE001 - a script's mistake is the layer's error, not a crash
         f, line = where(exc, file, folder)
