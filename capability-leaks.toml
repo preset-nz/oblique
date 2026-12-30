@@ -1,0 +1,183 @@
+# What `just leaks` checks: a capability (a node type, an effect, a layer kind)
+# is named only in its own file or folder and in the app's interface (`wiring`).
+# How it works: the top of scripts/capability-leaks.py.
+#
+# `quoted` is for everyday words, which count only as a string or a Rust variant.
+# [exempt] holds the leaks there were when the check came. It only shrinks.
+
+# These make the pictures and sounds of the docs, one entry per kind.
+skip = ["scripts/**"]
+
+# A new kind of anything starts here, and is checked from its first file.
+[[kind]]
+name = "capabilities"
+home = ["capabilities/{id}.rs", "capabilities/{id}/**"]
+from_files = true
+
+[[kind]]
+name = "ops"
+home = ["sidecar/ops/{id}.py"]
+from_files = true
+wiring = ["sidecar/ops/__init__.py"]
+quoted = ["contour", "dilate", "erode", "grain", "hatch", "invert", "levels", "smear", "solid", "threshold"]
+
+# No home yet: each is wired by hand.
+[[kind]]
+name = "layer kinds"
+names = ["pixel", "vector", "text", "script", "sprite"]
+quoted = ["pixel", "vector", "text", "script", "sprite"]
+
+[exempt]
+"bloom" = [
+    "sidecar/ops/xerox.py",
+]
+"chromatic-aberration" = [
+    "crates/oblique-model/src/fixtures.rs",
+]
+"desaturate" = [
+    "crates/oblique-model/src/fixtures.rs",
+    "sidecar/ops/film_burn.py",
+]
+"gaussian-blur" = [
+    "crates/oblique-model/src/fixtures.rs",
+    "sidecar/ops/xerox.py",
+    "src/canvas/SelectionFill.tsx",
+]
+"glitch-blocks" = [
+    "crates/oblique-model/src/fixtures.rs",
+]
+"grain" = [
+    "sidecar/ops/film_stock.py",
+]
+"hatch" = [
+    "sidecar/oblique_sketch/_cut.py",
+    "sidecar/oblique_sketch/shapes.py",
+]
+"invert" = [
+    "crates/oblique-cook/src/scene.rs",
+    "crates/oblique-model/src/fixtures.rs",
+    "crates/oblique-model/src/lib.rs",
+    "src/panels/stack/LayerMaskControls.tsx",
+    "src/scene/types.ts",
+]
+"jpeg-corrupt" = [
+    "crates/oblique-model/src/fixtures.rs",
+]
+"levels" = [
+    "crates/oblique-model/src/fixtures.rs",
+    "sidecar/kernels/src/driven_blur.rs",
+    "sidecar/ops/_driven_blur.py",
+]
+"pixel" = [
+    "crates/oblique-cook/src/cook.rs",
+    "crates/oblique-cook/src/keys.rs",
+    "crates/oblique-cook/src/scene.rs",
+    "crates/oblique-model/src/fixtures.rs",
+    "crates/oblique-model/src/lib.rs",
+    "crates/oblique-raster/src/rect.rs",
+    "crates/oblique-render/src/gpu.rs",
+    "crates/oblique-render/src/plan.rs",
+    "src-tauri/src/document/held.rs",
+    "src-tauri/src/script_watch.rs",
+    "src/ai/createDepthMap.ts",
+    "src/canvas/selectShared/isSegmentableNode.ts",
+    "src/canvas/selectShared/payload.ts",
+    "src/rhizome/adapter.ts",
+    "src/rhizome/rhizome.ts",
+    "src/rhizome/testHost.ts",
+    "src/scene/store.ts",
+    "src/scene/types.ts",
+]
+"recolour" = [
+    "sidecar/ops/glitch_blocks.py",
+    "sidecar/ops/smear.py",
+]
+"script" = [
+    "crates/oblique-cook/src/cook.rs",
+    "crates/oblique-cook/src/keys.rs",
+    "crates/oblique-cook/src/lib.rs",
+    "crates/oblique-cook/src/live.rs",
+    "crates/oblique-cook/src/scene.rs",
+    "crates/oblique-cook/src/script.rs",
+    "crates/oblique-cook/src/sidecar.rs",
+    "crates/oblique-model/src/fixtures.rs",
+    "crates/oblique-model/src/lib.rs",
+    "crates/oblique-text/src/fonts.rs",
+    "crates/oblique-text/src/resolve.rs",
+    "sidecar/script/relay.py",
+    "sidecar/script/worker.py",
+    "src-tauri/src/cook.rs",
+    "src-tauri/src/menu.rs",
+    "src-tauri/src/preview.rs",
+    "src-tauri/src/script_watch.rs",
+    "src/fonts/types.ts",
+    "src/panels/stack/addScriptLayer.ts",
+    "src/rhizome/adapter.ts",
+    "src/rhizome/rhizome.ts",
+    "src/rhizome/testHost.ts",
+    "src/scene/store.ts",
+    "src/scene/types.ts",
+]
+"smear" = [
+    "crates/oblique-model/src/fixtures.rs",
+    "sidecar/ops/jpeg_corrupt.py",
+]
+"solid" = [
+    "crates/oblique-model/src/fixtures.rs",
+    "src/app/menu.ts",
+]
+"sprite" = [
+    "crates/oblique-cook/src/script.rs",
+    "crates/oblique-model/src/lib.rs",
+    "sidecar/script/wire.py",
+    "src/rhizome/adapter.ts",
+    "src/rhizome/rhizome.ts",
+    "src/rhizome/testHost.ts",
+]
+"text" = [
+    "crates/oblique-cook/src/cook.rs",
+    "crates/oblique-cook/src/keys.rs",
+    "crates/oblique-cook/src/lib.rs",
+    "crates/oblique-cook/src/scene.rs",
+    "crates/oblique-model/src/fixtures.rs",
+    "crates/oblique-model/src/lib.rs",
+    "crates/oblique-raster/src/rect.rs",
+    "crates/oblique-render/src/plan.rs",
+    "src-tauri/src/document/held.rs",
+    "src/ai/createDepthMap.ts",
+    "src/app/shortcuts.ts",
+    "src/canvas/ToolbarRail.tsx",
+    "src/canvas/Viewport.tsx",
+    "src/canvas/selectShared/isSegmentableNode.ts",
+    "src/canvas/selectShared/payload.ts",
+    "src/canvas/toolState.ts",
+    "src/components/InputNumber.tsx",
+    "src/panels/text/fontFieldRenderers.tsx",
+    "src/panels/text/textScope.ts",
+    "src/rhizome/testHost.ts",
+    "src/scene/store.ts",
+    "src/scene/types.ts",
+]
+"threshold" = [
+    "sidecar/ops/bloom.py",
+    "sidecar/ops/contour.py",
+]
+"vector" = [
+    "crates/oblique-cook/src/cook.rs",
+    "crates/oblique-cook/src/keys.rs",
+    "crates/oblique-cook/src/scene.rs",
+    "crates/oblique-model/src/fixtures.rs",
+    "crates/oblique-model/src/lib.rs",
+    "crates/oblique-raster/src/rect.rs",
+    "crates/oblique-render/src/plan.rs",
+    "src/ai/createDepthMap.ts",
+    "src/canvas/selectShared/isSegmentableNode.ts",
+    "src/canvas/selectShared/payload.ts",
+    "src/rhizome/adapter.ts",
+    "src/rhizome/testHost.ts",
+    "src/scene/store.ts",
+    "src/scene/types.ts",
+]
+"vhs" = [
+    "crates/oblique-model/src/fixtures.rs",
+]
