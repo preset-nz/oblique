@@ -106,10 +106,24 @@ class Relay:
             w.close()
 
     def _fail(self, job, code, message):
-        self._reply(
+        self._answer(
+            job,
             {"id": job.header.get("id"), "ok": False, "code": code, "error": message},
-            b"",
         )
+
+    def _answer(self, job, header, payload=b""):
+        """Lets go of the job, then sends its answer. In that order: whoever reads the answer
+        may send the layer's next run at once, and that must not kill the idle worker."""
+        dead = None
+        with self._cond:
+            if self._current is job:
+                self._current = None
+                # a newer run killed the worker, perhaps after this answer was in
+                if job.superseded:
+                    dead, self._worker = self._worker, None
+        if dead is not None:
+            dead.close()
+        self._reply(header, payload)
 
     def _loop(self):
         while True:
@@ -161,4 +175,4 @@ class Relay:
                 )
             header, payload = frame
             if header.get("id") == job.header.get("id"):
-                return self._reply(header, payload)
+                return self._answer(job, header, payload)
