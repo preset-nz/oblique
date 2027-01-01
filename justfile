@@ -55,6 +55,7 @@ examples *ops:
 
 [group('quality')]
 check:
+    just leaks
     ./node_modules/.bin/tsc --noEmit
     ./node_modules/.bin/biome check .
     uv run --project sidecar ruff check .
@@ -96,6 +97,12 @@ check:
     just docs-check
     ./node_modules/.bin/depcruise src
     just licences
+
+# A capability is named only in its own file or folder; the leaks from before
+# are listed in capability-leaks.toml, and that list only shrinks.
+[group('quality')]
+leaks *args:
+    python3 scripts/capability-leaks.py {{args}}
 
 # Writes the window-check projects again from the commands that build them: the names given
 # (`depth-map`), or every one. Each is tests/window/fixtures/<name>.oblique with its picture files
