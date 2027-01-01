@@ -9,6 +9,9 @@ import { useSceneStore } from '@/scene/store';
  * children, so an effect inside the Properties tab would miss a delete made while it was hidden
  * (layers-left.md).
  *
+ * With several layers picked, the ones that are gone drop out, and one still picked takes the
+ * single pick's place.
+ *
  * `kind: 'none'` is a legitimate state: Escape deselects and must stay deselected (dogfood
  * 2026-07-05), so this never auto-selects out of it.
  */
@@ -17,6 +20,9 @@ export function useSelectionRepair(): void {
   const selection = useSelectionStore((s) => s.selection);
   const selectNode = useSelectionStore((s) => s.selectNode);
   useEffect(() => {
+    useSelectionStore.getState().prune(layerNodes(nodes).map((n) => n.id));
+    // a prune that passed the single pick on brings this effect round again
+    if (useSelectionStore.getState().selection !== selection) return;
     if (selection.kind !== 'node') return;
     if (nodes.some((n) => n.id === selection.nodeId)) return;
     // The first LAYER: a saved selection can sit at the top, and it isn't in the list.

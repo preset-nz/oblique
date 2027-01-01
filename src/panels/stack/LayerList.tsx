@@ -14,6 +14,7 @@ import * as cache from '@/scene/cache';
 import { useCacheVersionStore } from '@/scene/cache';
 import { deleteNode } from '@/scene/deleteNode';
 import { usePointerGesture } from '@/scene/gestures';
+import type { PickHow } from '@/scene/selection';
 import { useSceneStore } from '@/scene/store';
 import type { BlendMode, SceneNode, TextNode } from '@/scene/types';
 import { isScriptNode, isTextNode, isVectorNode } from '@/scene/types';
@@ -193,7 +194,7 @@ function LayerRow({
   spanRole,
   dragging,
   gripProps,
-  onSelect,
+  onPick,
 }: {
   node: SceneNode;
   index: number;
@@ -202,7 +203,7 @@ function LayerRow({
   /** This row is the one being dragged — dimmed in place; the list doesn't reflow until the drop. */
   dragging: boolean;
   gripProps: ReturnType<typeof useDragReorder>['gripProps'];
-  onSelect: () => void;
+  onPick: (how: PickHow) => void;
 }) {
   const setNodeProp = useSceneStore((s) => s.setNodeProp);
   const lockNode = useSceneStore((s) => s.lockNode);
@@ -214,6 +215,10 @@ function LayerRow({
   const rename = useNodeRename(node);
 
   const padlockState = padlockVisualState(node, node.id, bakingNodeIds);
+
+  // Ctrl stands for Cmd on Windows; on a Mac Ctrl-click opens a menu and is never a click.
+  const pickBy = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) =>
+    onPick(e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'run' : 'one');
 
   function togglePadlock() {
     if (padlockClickIgnored(node.id, bakingNodeIds)) return; // in-flight bake — ignore further clicks
@@ -272,7 +277,11 @@ function LayerRow({
         // click on a Select item or Popover content bubbles here; only clicks that
         // land inside the row select it.
         if (!e.currentTarget.contains(e.target as Node)) return;
-        onSelect();
+        pickBy(e);
+      }}
+      // Shift-click picks a run of rows, not the text between them.
+      onMouseDown={(e) => {
+        if (e.shiftKey && !rename.editing) e.preventDefault();
       }}
       data-reorder-index={index}
       className={`flex cursor-pointer items-center gap-2 rounded p-1 ${selected ? 'bg-neutral-800' : ''} ${spanRole === 'member' ? MEMBER_ROW_CLASS : ''} ${dragging ? 'opacity-40' : ''}`}
@@ -303,7 +312,11 @@ function LayerRow({
       ) : (
         <button
           type="button"
-          onClick={onSelect}
+          // Stops here, or the row would pick a second time and undo a Cmd-click.
+          onClick={(e) => {
+            e.stopPropagation();
+            pickBy(e);
+          }}
           // Double-click is the discoverable rename gesture, F2 the keyboard
           // one (rename-nodes.md). Both live on the button rather than the
           // label <span> — a static element with a handler trips
@@ -469,10 +482,13 @@ function LayerRow({
 
 export function LayerList({
   selectedNodeId,
-  onSelectNode,
+  alsoPickedIds,
+  onPickNode,
 }: {
   selectedNodeId: string | null;
-  onSelectNode: (id: string) => void;
+  /** Layers picked beside the selected one: highlighted like it. */
+  alsoPickedIds: readonly string[];
+  onPickNode: (id: string, how: PickHow, rows: readonly string[]) => void;
 }) {
   const nodes = useSceneStore((s) => s.scene.nodes);
   const reorderNode = useSceneStore((s) => s.reorderNode);
@@ -501,11 +517,17 @@ export function LayerList({
           key={node.id}
           node={node}
           index={index}
-          selected={node.id === selectedNodeId}
+          selected={node.id === selectedNodeId || alsoPickedIds.includes(node.id)}
           spanRole={roles[nodes.indexOf(node)] ?? 'none'}
           dragging={draggingIndex === index}
           gripProps={gripProps}
-          onSelect={() => onSelectNode(node.id)}
+          onPick={(how) =>
+            onPickNode(
+              node.id,
+              how,
+              layers.map((n) => n.id),
+            )
+          }
         />
       ))}
       {indicatorTop !== null && (

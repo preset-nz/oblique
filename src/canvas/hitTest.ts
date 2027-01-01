@@ -84,14 +84,20 @@ export function nodeWorldBounds(scene: Scene, node: SceneNode): Rect | null {
  * Snap targets for dragging `excludeId` (snapping.md): the document's
  * left/centre/right and top/middle/bottom, plus the same three lines per axis
  * from every other visible `output: 'image'` node's world bounds. Hidden nodes
- * (Selection nodes included) and mask nodes are not targets.
+ * (Selection nodes included) and mask nodes are not targets, and neither is
+ * `alsoMoving`: a layer that moves along is no line to snap to.
  */
-export function snapTargets(scene: Scene, excludeId: string): SnapTargets {
+export function snapTargets(
+  scene: Scene,
+  excludeId: string,
+  alsoMoving: readonly string[] = [],
+): SnapTargets {
   const [dw, dh] = scene.documentSize;
   const xs = [0, dw / 2, dw];
   const ys = [0, dh / 2, dh];
   for (const node of scene.nodes) {
-    if (node.id === excludeId || !node.visible || node.output !== 'image') continue;
+    if (node.id === excludeId || alsoMoving.includes(node.id)) continue;
+    if (!node.visible || node.output !== 'image') continue;
     const b = nodeWorldBounds(scene, node);
     if (!b) continue;
     xs.push(b.x, b.x + b.w / 2, b.x + b.w);

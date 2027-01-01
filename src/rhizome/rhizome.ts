@@ -380,6 +380,7 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
   const stateNow = () => store.getState();
   const original = {
     setNodeTransform: stateNow().setNodeTransform,
+    setNodeTransforms: stateNow().setNodeTransforms,
     setNodeProp: stateNow().setNodeProp,
     setDocumentSize: stateNow().setDocumentSize,
     keepLockedInPlace: stateNow().keepLockedInPlace,
@@ -505,6 +506,25 @@ export function createRhizome(deps: RhizomeDeps): Rhizome {
           if (pendingTransforms.get(id) === t) pendingTransforms.delete(id);
         },
       );
+    },
+    setNodeTransforms: (moves) => {
+      // all or none, as the one command is
+      const movable = moves.every((m) => {
+        const node = nodeOf(m.id);
+        return node && node.state !== 'locked';
+      });
+      if (!movable || moves.length === 0) return;
+      // One `values.set` for all of them, so they are one commit and one undo step and never
+      // drawn apart. Latest wins inside a gesture, as for one layer.
+      const ids = moves.map((m) => m.id).join(',');
+      const key = gesture ? `transforms:${ids}` : `transforms:${ids}:${++nudges}`;
+      for (const m of moves) pendingTransforms.set(m.id, m.transform2d);
+      const changes = moves.flatMap((m) => transformChanges(layerPath(m.id), m.transform2d));
+      void sendDrag(key, 'values.set', { changes }).finally(() => {
+        for (const m of moves) {
+          if (pendingTransforms.get(m.id) === m.transform2d) pendingTransforms.delete(m.id);
+        }
+      });
     },
     setNodeProp: (id, patch) => {
       if (!nodeOf(id)) return;

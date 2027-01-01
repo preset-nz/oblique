@@ -11,7 +11,8 @@ import { useSceneStore } from '@/scene/store';
 export function LayersPanel() {
   const nodes = useSceneStore((s) => s.scene.nodes);
   const selection = useSelectionStore((s) => s.selection);
-  const selectNode = useSelectionStore((s) => s.selectNode);
+  const also = useSelectionStore((s) => s.also);
+  const pick = useSelectionStore((s) => s.pick);
 
   if (layerNodes(nodes).length === 0) {
     return (
@@ -24,7 +25,8 @@ export function LayersPanel() {
   return (
     <LayerList
       selectedNodeId={selection.kind === 'node' ? selection.nodeId : null}
-      onSelectNode={selectNode}
+      alsoPickedIds={also}
+      onPickNode={pick}
     />
   );
 }

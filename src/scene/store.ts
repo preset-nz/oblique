@@ -95,6 +95,12 @@ export interface NodePropPatch {
   output?: NodeOutput;
 }
 
+/** One layer's new placement, for `setNodeTransforms`. */
+export interface TransformMove {
+  id: string;
+  transform2d: Transform2D;
+}
+
 interface SceneState {
   scene: Scene;
 
@@ -265,6 +271,11 @@ interface SceneState {
    * transform2d; node-transform-2d.md).
    */
   setNodeTransform: (id: string, transform2d: Transform2D) => void;
+  /**
+   * Several layers placed at once, one undo step with or without a gesture: a move with more
+   * than one layer picked (layer-groups.md, slice 1). A locked layer among them refuses all.
+   */
+  setNodeTransforms: (moves: readonly TransformMove[]) => void;
 
   /**
    * A document resize's placement of a LOCKED text or vector layer (layer-overflow.md, Georg
@@ -1090,6 +1101,15 @@ export const useSceneStore: SceneStore = create<SceneState>((rawSet, get) => {
       set((s) => {
         if (isLocked(s.scene.nodes, id)) return s; // guarded (lock-state-machine.md)
         return { scene: { ...s.scene, nodes: placeNode(s.scene, id, transform2d) } };
+      });
+    },
+
+    setNodeTransforms: (moves) => {
+      set((s) => {
+        if (moves.some((m) => isLocked(s.scene.nodes, m.id))) return s;
+        let scene = s.scene;
+        for (const m of moves) scene = { ...scene, nodes: placeNode(scene, m.id, m.transform2d) };
+        return { scene };
       });
     },
 

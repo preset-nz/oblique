@@ -206,6 +206,15 @@ describe('snapTargets', () => {
     expect(t.ys).toEqual([0, 100, 200, 60, 70, 80]);
   });
 
+  it('leaves out the layers that move along', () => {
+    const a = pixelNode('a');
+    const b = pixelNode('b', { sourceSize: [10, 10] });
+    expect(snapTargets(scene([a, b]), 'a', ['b'])).toEqual({
+      xs: [0, 100, 200],
+      ys: [0, 100, 200],
+    });
+  });
+
   it('ignores hidden nodes and mask-output nodes', () => {
     const a = pixelNode('a');
     const hidden = pixelNode('hidden', { visible: false, sourceSize: [10, 10] });
