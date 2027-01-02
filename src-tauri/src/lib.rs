@@ -23,6 +23,15 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
 }
 
+/// Where the Open and Save panels start for a document with no file yet: the family projects
+/// folder (guidance design/work-projects.md, 2026-12-26). It is not created here; without it,
+/// macOS picks the folder.
+fn projects_folder(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    use tauri::Manager;
+    let folder = app.path().document_dir().ok()?.join("preset.nz/Projects");
+    folder.is_dir().then_some(folder)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // The window comes back where it was, at the size it was (app-kit's).
@@ -114,6 +123,7 @@ pub fn run() {
             preset_app_kit::AppKit::<tauri::Wry>::new(&name)
                 .menu_config(menu::MENU_CONFIG)
                 .file_type(&format!("{name} project"), document::EXTENSION)
+                .documents_folder(projects_folder)
                 .commands(menu::commands(platform))
                 .install::<document::DocumentHost>(app.handle())?;
             // The models folder, its downloads and the old-weights cleanup (Epic 17 story 2c).
