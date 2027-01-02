@@ -134,7 +134,7 @@ fn a_failing_script_blanks_its_layer_reports_once_and_is_not_retried() {
     let r = rig("script-live-fail", BAD, None);
     let outs = r.settle();
     let says = statuses(&outs);
-    assert_eq!(says.len(), 1, "draft and working say it once");
+    assert_eq!(says.len(), 1, "draft and working say it once: {says:?}");
     match says[0] {
         ScriptStatus::Failed {
             code,

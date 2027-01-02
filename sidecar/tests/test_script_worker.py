@@ -293,6 +293,63 @@ def test_a_second_run_for_a_layer_supersedes_the_first_and_another_layer_waits(
     assert h.wait(other)[0]["ok"] and h.wait(newer)[0]["ok"]
 
 
+def run_request(rid, file):
+    return {
+        "op": "script.run", "id": rid, "layer": "A", "file": str(file), "params": {},
+        "seed": 0, "units": "mm", "pages": PAGES, "timeout_s": 60,
+    }  # fmt: skip
+
+
+# The cook loop sends a layer's next level as soon as it reads an answer, which can be before
+# the relay thread has moved on. The next two send it from the relay thread itself, so that it
+# is that early every time: a run that has answered is not one to kill the worker for.
+def test_a_run_sent_as_the_last_one_answers_does_not_kill_the_worker(tmp_path):
+    f = script(
+        tmp_path,
+        "class S(Sketch):\n    def generate(self):\n        return Points([[cnt, 0]])\n",
+    )
+    errors, done = [], threading.Event()
+
+    def reply(header, payload):
+        errors.append(header["error"])
+        if len(errors) == 1:
+            relay.submit(run_request("second", f), b"")
+        else:
+            done.set()
+
+    relay = Relay(reply)
+    try:
+        relay.submit(run_request("first", f), b"")
+        assert done.wait(60)
+    finally:
+        relay.close()
+    assert errors == ["NameError: name 'cnt' is not defined"] * 2
+
+
+def test_a_newer_run_that_arrives_after_the_answer_gets_a_live_worker(h, tmp_path):
+    f = script(
+        tmp_path,
+        "class S(Sketch):\n    def generate(self):\n        return Points([[0, 0]])\n",
+    )
+    assert h.run(f, layer="A")[0]["ok"]
+    frames = h.relay._worker.frames
+    take = frames.get
+    newer = []
+
+    def take_then_send_newer(*args, **kwargs):
+        frame = take(*args, **kwargs)
+        frames.get = take
+        # the answer is in and not yet sent on: this one supersedes it
+        newer.append(run_request("newer", f))
+        h.relay.submit(newer[0], b"")
+        return frame
+
+    frames.get = take_then_send_newer
+    assert h.run(f, layer="A")[0]["ok"]
+    r, _ = h.wait("newer")
+    assert newer and r["ok"], r
+
+
 def test_an_edited_sibling_module_is_reimported(h, tmp_path):
     base = tmp_path / "base.py"
     base.write_text("N = 3\n")
