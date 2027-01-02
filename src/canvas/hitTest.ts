@@ -58,21 +58,29 @@ function nodeFootprint(
 }
 
 /**
- * Document-space axis-aligned bounds of the node's transformed tight
- * footprint (the four footprint corners through `transform2d`), or null when
- * the node has no footprint yet. Visibility/output are the caller's concern.
+ * The four corners of the node's tight footprint in document space, turned and
+ * scaled with the node, or null when it has no footprint yet.
  */
-export function nodeWorldBounds(scene: Scene, node: SceneNode): Rect | null {
+export function nodeWorldCorners(scene: Scene, node: SceneNode): Point[] | null {
   const fp = nodeFootprint(scene, node);
   if (!fp) return null;
   const t = node.transform2d ?? IDENTITY_TRANSFORM_2D;
   const { x, y, w, h } = fp.rect;
-  const corners = [
+  return [
     { x, y },
     { x: x + w, y },
     { x: x + w, y: y + h },
     { x, y: y + h },
   ].map((c) => localToWorld(c, t, fp.extent));
+}
+
+/**
+ * Document-space axis-aligned bounds around `nodeWorldCorners`, or null when
+ * the node has no footprint yet. Visibility/output are the caller's concern.
+ */
+export function nodeWorldBounds(scene: Scene, node: SceneNode): Rect | null {
+  const corners = nodeWorldCorners(scene, node);
+  if (!corners) return null;
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
   const minX = Math.min(...xs);
@@ -84,14 +92,20 @@ export function nodeWorldBounds(scene: Scene, node: SceneNode): Rect | null {
  * Snap targets for dragging `excludeId` (snapping.md): the document's
  * left/centre/right and top/middle/bottom, plus the same three lines per axis
  * from every other visible `output: 'image'` node's world bounds. Hidden nodes
- * (Selection nodes included) and mask nodes are not targets.
+ * (Selection nodes included) and mask nodes are not targets, and neither is
+ * `alsoMoving`: a layer that moves along is no line to snap to.
  */
-export function snapTargets(scene: Scene, excludeId: string): SnapTargets {
+export function snapTargets(
+  scene: Scene,
+  excludeId: string,
+  alsoMoving: readonly string[] = [],
+): SnapTargets {
   const [dw, dh] = scene.documentSize;
   const xs = [0, dw / 2, dw];
   const ys = [0, dh / 2, dh];
   for (const node of scene.nodes) {
-    if (node.id === excludeId || !node.visible || node.output !== 'image') continue;
+    if (node.id === excludeId || alsoMoving.includes(node.id)) continue;
+    if (!node.visible || node.output !== 'image') continue;
     const b = nodeWorldBounds(scene, node);
     if (!b) continue;
     xs.push(b.x, b.x + b.w / 2, b.x + b.w);

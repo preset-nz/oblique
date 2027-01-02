@@ -462,6 +462,56 @@ describe('nudges', () => {
   });
 });
 
+describe('moving several picked layers', () => {
+  const moves = (x: number) => [
+    { id: 'a', transform2d: T(x) },
+    { id: 'b', transform2d: T(x + 10) },
+  ];
+  const xs = () => [node('a')?.transform2d?.x, node('b')?.transform2d?.x];
+  const two = () => setup([pixel('a', { transform2d: T(0) }), pixel('b', { transform2d: T(10) })]);
+
+  it('a drag is one undo step for all of them, undone and redone together', async () => {
+    await two();
+    transaction.beginTransaction();
+    for (const x of [1, 2, 3]) {
+      state().setNodeTransforms(moves(x));
+      await settle();
+    }
+    transaction.endTransaction();
+    await settle();
+    expect(xs()).toEqual([3, 13]);
+    await undo();
+    expect(xs()).toEqual([0, 10]);
+    await redo();
+    expect(xs()).toEqual([3, 13]);
+    await expect(rhizome.reconcile()).resolves.toBe('same');
+  });
+
+  it('each nudge is one undo step for all of them', async () => {
+    await two();
+    const nudge = () =>
+      state().setNodeTransforms(moves((rhizome.latestTransform('a')?.x ?? xs()[0] ?? 0) + 1));
+    nudge();
+    nudge(); // before the first is answered: starts from the value sent
+    await settle();
+    expect(xs()).toEqual([2, 12]);
+    await undo();
+    expect(xs()).toEqual([1, 11]);
+    await undo();
+    expect(xs()).toEqual([0, 10]);
+    await redo();
+    expect(xs()).toEqual([1, 11]);
+  });
+
+  it('a locked layer among them refuses the move for all', async () => {
+    await setup([pixel('a'), pixel('b', { state: 'locked' })]);
+    state().setNodeTransforms(moves(5));
+    await settle();
+    expect(host.runs).toHaveLength(0);
+    expect(xs()).toEqual([undefined, undefined]);
+  });
+});
+
 describe('an empty new text layer', () => {
   it('goes by cancelling the gesture: no removeNode toast, no undo step', async () => {
     useFontCatalogueStore.setState({ status: 'idle', faces: [] });

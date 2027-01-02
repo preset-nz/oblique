@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAll, ensureGeometry } from '@/scene/textGeometryCache';
 import type { PixelNode, Scene, TextNode } from '@/scene/types';
-import { nodeWorldBounds, snapTargets, topmostNodeAt } from './hitTest';
+import { nodeWorldBounds, nodeWorldCorners, snapTargets, topmostNodeAt } from './hitTest';
 
 vi.mock('@/fonts/fontsIpc', () => ({
   textOutlines: vi.fn(async () => ({
@@ -154,6 +154,19 @@ describe('topmostNodeAt — text nodes', () => {
   });
 });
 
+describe('nodeWorldCorners', () => {
+  it('turns with the layer instead of boxing it upright', () => {
+    const n = pixelNode('a', {
+      transform2d: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 45 },
+    });
+    const corners = nodeWorldCorners(scene([n]), n) ?? [];
+    const [a, b] = corners;
+    expect(corners).toHaveLength(4);
+    expect(Math.hypot((b?.x ?? 0) - (a?.x ?? 0), (b?.y ?? 0) - (a?.y ?? 0))).toBeCloseTo(100);
+    expect(a?.y).not.toBeCloseTo(b?.y ?? 0);
+  });
+});
+
 describe('nodeWorldBounds', () => {
   it('is the sourceSize rect at the translated position for a plain pixel node', () => {
     const n = pixelNode('a', {
@@ -204,6 +217,15 @@ describe('snapTargets', () => {
     const t = snapTargets(scene([a, b]), 'a');
     expect(t.xs).toEqual([0, 100, 200, 10, 30, 50]);
     expect(t.ys).toEqual([0, 100, 200, 60, 70, 80]);
+  });
+
+  it('leaves out the layers that move along', () => {
+    const a = pixelNode('a');
+    const b = pixelNode('b', { sourceSize: [10, 10] });
+    expect(snapTargets(scene([a, b]), 'a', ['b'])).toEqual({
+      xs: [0, 100, 200],
+      ys: [0, 100, 200],
+    });
   });
 
   it('ignores hidden nodes and mask-output nodes', () => {

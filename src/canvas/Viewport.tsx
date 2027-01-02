@@ -16,7 +16,7 @@ import {
 } from '@/scene/marquee';
 import { usePathEditStateStore } from '@/scene/pathEditState';
 import { saveActiveSelection } from '@/scene/saveSelection';
-import { useSelectionStore } from '@/scene/selection';
+import { pickedIds, useSelectionStore } from '@/scene/selection';
 import { useSceneStore } from '@/scene/store';
 import { beginNewTextAt, beginReEdit, commitActiveTextEdit } from '@/scene/textEditState';
 import { beginTransaction, endTransaction } from '@/scene/transaction';
@@ -48,7 +48,9 @@ import {
   rectFromDrag,
 } from './marquees/marqueeGeometry';
 import { RectMarquee } from './marquees/RectMarquee';
+import { type Mover, movedTogether, movers } from './moveTogether';
 import { nudgeDirection } from './nudge';
+import { PickedOutlines } from './PickedOutlines';
 import { blitScene, viewChangeNeedsPaint } from './paintScene';
 import { isInsideDocument, sampleBufferHex } from './sampleBuffer';
 import { isSegmentableNode } from './selectShared/isSegmentableNode';
@@ -91,6 +93,10 @@ const PEN_DRAG_SCREEN_PX = 3;
 interface MoveDrag {
   nodeId: string | null;
   startTransform: Transform2D;
+  /** The other picked layers, when several move: they follow `nodeId` by the same offset. */
+  followers: Mover[];
+  /** A press on one of several picked layers that hasn't moved yet: released like that, it picks that one alone. */
+  click: { id: string; x: number; y: number } | null;
   startDoc: Point;
   lastDoc: Point;
   targets: SnapTargets | null;
@@ -103,6 +109,8 @@ function newMoveDrag(): MoveDrag {
   return {
     nodeId: null,
     startTransform: IDENTITY_TRANSFORM_2D,
+    followers: [],
+    click: null,
     startDoc: { x: 0, y: 0 },
     lastDoc: { x: 0, y: 0 },
     targets: null,
@@ -187,6 +195,7 @@ export function Viewport() {
   const selectNode = useSelectionStore((s) => s.selectNode);
   const clearSelection = useSelectionStore((s) => s.clear);
   const setNodeTransform = useSceneStore((s) => s.setNodeTransform);
+  const setNodeTransforms = useSceneStore((s) => s.setNodeTransforms);
   const tool = useToolStateStore((s) => s.tool);
   // Armed colour-param eyedropper (eyedropper.md): crosshair cursor while a pick is pending.
   const eyedropperArmed = useEyedropperStore((s) => s.armed !== null);
@@ -524,7 +533,8 @@ export function Viewport() {
       // Arrow-key nudge: 1 px, Shift = 10 px (node-transform-2d.md §Tools).
       // Skipped while a text field has focus — InputNumber owns ArrowUp/Down
       // for value stepping there. Each keydown is its own undo step (the
-      // store-subscribe capture coalesces nothing outside a transaction).
+      // store-subscribe capture coalesces nothing outside a transaction), with
+      // several layers picked too.
       const step = nudgeDirection(e);
       if (!step || selection.kind !== 'node' || tool !== 'move') return;
       if (isEditableTarget) return;
@@ -532,12 +542,16 @@ export function Viewport() {
       if (!node) return;
       e.preventDefault();
       const px = e.shiftKey ? 10 : 1;
-      setNodeTransform(
-        node.id,
-        applyMove(currentTransform(node.id), {
-          x: step[0] * px,
-          y: step[1] * px,
-        }),
+      const delta = { x: step[0] * px, y: step[1] * px };
+      const { also } = useSelectionStore.getState();
+      if (also.length === 0) {
+        setNodeTransform(node.id, applyMove(currentTransform(node.id), delta));
+        return;
+      }
+      const picked = movers(useSceneStore.getState().scene.nodes, pickedIds(selection, also));
+      if (!picked) return; // a locked one among them
+      setNodeTransforms(
+        picked.map(({ id }) => ({ id, transform2d: applyMove(currentTransform(id), delta) })),
       );
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -552,12 +566,20 @@ export function Viewport() {
     // computed once at drag start; `drag.lastDoc` is the latest pointer position
     // (document space) so a Cmd press/release can re-run the move without one.
 
-    /** Starts moving `node` from where it is now: `drag.startDoc` is already the press point. */
-    const startMoveDrag = (node: SceneNode) => {
+    /**
+     * Starts moving `node`, and `followers` with it, from where they are now: `drag.startDoc` is
+     * already the press point.
+     */
+    const startMoveDrag = (node: SceneNode, followers: Mover[] = []) => {
       const scene = useSceneStore.getState().scene;
       drag.nodeId = node.id;
       drag.startTransform = node.transform2d ?? IDENTITY_TRANSFORM_2D;
-      drag.targets = snapTargets(scene, node.id);
+      drag.followers = followers;
+      drag.targets = snapTargets(
+        scene,
+        node.id,
+        followers.map((f) => f.id),
+      );
       drag.startBox = nodeWorldBounds(scene, node);
     };
 
@@ -588,7 +610,12 @@ export function Viewport() {
           guides = { x: snap.guideX, y: snap.guideY };
         }
       }
-      setNodeTransform(drag.nodeId, next);
+      if (drag.followers.length === 0) {
+        setNodeTransform(drag.nodeId, next);
+      } else {
+        const lead = { id: drag.nodeId, start: drag.startTransform };
+        setNodeTransforms(movedTogether(lead, next, drag.followers));
+      }
       useSnapStore.getState().setGuides(guides);
     };
 
@@ -750,6 +777,7 @@ export function Viewport() {
       }
 
       if (tool !== 'move') return;
+      drag.click = null;
 
       const docPt = toDoc(e.clientX, e.clientY);
       const hit = topmostNodeAt(useSceneStore.getState().scene, docPt);
@@ -800,6 +828,21 @@ export function Viewport() {
           },
           onMove: (_copyId, to, suspendSnap) => updateMoveDrag(to, suspendSnap),
         });
+        return;
+      }
+
+      // A press on one of several picked layers drags them all, and keeps them picked.
+      const picked = pickedIds(selection, useSelectionStore.getState().also);
+      if (picked.length > 1 && picked.includes(hit.id)) {
+        drag.click = { id: hit.id, x: e.clientX, y: e.clientY };
+        const all = movers(useSceneStore.getState().scene.nodes, picked);
+        if (!all) return; // a locked one among them: none move
+        // the single pick leads, whichever of them is under the pointer: it is the one that snaps
+        const [lead, ...followers] = all;
+        const node = useSceneStore.getState().scene.nodes.find((n) => n.id === lead?.id);
+        if (!node) return;
+        startMoveDrag(node, followers);
+        beginTransaction();
         return;
       }
 
@@ -882,6 +925,9 @@ export function Viewport() {
         return;
       }
 
+      if (drag.click && (e.clientX !== drag.click.x || e.clientY !== drag.click.y)) {
+        drag.click = null; // a drag, not a click
+      }
       if (drag.copy) {
         // an Alt-drag: the copy catches up if it is still being made
         drag.copy.move(toDoc(e.clientX, e.clientY), e.metaKey || e.ctrlKey);
@@ -966,7 +1012,12 @@ export function Viewport() {
         return;
       }
 
-      if (!drag.nodeId && !drag.copy) return;
+      const clicked = e.type === 'pointerup' ? drag.click?.id : undefined;
+      drag.click = null;
+      if (!drag.nodeId && !drag.copy) {
+        if (clicked) selectNode(clicked); // a locked one among them: nothing was dragged
+        return;
+      }
       canvas.releasePointerCapture(e.pointerId);
       const copy = drag.copy;
       const plain = drag.nodeId !== null && !copy;
@@ -978,6 +1029,8 @@ export function Viewport() {
       // an Alt-drag's step closes with its copy (copyDrag.ts); a plain drag's closes here
       if (copy) copy.end();
       else if (plain) endTransaction();
+      // a plain click goes back to one
+      if (clicked) selectNode(clicked);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -1000,6 +1053,7 @@ export function Viewport() {
     selectNode,
     clearSelection,
     setNodeTransform,
+    setNodeTransforms,
     tool,
     toDoc,
     setMarquee,
@@ -1198,6 +1252,7 @@ export function Viewport() {
           {/* The active selection (selections-panel.md): outline and tint in every tool,
               hidden while a marquee exists. Under the anchors so they stay on top. */}
           <ActiveSelectionOverlay viewScale={view.scale} />
+          {tool === 'move' && <PickedOutlines viewScale={view.scale} />}
           {/* Gated to the move tool: under a marquee tool the marquee's own
               handles occupy this same overlay space, and TransformBox's 8
               handles + a marquee's would otherwise overlap ambiguously.

@@ -18,6 +18,7 @@ type State = ReturnType<Store['getState']>;
 /** The actions rhizome carries: `rhizome.ts` replaces them with command-sending versions. */
 export const ON_RHIZOME = [
   'setNodeTransform',
+  'setNodeTransforms',
   'setNodeProp',
   'setDocumentSize',
   'addPixelNode',
