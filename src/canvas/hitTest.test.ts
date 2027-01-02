@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAll, ensureGeometry } from '@/scene/textGeometryCache';
 import type { PixelNode, Scene, TextNode } from '@/scene/types';
-import { nodeWorldBounds, snapTargets, topmostNodeAt } from './hitTest';
+import { nodeWorldBounds, nodeWorldCorners, snapTargets, topmostNodeAt } from './hitTest';
 
 vi.mock('@/fonts/fontsIpc', () => ({
   textOutlines: vi.fn(async () => ({
@@ -151,6 +151,19 @@ describe('topmostNodeAt — text nodes', () => {
     // and, moved back onto the page, the same glyphs are hit where they now show
     const moved = { ...node, transform2d: { x: -100, y: 0, scaleX: 1, scaleY: 1, rotation: 0 } };
     expect(topmostNodeAt(scene([moved]), { x: 130, y: 90 })?.id).toBe('t');
+  });
+});
+
+describe('nodeWorldCorners', () => {
+  it('turns with the layer instead of boxing it upright', () => {
+    const n = pixelNode('a', {
+      transform2d: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 45 },
+    });
+    const corners = nodeWorldCorners(scene([n]), n) ?? [];
+    const [a, b] = corners;
+    expect(corners).toHaveLength(4);
+    expect(Math.hypot((b?.x ?? 0) - (a?.x ?? 0), (b?.y ?? 0) - (a?.y ?? 0))).toBeCloseTo(100);
+    expect(a?.y).not.toBeCloseTo(b?.y ?? 0);
   });
 });
 

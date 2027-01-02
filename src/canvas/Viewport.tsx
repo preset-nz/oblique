@@ -50,6 +50,7 @@ import {
 import { RectMarquee } from './marquees/RectMarquee';
 import { type Mover, movedTogether, movers } from './moveTogether';
 import { nudgeDirection } from './nudge';
+import { PickedOutlines } from './PickedOutlines';
 import { blitScene, viewChangeNeedsPaint } from './paintScene';
 import { isInsideDocument, sampleBufferHex } from './sampleBuffer';
 import { isSegmentableNode } from './selectShared/isSegmentableNode';
@@ -1251,6 +1252,7 @@ export function Viewport() {
           {/* The active selection (selections-panel.md): outline and tint in every tool,
               hidden while a marquee exists. Under the anchors so they stay on top. */}
           <ActiveSelectionOverlay viewScale={view.scale} />
+          {tool === 'move' && <PickedOutlines viewScale={view.scale} />}
           {/* Gated to the move tool: under a marquee tool the marquee's own
               handles occupy this same overlay space, and TransformBox's 8
               handles + a marquee's would otherwise overlap ambiguously.

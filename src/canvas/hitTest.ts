@@ -58,21 +58,29 @@ function nodeFootprint(
 }
 
 /**
- * Document-space axis-aligned bounds of the node's transformed tight
- * footprint (the four footprint corners through `transform2d`), or null when
- * the node has no footprint yet. Visibility/output are the caller's concern.
+ * The four corners of the node's tight footprint in document space, turned and
+ * scaled with the node, or null when it has no footprint yet.
  */
-export function nodeWorldBounds(scene: Scene, node: SceneNode): Rect | null {
+export function nodeWorldCorners(scene: Scene, node: SceneNode): Point[] | null {
   const fp = nodeFootprint(scene, node);
   if (!fp) return null;
   const t = node.transform2d ?? IDENTITY_TRANSFORM_2D;
   const { x, y, w, h } = fp.rect;
-  const corners = [
+  return [
     { x, y },
     { x: x + w, y },
     { x: x + w, y: y + h },
     { x, y: y + h },
   ].map((c) => localToWorld(c, t, fp.extent));
+}
+
+/**
+ * Document-space axis-aligned bounds around `nodeWorldCorners`, or null when
+ * the node has no footprint yet. Visibility/output are the caller's concern.
+ */
+export function nodeWorldBounds(scene: Scene, node: SceneNode): Rect | null {
+  const corners = nodeWorldCorners(scene, node);
+  if (!corners) return null;
   const xs = corners.map((c) => c.x);
   const ys = corners.map((c) => c.y);
   const minX = Math.min(...xs);
